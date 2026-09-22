@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUMECAV CRM Brief</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f4f6f3; --card:#fff; --ink:#1f2a1e; --muted:#66715f; --line:#dde3d8;
+  --green:#2e7d4f; --red:#c2452e; --amber:#b06a1f; --blue:#2e5e9e;
+  --pill:#eef2ea; --shadow:0 1px 2px rgba(31,42,30,.06),0 8px 24px rgba(31,42,30,.05);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:'Archivo',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6;font-size:15px}
+.shell{display:grid;grid-template-columns:270px minmax(0,1fr);min-height:100vh}
+
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--card);border-right:1px solid var(--line);padding:22px 16px}
+aside h1{font-size:15px;font-weight:800;letter-spacing:-.01em;line-height:1.3}
+aside h1 span{display:block;font-weight:500;color:var(--muted);font-size:12px;margin-top:3px}
+nav{margin-top:18px;display:flex;flex-direction:column;gap:2px}
+nav a{display:block;padding:9px 11px;border-radius:8px;text-decoration:none;color:var(--ink);border:1px solid transparent}
+nav a:hover{background:var(--pill)}
+nav a.on{background:var(--pill);border-color:var(--line)}
+nav a b{display:block;font-size:13.5px;font-weight:600}
+nav a span{display:block;font-size:11.5px;color:var(--muted);line-height:1.35;margin-top:1px}
+nav a em{display:block;font-size:10.5px;color:var(--muted);font-style:normal;opacity:.8;margin-top:2px}
+
+main{padding:34px 40px 100px;max-width:1080px}
+section{margin-bottom:56px;scroll-margin-top:20px}
+h2{font-size:26px;font-weight:800;letter-spacing:-.02em;padding-bottom:10px;border-bottom:2px solid var(--ink);margin-bottom:6px}
+h2 small{font-weight:500;font-size:14px;color:var(--muted);margin-left:10px;letter-spacing:0}
+h3{font-size:18px;font-weight:700;margin:30px 0 10px;letter-spacing:-.01em}
+h4{font-size:12px;font-weight:600;margin:20px 0 7px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.prov{color:var(--muted);font-size:12px;margin:0 0 14px;font-style:normal}
+.lede{color:var(--muted);font-size:15px;margin-bottom:8px}
+p{margin:9px 0}
+ul,ol{margin:9px 0 9px 22px}
+li{margin:5px 0}
+li>ul,li>ol{margin-top:4px;margin-bottom:4px}
+strong{font-weight:600}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:var(--pill);padding:1.5px 5px;border-radius:4px;border:1px solid var(--line)}
+a{color:var(--blue)}
+
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px;background:var(--card);box-shadow:var(--shadow);border-radius:8px;overflow:hidden}
+th{background:var(--pill);text-align:left;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:9px 11px;border-bottom:1px solid var(--line)}
+td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#fafbf9}
+.scroller{overflow-x:auto;margin:14px 0}
+
+.hero{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--green);border-radius:10px;padding:20px 24px;box-shadow:var(--shadow);margin-bottom:26px}
+.hero h2{border:none;font-size:22px;margin-bottom:4px;padding:0}
+.warn{background:#fdf6f4;border:1px solid #f0d5cd;border-left:4px solid var(--red);border-radius:8px;padding:14px 18px;margin:16px 0}
+.warn b{color:var(--red)}
+.note{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:8px;padding:14px 18px;margin:16px 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;margin:18px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:13px 14px;box-shadow:var(--shadow)}
+.stat b{display:block;font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.stat span{display:block;font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.35}
+.stat.r b{color:var(--red)} .stat.a b{color:var(--amber)}
+
+.graphwrap{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:18px 0;box-shadow:var(--shadow);overflow:hidden}
+.graphbar{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:var(--pill);border-bottom:1px solid var(--line);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.zoom{font-family:inherit;font-size:11px;font-weight:600;padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-transform:none;letter-spacing:0}
+.zoom:hover{background:var(--bg)}
+pre.mermaid{padding:16px;overflow-x:auto;text-align:center;background:var(--card)}
+pre.mermaid svg{max-width:100%;height:auto}
+.graphwrap:fullscreen{background:var(--card);display:flex;flex-direction:column;padding:0}
+.graphwrap:fullscreen pre.mermaid{flex:1;display:flex;align-items:center;justify-content:center;padding:30px}
+.graphwrap:fullscreen pre.mermaid svg{max-width:100%;max-height:100%}
+
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  aside{position:static;height:auto;border-right:none;border-bottom:1px solid var(--line)}
+  main{padding:24px 18px 70px}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside>
+  <h1>LUMECAV CRM<span>Spec analysis brief</span></h1>
+  <nav id="nav">
+    <a href="#top"><b>Read this first</b><span>What the files are, what blocks the build</span></a>
+    <!--NAV-->
+  </nav>
+</aside>
+<main>
+
+<section id="top">
+<div class="hero">
+  <h2>Read this first</h2>
+  <p class="lede">Lukasz sent a spec and a prototype, not two drafts of the same thing.</p>
+  <p><b>The spec</b> is <code>phase-a-crm-horizontal-v2-58-2.html</code>: a horizontal swimlane board, 116 numbered steps across, 10 actor lanes down, grouped into 5 phases. Each column is one step. This is the contract.</p>
+  <p><b>The prototype</b> is <code>crm-lumecav-maquette-31.html</code>: a single-file vanilla JS mockup, 21 screens keyed A to U, in-memory demo data, nothing persists.</p>
+  <p class="prov">This brief covers <b>v58 and maquette 31</b>. See <code>docs/changelog.md</code> for what changed since v56 and maquette 25.</p>
+</div>
+
+<div class="stats">
+  <div class="stat"><b>116</b><span>numbered steps in the spec</span></div>
+  <div class="stat"><b>10</b><span>actor lanes</span></div>
+  <div class="stat"><b>21</b><span>screens in the mockup</span></div>
+  <div class="stat a"><b>8</b><span>steps marked duplicate</span></div>
+  <div class="stat r"><b>6</b><span>areas explicitly deferred, unbuildable</span></div>
+  <div class="stat a"><b>41</b><span>numbered fields, no legend shipped</span></div>
+</div>
+
+<div class="warn">
+<p><b>Step numbers moved in v58.</b> Two dead placeholder steps were deleted and one new step was inserted, so every number from 34 onward has shifted. Anything written against v56 numbers is wrong for roughly half the document. The map is in the changelog. The one genuinely new step is <b>79, "Échantillons évalués par LUMECAV"</b> (samples evaluated by LUMECAV).</p>
+</div>
+
+<h3>The rules that govern every screen</h3>
+<p>The spec has a <i>"Règles valables partout"</i> (rules valid everywhere) block that is easy to skim past. It constrains every screen at once. Build the 116 steps and miss these, and you get 116 correct screens that behave wrongly as a system. <b>This block roughly doubled in v58</b>, and the additions are marked below.</p>
+<ul>
+<li><b>The "Parcours" model.</b> One order is handled on <i>one single screen</i>, one step at a time, in column order. It is a guided journey, not a folder of forms.</li>
+<li><b>Everyone sees every step, but not every detail. (new)</b> LUMECAV and Gauthier see other people's steps only as a bar: number, dot, title, and <i>"En attente de CBDOO"</i> (waiting for CBDOO) when not yet done. Never the files, the who, the when or the amounts. Enforce this server side, not by hiding markup.</li>
+<li><b>Several steps can be actionable at once. (new)</b> A yellow dot marks every step someone can act on now, or a blocked step, and there can be more than one. The spec's own examples: LUMECAV prints labels while Gauthier validates the name; Lukasz validates prices while LUMECAV puts stock away. So "current step" is no longer a single value on the order.</li>
+<li><b>"Expédiée" (shipped) is optional. (new)</b> Never yellow: the yellow goes to <i>"Colis reçu"</i> (parcel received). Once passed it turns grey, meaning skipped. Disputes render orange in both the Parcours and the kanban card.</li>
+<li><b>Two separate undo mechanisms. (new)</b> <i>"Retour"</i> is a global button that undoes the connected person's last click one at a time and logs it, refused if a Slack was sent or a label printed, or if someone else acted on the order since. <i>"Corriger cette étape"</i> sits on each completed step until the next one starts and can reach states that "Retour" cannot.</li>
+<li><b>"Mon poste" (my station) is the homepage. (rule changed)</b> A task appears <i>only</i> when the person must click or decide. An informational Slack now creates none. Never two identical open tasks for one person.</li>
+<li><b>Colour is state.</b> Pale yellow means do this now. Light green means already done.</li>
+<li><b>Photos and videos always go CRM to Drive</b>, never by hand.</li>
+<li><b>"Journal"</b> logs every change with who, when, what. Lukasz and Admin only.</li>
+<li><b>"Accès"</b> maps screens to roles, set by Admin. Admin can click everything.</li>
+</ul>
+<div class="note">
+<p><b>The undo model is the largest new build item in v58.</b> Two mechanisms with different reach, plus a refusal rule that depends on whether an effect already left the building and on whether anyone else has touched the order. That implies an append-only action log per order with actor attribution, a flag per effect for external visibility, and a concurrency check. None of it is optional: the spec lists thirteen states "Corriger cette étape" must be able to return to.</p>
+</div>
+
+<h3>What actually blocks the build</h3>
+<p>These are not nitpicks. Each one is something you cannot resolve alone.</p>
+<div class="scroller">
+<table>
+<thead><tr><th style="width:24%">Blocker</th><th style="width:40%">What the spec says</th><th style="width:36%">Why it blocks you</th></tr></thead>
+<tbody>
+<tr><td><b>No field dictionary</b></td><td><i>"Les chiffres sont les noms des champs"</i> (the numbers are the field names). No legend ships in either file.</td><td>41 numbers are used, 900+ times. Numbers 24 to 29, 34, 39, 45 and 46 are never used at all. Fields <b>3 and 7 are both "Fournisseur"</b>: 7 is the supplier, 3 is the supplier's own product reference. Reconstructed table is at the end of this brief.</td></tr>
+<tr><td><b>Pricing logic deferred</b></td><td><i>"Logique de prix : reportée, à définir par Pépé"</i> (task LU-17).</td><td>Steps 87 and 88 cannot be built. No price suggestion or pre-fill rule exists, and the owner named is not in the actor list.</td></tr>
+<tr><td><b>Box map does not exist</b></td><td><i>"Cartographie du box : à définir par Lukasz"</i> (task LU-06).</td><td>Step 98 assigns a bag to a slot and step 111 prints a picking sheet "in slot order". Neither can be built without the map.</td></tr>
+<tr><td><b>Shrinkage thresholds unset</b></td><td><i>"Seuils d'écart : à fixer par Lukasz après quelques semaines de suivi"</i> (LU-19).</td><td>The only reconciliation point between theoretical and physical stock raises no alert. Step 101 becomes a data sink with no rule.</td></tr>
+<tr><td><b>Photo and Drive process undefined</b></td><td><i>"Processus photo : à définir par Karol"</i> (LU-20).</td><td>Steps 77 and 86 have no folder structure, naming convention, or trigger.</td></tr>
+<tr><td><b>Local stock cap stated two ways</b></td><td>Step 94 gives a weight cap per price tier (500g, 1kg, 2kg) <i>and</i> <i>"soit deux Sachet par Réf. CBDOO"</i> (i.e. two bags), as if the two were equivalent.</td><td>A weight cap and a count of exactly two bags are only the same rule if bag weight is constant, which is never stated. Needs a decision before coding.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>Contradictions worth raising before you quote</h3>
+<div class="warn">
+<p><b>Eight steps are not real work.</b> All eight are titled <i>"doublon"</i> (duplicate): steps 54, 55, 65, 66, 67, 68, 75 and 112. The already-online path and the new-product path were each written out in full instead of being factored into one path with a branch. Build them as one shared component parameterized by "is this new", not as two flows. <b>Good news in v58:</b> the two dead <i>"Supprimée"</i> (deleted) placeholder steps that used to carry full cards of dead content are gone, physically removed rather than left in place.</p>
+</div>
+<div class="warn">
+<p><b>New bug in v58: seven of the eight duplicate references in the title ribbon point at the wrong step.</b> The step numbers were renumbered and the card bodies were updated to match, but the <i>"doublon N"</i> suffixes in the ribbon titles were not, so each one now lands on a plausible-looking neighbour instead of failing loudly. Step 54's ribbon says "doublon 42" but means 41. 55 says 43, means 42. 65 says 47, means 46. 66 says 48, means 47. 67 says 49, means 48. 68 says 50, means 49. 75 says 70, means 69. Only step 112's "doublon 95" is still right, because steps 80 to 113 kept their numbers. Each step's own card text carries the correct number, so this is cosmetic if you read the cards and misleading if you read the ribbon. Full table in the changelog.</p>
+</div>
+<div class="warn">
+<p><b>Step 75 is the exception, and it is real double labour.</b> Labels get printed, glued to every bag, and boxed up. Then once the name is validated, every label is reprinted from scratch and peeled and re-glued a second time. The spec frames this as a deliberate decision to avoid blocking bagging, but it doubles the physical work and the label cost per bag. Note that step 69, the first label print, is the single most rewritten step in v58: it grew two and a half times, so re-read it before assuming the old behaviour still holds.</p>
+</div>
+<div class="warn">
+<p><b>Stock accounting is not closed.</b> Two numbers are maintained in parallel and shown side by side: <i>"stock théorique"</i> (Karol's ledger) and <i>"stock physique"</i> (LUMECAV's scale). Their only reconciliation point is the gap logged at each bag-close, and that gap currently raises no alert (LU-19 pending). Nothing states which number wins when they disagree. Recorded stock can drift from reality until a human notices.</p>
+</div>
+<div class="warn">
+<p><b>When does the order actually close?</b> Step 80 <i>"Commande Clôturée"</i> sits before Phase C in column order, implying the order closes before the product page work starts. But step 89's own card says the order "can close" only once the product is live, which is deep inside Phase C. The column order and the cross-reference disagree.</p>
+</div>
+<div class="note">
+<p><b>The renumbering was applied to the card bodies but not to the title ribbon.</b> This is good news and bad news. The inline <i>"(colonne N)"</i> pointers inside the cards were off by one in v56 and are now <b>correct</b> in v58: they resolve to step numbers properly. But the <i>"doublon N"</i> suffixes in the ribbon titles above the board were left untouched and are now wrong. Where the two disagree, <b>trust the card body, not the ribbon title</b>. Step 54 is the clearest example: its ribbon says "doublon 42" while its own card text correctly says <i>"Doublon de la colonne 41"</i>.</p>
+</div>
+<div class="note">
+<p><b>Two more to flag.</b> The pricing chain has a gap: Karol retypes Lukasz-approved prices onto WordPress by hand at step 89 with no real-time cross-check, so a mismatch sits on the public site until the AI check at step 92 catches it. And nothing guards against overselling: step 100 records a sale with no stock movement and no floor check, so implied sellable stock can go negative.</p>
+</div>
+
+<p style="color:var(--muted);font-size:13px;margin-top:26px">Each section below has a plain-English walkthrough keyed to the spec's step numbers, a who-does-what table, the database fields written, a rendered flow graph you can open fullscreen, and the open questions and contradictions found in that slice.</p>
+</section>
+
+<!--BODY-->
+
+</main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad:true, securityLevel:'loose', maxTextSize:2000000,
+  theme:'base',
+  themeVariables:{
+    fontFamily:"'Archivo',system-ui,sans-serif", fontSize:'13px',
+    primaryColor:'#eef2ea', primaryTextColor:'#1f2a1e', primaryBorderColor:'#2e7d4f',
+    lineColor:'#66715f', secondaryColor:'#ffffff', tertiaryColor:'#f4f6f3',
+    clusterBkg:'#fafbf9', clusterBorder:'#dde3d8'
+  },
+  flowchart:{useMaxWidth:true, htmlLabels:true, curve:'basis', nodeSpacing:34, rankSpacing:48}
+});
+function fs(btn){
+  var w = btn.closest('.graphwrap');
+  if(document.fullscreenElement){document.exitFullscreen();btn.textContent='Fullscreen';}
+  else{w.requestFullscreen();btn.textContent='Exit';}
+}
+document.querySelectorAll('main table').forEach(function(t){
+  if(!t.closest('.scroller')){
+    var d=document.createElement('div'); d.className='scroller';
+    t.parentNode.insertBefore(d,t); d.appendChild(t);
+  }
+});
+var links=[].slice.call(document.querySelectorAll('#nav a'));
+var obs=new IntersectionObserver(function(es){
+  es.forEach(function(e){
+    if(e.isIntersecting){
+      links.forEach(function(l){l.classList.toggle('on', l.getAttribute('href')==='#'+e.target.id);});
+    }
+  });
+},{rootMargin:'-15% 0px -75% 0px'});
+document.querySelectorAll('main section').forEach(function(s){obs.observe(s);});
+</script>
+</body>
+</html>
