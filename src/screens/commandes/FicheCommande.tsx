@@ -1,0 +1,1066 @@
+import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  Actions,
+  Badge,
+  Block,
+  Btn,
+  Check,
+  Empty,
+  Field,
+  FileField,
+  Form,
+  Hdr,
+  Kv,
+  KvLigne,
+  Pill,
+  Select,
+  Table,
+  Texte,
+  Tr,
+  Zone,
+} from '@/components';
+import type { ScreenProps } from '@/components';
+import { CASES, MOTIFS_AVOIR } from '@/domain/constants';
+import type { MotifAvoir } from '@/domain/constants';
+import { useAcces } from '@/lib/acces';
+import { toast } from '@/components/toastStore';
+import {
+  aujourdhui,
+  useAjouterAvoir,
+  useAjouterLigneBrouillon,
+  useAnnulerCommande,
+  useCocherCase,
+  useCorrigerExpedition,
+  useCorrigerFournisseur,
+  useCorrigerLignes,
+  useCorrigerLigneBatch,
+  useCorrigerPaiement,
+  useCorrigerVerif,
+  useDateFactureManuelle,
+  useDebloquer,
+  useExpedier,
+  useFicheCommande,
+  useModifierLigneBrouillon,
+  usePayer,
+  useReceptionLiee,
+  useSignalerProbleme,
+  useUploaderFacture,
+  useVerifier,
+} from '@/hooks/commandes';
+import type { Ligne } from '@/hooks/commandes';
+import { TableLignesEdit } from './TableLignesEdit';
+import {
+  casesActives,
+  casesToutesCochees,
+  enRetard,
+  joursRetard,
+  montantNet,
+  peutAjouterAvoir,
+  peutAnnuler,
+  peutCorrigerExpedition,
+  peutCorrigerPaiement,
+  peutDebloquer,
+  peutExpedier,
+  peutMarquerPaye,
+  peutPasserVerifie,
+  peutSignalerProbleme,
+  peutUploaderFacture,
+} from './regles';
+import type { CasesVerification } from './regles';
+
+/**
+ * C. Fiche commande. Port of `renderC` / `renderCLignes` / `renderC1` / `renderC2` /
+ * `renderC3` / `renderC4`, mockup-v31-renders.js lines 94-262.
+ *
+ * "Corriger le paiement", "Corriger l'expédition", "Corriger le fournisseur", "Corriger
+ * les lignes" and "Corriger la vérification" have no dedicated button in the mockup: they
+ * only surface through screen U's generic "Corriger cette étape" control under the
+ * Parcours (PLAN.md section 4.2), which is wave 3's build. Until that lands, this screen
+ * exposes them directly next to the state they correct, calling the exact same RPCs, so
+ * the 5 correction RPCs this slice owns are reachable through some UI today.
+ */
+
+interface Probleme {
+  enCours?: boolean;
+  caseEnCause?: string;
+  commentaire?: string;
+  date?: string;
+  par?: string;
+  resolu?: string;
+  corrige?: string;
+}
+
+function eur(x: number | null): string {
+  if (x === null) return '';
+  return x.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' €';
+}
+
+function kg(x: number | null): string {
+  if (x === null) return '';
+  return x.toLocaleString('fr-FR');
+}
+
+function prixG(x: number | null): string {
+  if (x === null) return '';
+  return x.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €/g';
+}
+
+function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+interface EcartDoubleCheck {
+  champ: string;
+  devis: number;
+  facture: number;
+}
+
+function lireDoubleCheck(brut: string | null): 'OK' | EcartDoubleCheck | null {
+  if (!brut) return null;
+  if (brut === 'OK' || brut === 'illisible' || brut === 'sans devis') return brut === 'OK' ? 'OK' : null;
+  try {
+    return JSON.parse(brut) as EcartDoubleCheck;
+  } catch {
+    return null;
+  }
+}
+
+export default function FicheCommande({ embedded }: ScreenProps) {
+  const { cmdId } = useParams<{ cmdId: string }>();
+  const navigate = useNavigate();
+  const { peutModifier } = useAcces();
+  const fiche = useFicheCommande(cmdId);
+  const receptionLiee = useReceptionLiee(cmdId);
+
+  const cocherCase = useCocherCase();
+  const verifier = useVerifier();
+  const corrigerVerif = useCorrigerVerif();
+  const signaler = useSignalerProbleme();
+  const debloquer = useDebloquer();
+  const annuler = useAnnulerCommande();
+  const payer = usePayer();
+  const corrigerPaiement = useCorrigerPaiement();
+  const expedier = useExpedier();
+  const corrigerExpedition = useCorrigerExpedition();
+  const uploaderFacture = useUploaderFacture();
+  const dateFactureManuelle = useDateFactureManuelle();
+  const ajouterAvoir = useAjouterAvoir();
+  const corrigerFournisseur = useCorrigerFournisseur();
+  const corrigerLignes = useCorrigerLignes();
+  const corrigerLigneBatch = useCorrigerLigneBatch();
+  const modifierLigne = useModifierLigneBrouillon();
+  const ajouterLigne = useAjouterLigneBrouillon();
+
+  const [preuveVirement, setPreuveVirement] = useState<string | null>(null);
+  const [datePaiement, setDatePaiement] = useState(aujourdhui);
+  const [tracking, setTracking] = useState('');
+  const [trackingCapture, setTrackingCapture] = useState<string | null>(null);
+  const [factureVariante, setFactureVariante] = useState<'conforme' | 'ecart' | 'illisible' | null>(null);
+  const [dateFactureSaisie, setDateFactureSaisie] = useState('');
+  const [avoirOuvert, setAvoirOuvert] = useState(false);
+  const [avoirFichier, setAvoirFichier] = useState<string | null>(null);
+  const [avoirMontant, setAvoirMontant] = useState('');
+  const [avoirMotif, setAvoirMotif] = useState<MotifAvoir>('écart facture');
+  const [avoirDate, setAvoirDate] = useState(aujourdhui);
+  const [signalOuvert, setSignalOuvert] = useState(false);
+  const [signalCase, setSignalCase] = useState('prix');
+  const [signalCommentaire, setSignalCommentaire] = useState('');
+  const [corrigeTexte, setCorrigeTexte] = useState('');
+
+  if (!cmdId) return <p className="empty">Aucune commande sélectionnée.</p>;
+  if (fiche.isPending || !fiche.data) return <p className="empty">Chargement...</p>;
+
+  const { commande: c, lignes, avoirs, fournisseur: f } = fiche.data;
+  const ro = c.statut === 'Annulée' || !peutModifier('C');
+  const probleme = c.probleme as Probleme | null;
+  const problemeEnCours = Boolean(probleme?.enCours);
+  const casesOk = casesToutesCochees(c.cases as CasesVerification);
+  const retard = enRetard(c.statut, c.livraison_attendue, aujourdhui);
+  const netAvoirs = avoirs.map((a) => a.montant ?? 0);
+  const fournNom = f?.nom ?? c.fournisseur_lu ?? '';
+  const recLiee = receptionLiee.data ?? false;
+
+  async function verifierCommande() {
+    try {
+      await verifier.mutateAsync(c.id);
+      toast(c.id + ' : Vérifié');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Vérification impossible');
+    }
+  }
+
+  async function envoyerSignal() {
+    if (!signalCommentaire.trim()) {
+      toast('Commentaire obligatoire');
+      return;
+    }
+    try {
+      await signaler.mutateAsync({ cmdId: c.id, caseEnCause: signalCase, commentaire: signalCommentaire });
+      toast('Problème signalé, badge Problème, tâche dans le Mon poste de Lukasz');
+      setSignalOuvert(false);
+      setSignalCommentaire('');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Signalement impossible');
+    }
+  }
+
+  async function debloquerCommande() {
+    try {
+      await debloquer.mutateAsync({ cmdId: c.id, corrige: corrigeTexte });
+      toast('Débloquée : comparaisons recalculées, cases décochées, tâche dans le Mon poste de Karol');
+      setCorrigeTexte('');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Déblocage impossible');
+    }
+  }
+
+  async function annulerCommande() {
+    if (!window.confirm('Annuler la commande ' + c.id + ' ? Elle sera archivée.')) return;
+    try {
+      await annuler.mutateAsync(c.id);
+      toast(c.id + ' annulée et archivée, tâche dans le Mon poste de Karol');
+      navigate('/commandes');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Annulation impossible');
+    }
+  }
+
+  async function payerCommande() {
+    if (!preuveVirement) return;
+    try {
+      await payer.mutateAsync({ cmdId: c.id, datePaiement, preuveVirement });
+      toast(c.id + ' : Payé.');
+      setPreuveVirement(null);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Paiement impossible');
+    }
+  }
+
+  async function expedierCommande() {
+    try {
+      await expedier.mutateAsync({ cmdId: c.id, tracking: tracking || null, trackingCapture });
+      toast(c.id + ' : Expédié, tâche dans le Mon poste de LUMECAV');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Expédition impossible');
+    }
+  }
+
+  async function uploaderFactureAction() {
+    if (!factureVariante) return;
+    try {
+      await uploaderFacture.mutateAsync({ cmdId: c.id, variante: factureVariante });
+      setFactureVariante(null);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Envoi impossible');
+    }
+  }
+
+  async function ajouterAvoirAction() {
+    const montant = Number(avoirMontant);
+    if (!avoirFichier || !montant) {
+      toast('Fichier et montant obligatoires');
+      return;
+    }
+    try {
+      await ajouterAvoir.mutateAsync({ cmdId: c.id, fichier: avoirFichier, montant, motif: avoirMotif, date: avoirDate });
+      toast('Avoir ajouté, montant net recalculé');
+      setAvoirOuvert(false);
+      setAvoirFichier(null);
+      setAvoirMontant('');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Ajout impossible');
+    }
+  }
+
+  const peutExp = peutExpedier(c.statut) && !ro;
+  const nomFournisseurPropre = fournNom.replace(/\s+/g, '');
+  const nomsFacture: Record<'conforme' | 'ecart' | 'illisible', string> = {
+    conforme: `Facture_${nomFournisseurPropre}.pdf`,
+    ecart: `Facture_${nomFournisseurPropre}_ecart.pdf`,
+    illisible: 'facture_floue.jpg',
+  };
+  const present =
+    c.mode !== 'Facture'
+      ? lignes.length && lignes.every((l) => l.facture_presente === 'Oui')
+        ? 'Oui'
+        : lignes.some((l) => l.facture_presente === 'Non')
+          ? 'Non'
+          : ''
+      : 'Oui';
+
+  return (
+    <>
+      {!embedded ? (
+        <Hdr>
+          <div>
+            <h2>
+              <span className="let">C &middot; </span>Fiche commande <b>{c.id}</b>
+            </h2>
+            <div className="lead">
+              <b style={{ fontSize: 15, color: 'var(--ink)' }}>{fournNom}</b> &middot;{' '}
+              <b>{c.montant === null ? 'non lu' : eur(c.montant)}</b>
+              {avoirs.length ? (
+                <>
+                  {' '}
+                  &middot; net <b>{eur(montantNet(c.montant, netAvoirs))}</b>
+                </>
+              ) : null}{' '}
+              &middot; <Pill st>{c.statut}</Pill>
+              {problemeEnCours ? <Badge>Probl&egrave;me</Badge> : null}
+              {retard ? <Badge>Retard {joursRetard(c.livraison_attendue!, aujourdhui)} j</Badge> : null}
+              {c.statut === 'Clôturée' && c.date_cloture ? ' · clôturée le ' + fmtDate(c.date_cloture) : null}
+            </div>
+            <div className="small">
+              {c.devis_fichier ? (
+                <>
+                  Devis (fichier) <span className="file">{c.devis_fichier}</span>
+                </>
+              ) : (
+                <span className="muted">Pas de Devis (fichier) (commande créée avec la facture)</span>
+              )}
+              {ro ? (
+                <>
+                  {' '}
+                  &nbsp; <Pill>lecture seule</Pill>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </Hdr>
+      ) : null}
+
+      {c.statut === 'Devis reçu' && (!c.fournisseur_valide || !c.lignes_validees) ? (
+        <div className="note">
+          fournisseur ou lignes pas encore validés
+          {!ro ? (
+            <>
+              {' '}
+              <a
+                style={{ cursor: 'pointer', textDecoration: 'underline' }}
+                onClick={() => navigate('/parcours/nouvelle?cmdId=' + c.id)}
+              >
+                Reprendre la création
+              </a>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {c.statut === 'Devis reçu' && !ro ? (
+        <div className="small" style={{ marginBottom: 8 }}>
+          {c.fournisseur_valide ? (
+            <a
+              style={{ cursor: 'pointer', textDecoration: 'underline', marginRight: 12 }}
+              onClick={() => void corrigerFournisseur.mutateAsync(c.id)}
+            >
+              Corriger le fournisseur
+            </a>
+          ) : null}
+          {c.lignes_validees ? (
+            <a
+              style={{ cursor: 'pointer', textDecoration: 'underline' }}
+              onClick={() => void corrigerLignes.mutateAsync(c.id)}
+            >
+              Corriger les lignes
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Lignes produits */}
+      <Block ro={ro} titre="Lignes produits">
+        {c.statut === 'Devis reçu' && !ro ? (
+          <TableLignesEdit
+            lignes={lignes}
+            onChamp={(l, patch) => void modifierLigne.mutateAsync({ id: l.id, cmdId: c.id, champs: patch })}
+          />
+        ) : (
+          <TableLignesRecap
+            lignes={lignes}
+            statut={c.statut}
+            ro={ro}
+            onCorriger={(l, champ, valeur) =>
+              void corrigerLigneBatch.mutateAsync({ ligneId: l.id, cmdId: c.id, champ, valeur })
+            }
+          />
+        )}
+      </Block>
+
+      {/* C1 Vérification */}
+      {!ro ? (
+        <>
+          <Block ro titre="Vérification IA">
+            {!c.lignes_validees || !c.comparaisons ? (
+              <Empty>
+                {c.lignes_validees
+                  ? "Commande importée de l'historique : pas de comparaisons enregistrées."
+                  : 'Les 3 comparaisons sont calculées au clic Valider des lignes.'}
+              </Empty>
+            ) : (
+              <ComparaisonsIA comparaisons={c.comparaisons as Record<string, unknown>} />
+            )}
+          </Block>
+
+          <Block centre ro={c.statut !== 'Devis reçu'} titre="Vérification">
+            {c.lignes_validees && c.comparaisons ? (
+              <>
+                {CASES.map(([cle, label]) => {
+                  const cases = (c.cases as CasesVerification) ?? {};
+                  const coche = cases[cle]?.coche === true;
+                  const actif = casesActives(c.statut, problemeEnCours, c.lignes_validees) && !ro;
+                  return (
+                    <Check
+                      key={cle}
+                      label={label}
+                      next={actif && !coche}
+                      checked={coche}
+                      disabled={!actif}
+                      onChange={(e) =>
+                        void cocherCase.mutateAsync({ cmdId: c.id, cle, val: e.target.checked })
+                      }
+                    />
+                  );
+                })}
+              </>
+            ) : null}
+
+            {c.statut === 'Devis reçu' ? (
+              <>
+                {problemeEnCours ? (
+                  <>
+                    <div className="note">
+                      <b>Problème signalé</b> par {probleme?.par} le {fmtDate(probleme?.date)} &middot; case en cause :{' '}
+                      <b>{probleme?.caseEnCause}</b> &middot; commentaire : {probleme?.commentaire}
+                    </div>
+                    <div className="small">
+                      <a style={{ cursor: 'pointer', textDecoration: 'underline' }} onClick={() => navigate('/fournisseurs')}>
+                        Fiche fournisseur
+                      </a>
+                    </div>
+                    <Form>
+                      <Field label="Ce qui a été corrigé">
+                        <Texte next value={corrigeTexte} onChange={(e) => setCorrigeTexte(e.target.value)} />
+                      </Field>
+                    </Form>
+                  </>
+                ) : null}
+
+                {signalOuvert ? (
+                  <Block className="signal" titre="Signaler un problème">
+                    <Form>
+                      <Field label="Case en cause">
+                        <select value={signalCase} onChange={(e) => setSignalCase(e.target.value)}>
+                          {CASES.map(([cle, label]) => (
+                            <option key={cle} value={cle}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Commentaire (obligatoire)">
+                        <Zone next value={signalCommentaire} onChange={(e) => setSignalCommentaire(e.target.value)} />
+                      </Field>
+                    </Form>
+                    <Actions>
+                      <Btn qui={['Lukasz', 'Karol']} col={9} onClick={() => void envoyerSignal()}>
+                        Envoyer
+                      </Btn>
+                      <Btn kind="sec" onClick={() => setSignalOuvert(false)}>
+                        Fermer
+                      </Btn>
+                    </Actions>
+                  </Block>
+                ) : null}
+
+                <Actions>
+                  <Btn
+                    qui={['Lukasz', 'Karol']}
+                    col={9}
+                    actif={peutPasserVerifie(c.statut, casesOk, problemeEnCours, c.lignes_validees)}
+                    raison={problemeEnCours ? "Désactivé jusqu'à Débloquer" : 'Actif seulement si les 4 cases sont cochées'}
+                    onClick={() => void verifierCommande()}
+                  >
+                    Passer en Vérifié
+                  </Btn>
+                  <Btn
+                    kind="sec"
+                    qui={['Lukasz', 'Karol']}
+                    col={9}
+                    actif={peutSignalerProbleme(c.statut, casesOk, problemeEnCours, c.lignes_validees)}
+                    raison={problemeEnCours ? "Désactivé jusqu'à Débloquer" : "Actif si au moins une case n'est pas cochée"}
+                    onClick={() => setSignalOuvert(true)}
+                  >
+                    Signaler un problème
+                  </Btn>
+                  <Btn
+                    qui={['Lukasz']}
+                    col={10}
+                    actif={peutDebloquer(problemeEnCours)}
+                    raison="Actif seulement si Problème signalé en cours"
+                    onClick={() => void debloquerCommande()}
+                  >
+                    Débloquer
+                  </Btn>
+                  <Btn
+                    kind="danger"
+                    qui={['Lukasz']}
+                    col={10}
+                    actif={peutAnnuler(c.statut)}
+                    raison="Impossible une fois la commande payée"
+                    onClick={() => void annulerCommande()}
+                  >
+                    Annuler la commande
+                  </Btn>
+                </Actions>
+                {probleme && !problemeEnCours ? (
+                  <div className="small muted" style={{ marginTop: 8 }}>
+                    Problème résolu le {fmtDate(probleme.resolu)}.
+                  </div>
+                ) : null}
+              </>
+            ) : c.statut === 'Vérifié' ? (
+              <Actions>
+                <Btn
+                  kind="danger"
+                  qui={['Lukasz']}
+                  col={10}
+                  actif={peutAnnuler(c.statut)}
+                  raison="Impossible une fois la commande payée"
+                  onClick={() => void annulerCommande()}
+                >
+                  Annuler la commande
+                </Btn>
+                <Btn
+                  kind="sec"
+                  qui={['Karol', 'Lukasz']}
+                  col={9}
+                  onClick={() => void corrigerVerif.mutateAsync(c.id)}
+                >
+                  Corriger la vérification
+                </Btn>
+              </Actions>
+            ) : null}
+          </Block>
+        </>
+      ) : null}
+
+      {/* C2 Paiement */}
+      {!ro ? (
+        <Block ro={!(c.statut === 'Devis reçu' || c.statut === 'Vérifié')} titre="Paiement">
+          <Kv>
+            <KvLigne k="Montant">{c.montant === null ? <span className="ecart">Montant non lu</span> : eur(c.montant)}</KvLigne>
+            <KvLigne k="IBAN de référence">{f?.iban}</KvLigne>
+            <KvLigne k="Statut commande">{c.statut}</KvLigne>
+          </Kv>
+
+          {c.statut === 'Devis reçu' || c.statut === 'Vérifié' ? (
+            <>
+              <Form>
+                <Field label="Date paiement">
+                  <input type="date" value={datePaiement} onChange={(e) => setDatePaiement(e.target.value)} />
+                </Field>
+                <Field label="Preuve de virement">
+                  <FileField
+                    entity="commande"
+                    id={c.id}
+                    field="preuve_virement"
+                    value={preuveVirement}
+                    onChange={setPreuveVirement}
+                    label="Déposer la preuve de virement (PDF ou capture)"
+                    next={c.statut === 'Vérifié'}
+                  />
+                </Field>
+              </Form>
+              <Actions>
+                <Btn
+                  qui={['Lukasz', 'Karol']}
+                  col={13}
+                  actif={peutMarquerPaye(c.statut, Boolean(preuveVirement))}
+                  raison={
+                    c.statut !== 'Vérifié'
+                      ? 'Actif seulement si Statut commande = Vérifié'
+                      : 'Actif seulement si la Preuve de virement est chargée'
+                  }
+                  onClick={() => void payerCommande()}
+                >
+                  Marquer comme payé
+                </Btn>
+              </Actions>
+            </>
+          ) : c.date_paiement ? (
+            <>
+              <Kv>
+                <KvLigne k="Date paiement">
+                  {fmtDate(c.date_paiement)}, payé par {c.paye_par}
+                </KvLigne>
+                <KvLigne k="Preuve de virement">
+                  <span className="file">{c.preuve_virement}</span>
+                </KvLigne>
+                <KvLigne k="Livraison attendue">
+                  <span className={retard ? 'orange' : undefined}>
+                    {fmtDate(c.livraison_attendue)}
+                    {retard ? ` (${joursRetard(c.livraison_attendue!, aujourdhui)} j de retard)` : ''}
+                  </span>
+                </KvLigne>
+              </Kv>
+              {c.statut === 'Payé' ? (
+                <div className="note" style={{ marginTop: 14, fontSize: 16, padding: '12px 14px' }}>
+                  <b>Il faut que tu transmettes l&apos;information au fournisseur.</b>
+                </div>
+              ) : null}
+              {peutCorrigerPaiement(c.statut, recLiee) ? (
+                <Actions>
+                  <Btn kind="sec" qui={['Karol', 'Lukasz']} col={13} onClick={() => void corrigerPaiement.mutateAsync(c.id)}>
+                    Corriger le paiement
+                  </Btn>
+                </Actions>
+              ) : null}
+            </>
+          ) : null}
+        </Block>
+      ) : null}
+
+      {/* C4 Facture, avant C3 comme dans le mockup */}
+      <Block ro={!(peutUploaderFacture(c.statut) && !ro)} titre="Facture">
+        {c.statut === 'Clôturée' && c.mode !== 'Facture' && !c.facture_fichier ? (
+          <div className="note">
+            <b>Commande clôturée, facture manquante.</b> La facture peut arriver jusqu&apos;à deux semaines après la
+            réception : à déposer ici dès qu&apos;elle est là.
+          </div>
+        ) : null}
+
+        {c.mode === 'Facture' ? (
+          <Kv>
+            <KvLigne k="Facture présente">Oui</KvLigne>
+            <KvLigne k="Facture (fichier)">
+              <span className="file">{c.facture_fichier}</span>
+            </KvLigne>
+            <KvLigne k="Date facture">{fmtDate(c.date_facture)}</KvLigne>
+          </Kv>
+        ) : (
+          <>
+            <Kv>
+              <KvLigne k="Facture présente">{present}</KvLigne>
+              {c.facture_fichier ? (
+                <>
+                  <KvLigne k="Facture (fichier)">
+                    <span className="file">{c.facture_fichier}</span>
+                  </KvLigne>
+                  <KvLigne k="Date facture">
+                    {c.double_check === 'illisible' && !c.date_facture ? (
+                      peutUploaderFacture(c.statut) && !ro ? (
+                        <>
+                          <span className="orange">lecture impossible</span>{' '}
+                          <input
+                            type="date"
+                            value={dateFactureSaisie}
+                            onChange={(e) => setDateFactureSaisie(e.target.value)}
+                            onBlur={() =>
+                              dateFactureSaisie &&
+                              void dateFactureManuelle.mutateAsync({ cmdId: c.id, date: dateFactureSaisie })
+                            }
+                          />
+                        </>
+                      ) : (
+                        <span className="orange">lecture impossible</span>
+                      )
+                    ) : (
+                      fmtDate(c.date_facture)
+                    )}
+                  </KvLigne>
+                </>
+              ) : null}
+            </Kv>
+
+            {peutUploaderFacture(c.statut) && !ro ? (
+              <>
+                <div style={{ marginTop: 10 }}>
+                  <p className="small muted">Déposer la facture (PDF ou photo)</p>
+                  <div className="picker">
+                    {(['conforme', 'ecart', 'illisible'] as const).map((v) => (
+                      <button key={v} type="button" className="pf" onClick={() => setFactureVariante(v)}>
+                        {nomsFacture[v]}
+                      </button>
+                    ))}
+                  </div>
+                  {factureVariante ? <span className="file">{nomsFacture[factureVariante]}</span> : null}
+                </div>
+                <Actions>
+                  <Btn
+                    qui={['Lukasz', 'Karol']}
+                    col={20}
+                    actif={Boolean(factureVariante)}
+                    raison={c.facture_fichier ? "Charger un fichier d'abord" : 'Actif dès Statut commande = Payé, avec un fichier chargé'}
+                    onClick={() => void uploaderFactureAction()}
+                  >
+                    {c.facture_fichier ? 'Remplacer la facture' : 'Uploader la facture'}
+                  </Btn>
+                </Actions>
+              </>
+            ) : null}
+
+            {c.facture_fichier && c.double_check && c.double_check !== 'illisible' && c.double_check !== 'sans devis' ? (
+              <>
+                <h3 style={{ marginTop: 12 }}>Double check facture / devis</h3>
+                <Table>
+                  <Tr>
+                    <th>Réf. Fournisseur</th>
+                    <th>Quantité commandée (kg)</th>
+                    <th>Prix d&apos;achat / g</th>
+                    <th>Résultat</th>
+                  </Tr>
+                  {lignes.map((l) => {
+                    const d = lireDoubleCheck(l.double_check);
+                    if (d === 'OK') {
+                      return (
+                        <Tr key={l.id} etat="vert">
+                          <td>{l.ref_fournisseur}</td>
+                          <td>{kg(l.quantite_kg)}</td>
+                          <td>{prixG(l.prix_achat_g)}</td>
+                          <td className="ok">OK</td>
+                        </Tr>
+                      );
+                    }
+                    if (d) {
+                      return (
+                        <Tr key={l.id} etat="orange">
+                          <td>
+                            {l.ref_fournisseur}
+                            {d.champ.startsWith('Quantité') ? <span className="ecart"> facture : {kg(d.facture)}</span> : null}
+                          </td>
+                          <td>
+                            {kg(l.quantite_kg)}
+                            {d.champ.startsWith('Quantité') ? '' : null}
+                          </td>
+                          <td>
+                            {prixG(l.prix_achat_g)}
+                            {d.champ.startsWith('Prix') ? <span className="ecart"> facture : {prixG(d.facture)}</span> : null}
+                          </td>
+                          <td className="ecart">
+                            écart <span className="small">({d.champ})</span>
+                          </td>
+                        </Tr>
+                      );
+                    }
+                    return (
+                      <Tr key={l.id}>
+                        <td>{l.ref_fournisseur}</td>
+                        <td>{kg(l.quantite_kg)}</td>
+                        <td>{prixG(l.prix_achat_g)}</td>
+                        <td className="muted">pas de double check</td>
+                      </Tr>
+                    );
+                  })}
+                </Table>
+              </>
+            ) : null}
+          </>
+        )}
+
+        <h3 style={{ marginTop: 14 }}>Avoirs</h3>
+        {avoirs.length ? (
+          <>
+            <Table>
+              <Tr>
+                <th>Avoir (fichier)</th>
+                <th>Montant</th>
+                <th>Motif</th>
+                <th>Date</th>
+              </Tr>
+              {avoirs.map((a) => (
+                <Tr key={a.id}>
+                  <td>
+                    <span className="file">{a.fichier}</span>
+                  </td>
+                  <td>{eur(a.montant)}</td>
+                  <td>{a.motif}</td>
+                  <td>{fmtDate(a.date)}</td>
+                </Tr>
+              ))}
+            </Table>
+            <div style={{ marginTop: 6 }}>
+              Montant net : <b>{eur(montantNet(c.montant, netAvoirs))}</b>
+            </div>
+          </>
+        ) : (
+          <div className="small muted">Aucun avoir.</div>
+        )}
+
+        {avoirOuvert ? (
+          <Block titre="Ajouter un avoir">
+            <Form>
+              <Field label="Fichier">
+                <FileField
+                  entity="commande"
+                  id={c.id}
+                  field="avoir"
+                  value={avoirFichier}
+                  onChange={setAvoirFichier}
+                  label="Déposer l'avoir (PDF ou photo)"
+                />
+              </Field>
+              <Field label="Montant">
+                <input type="number" step="0.01" placeholder="€" value={avoirMontant} onChange={(e) => setAvoirMontant(e.target.value)} />
+              </Field>
+              <Field label="Motif">
+                <Select options={MOTIFS_AVOIR} value={avoirMotif} onChange={(e) => setAvoirMotif(e.target.value as MotifAvoir)} />
+              </Field>
+              <Field label="Date">
+                <input type="date" value={avoirDate} onChange={(e) => setAvoirDate(e.target.value)} />
+              </Field>
+            </Form>
+            <Actions>
+              <Btn qui={['Lukasz', 'Karol']} col={23} onClick={() => void ajouterAvoirAction()}>
+                Ajouter
+              </Btn>
+              <Btn kind="sec" onClick={() => setAvoirOuvert(false)}>
+                Fermer
+              </Btn>
+            </Actions>
+          </Block>
+        ) : !ro ? (
+          <Actions>
+            <Btn
+              kind="sec"
+              qui={['Lukasz', 'Karol']}
+              col={23}
+              actif={peutAjouterAvoir(c.statut)}
+              raison="Actif dès Statut commande = Payé"
+              onClick={() => setAvoirOuvert(true)}
+            >
+              Ajouter un avoir
+            </Btn>
+          </Actions>
+        ) : null}
+      </Block>
+
+      {/* C3 Expédition */}
+      <Block ro={!peutExp} titre="Expédition">
+        {c.statut === 'Devis reçu' || c.statut === 'Vérifié' || c.statut === 'Annulée' ? null : (
+          <>
+            <Kv>
+              <KvLigne k="Livraison attendue">
+                <span className={retard ? 'orange' : undefined}>{fmtDate(c.livraison_attendue)}</span>
+              </KvLigne>
+              {peutExp ? (
+                <>
+                  <KvLigne k="Tracking (optionnel)">
+                    <Texte value={tracking} onChange={(e) => setTracking(e.target.value)} style={{ minWidth: 220 }} />
+                  </KvLigne>
+                  <KvLigne k="Tracking (capture, optionnel)">
+                    <FileField
+                      entity="commande"
+                      id={c.id}
+                      field="tracking_capture"
+                      value={trackingCapture}
+                      onChange={setTrackingCapture}
+                      label="Déposer une capture"
+                    />
+                  </KvLigne>
+                </>
+              ) : (
+                <>
+                  <KvLigne k="Tracking">
+                    {c.tracking || <span className="muted">aucun</span>}
+                    {c.tracking_capture ? <span className="file">{c.tracking_capture}</span> : null}
+                  </KvLigne>
+                  {c.expedie_le ? (
+                    <KvLigne k="Expédié">
+                      le {fmtDate(c.expedie_le)} par {c.expedie_par}
+                    </KvLigne>
+                  ) : null}
+                </>
+              )}
+            </Kv>
+            {peutExp ? (
+              <Actions>
+                <Btn qui={['Lukasz', 'Karol']} col={18} onClick={() => void expedierCommande()}>
+                  Marquer comme expédié
+                </Btn>
+              </Actions>
+            ) : peutCorrigerExpedition(c.statut, recLiee) ? (
+              <Actions>
+                <Btn kind="sec" qui={['Karol', 'Lukasz']} col={18} onClick={() => void corrigerExpedition.mutateAsync(c.id)}>
+                  Corriger l&apos;expédition
+                </Btn>
+              </Actions>
+            ) : null}
+          </>
+        )}
+      </Block>
+
+      {c.statut === 'Devis reçu' && !ro ? (
+        <Actions>
+          <Btn kind="sec" qui={['Lukasz']} col={6} onClick={() => void ajouterLigne.mutateAsync(c.id)}>
+            Ajouter une ligne
+          </Btn>
+        </Actions>
+      ) : null}
+    </>
+  );
+}
+
+function ComparaisonsIA({ comparaisons }: { comparaisons: Record<string, unknown> }) {
+  const prix = (comparaisons.prix as { ligne_id: string; ref: string; prix: number | null; res: string }[]) ?? [];
+  const fournisseur = (comparaisons.fournisseur as { lu: string; fiche: string; res: string }) ?? {
+    lu: '',
+    fiche: '',
+    res: '',
+  };
+  const iban = (comparaisons.iban as { lu: string; ref: string; res: string }) ?? { lu: '', ref: '', res: '' };
+
+  function resCell(r: string) {
+    if (r === 'OK') return <span className="ok">OK</span>;
+    if (r === 'écart') return <span className="ecart">écart</span>;
+    return <span className="ecart">à définir</span>;
+  }
+
+  return (
+    <>
+      <Table>
+        <Tr>
+          <th>Prix, par ligne</th>
+          <th>Prix d&apos;achat / g lu</th>
+          <th>Résultat</th>
+        </Tr>
+        {prix.map((p) => (
+          <Tr key={p.ligne_id}>
+            <td>{p.ref}</td>
+            <td>{prixG(p.prix)}</td>
+            <td className={p.res === 'OK' ? 'ok' : p.res === 'écart' ? 'ecart' : 'muted'}>{p.res}</td>
+          </Tr>
+        ))}
+      </Table>
+      <Table className="small">
+        <Tr>
+          <th />
+          <th>Lu sur le devis</th>
+          <th>Fiche fournisseur</th>
+          <th>Résultat</th>
+        </Tr>
+        <Tr>
+          <td>Fournisseur</td>
+          <td>{fournisseur.lu || <span className="muted">non lu</span>}</td>
+          <td>{fournisseur.fiche}</td>
+          <td>{resCell(fournisseur.res)}</td>
+        </Tr>
+        <Tr>
+          <td>IBAN</td>
+          <td>{iban.lu || <span className="muted">non lu</span>}</td>
+          <td>{iban.ref}</td>
+          <td>{resCell(iban.res)}</td>
+        </Tr>
+        <Tr>
+          <td>TVA</td>
+          <td className="muted" colSpan={3}>
+            pas de contrôle automatique, à vérifier sur le devis
+          </td>
+        </Tr>
+      </Table>
+    </>
+  );
+}
+
+/** Read-only recap table once the lines are no longer directly editable. Batch and Réf.
+ *  CBDOO are hand-correctable on a Payé/Expédié order (step 16, `c_ligne_corriger`).
+ *  `présence` / `quantité reçue` / `prêt à produire` are Reception's own columns: displayed
+ *  here, never written from this screen. */
+function TableLignesRecap({
+  lignes,
+  statut,
+  ro,
+  onCorriger,
+}: {
+  lignes: readonly Ligne[];
+  statut: string;
+  ro: boolean;
+  onCorriger: (l: Ligne, champ: 'batch' | 'ref_cbdoo', valeur: string) => void;
+}) {
+  const corrOk = (statut === 'Payé' || statut === 'Expédié') && !ro;
+  const recap = statut === 'Réception en cours' || statut === 'Clôturée';
+
+  return (
+    <Table>
+      <Tr>
+        <th>Réf. Fournisseur</th>
+        <th>Quantité commandée (kg)</th>
+        <th>Prix d&apos;achat / g</th>
+        <th>Catégorie de prix</th>
+        <th>Type produit</th>
+        <th>Nouveau produit</th>
+        <th>Batch</th>
+        <th>Réf. CBDOO</th>
+        {recap ? (
+          <>
+            <th>Présent / absent</th>
+            <th>Quantité reçue (kg)</th>
+            <th>Prêt à produire ?</th>
+          </>
+        ) : null}
+      </Tr>
+      {lignes.map((l) => {
+        const colisAttendu = l.presence === 'absent' && !l.pret_a_produire;
+        return (
+          <Tr key={l.id}>
+            <td>{l.ref_fournisseur}</td>
+            <td>{kg(l.quantite_kg)}</td>
+            <td>{prixG(l.prix_achat_g)}</td>
+            <td>{l.categorie}</td>
+            <td>{l.type_produit}</td>
+            <td>{l.nouveau}</td>
+            <td>
+              {corrOk ? (
+                <Texte
+                  defaultValue={l.batch ?? ''}
+                  onBlur={(e) => onCorriger(l, 'batch', e.target.value)}
+                  style={{ maxWidth: 90 }}
+                />
+              ) : l.batch ? (
+                <b>{l.batch}</b>
+              ) : (
+                <span className="muted">vide</span>
+              )}
+            </td>
+            <td>
+              {corrOk ? (
+                <Texte
+                  defaultValue={l.ref_cbdoo ?? ''}
+                  onBlur={(e) => onCorriger(l, 'ref_cbdoo', e.target.value)}
+                  style={{ maxWidth: 140 }}
+                />
+              ) : l.ref_cbdoo ? (
+                l.ref_cbdoo === 'Nom à proposer' ? (
+                  <span className="tagnew">Nom à proposer</span>
+                ) : (
+                  <b>{l.ref_cbdoo}</b>
+                )
+              ) : (
+                <span className="muted">vide</span>
+              )}
+            </td>
+            {recap ? (
+              <>
+                <td>
+                  {colisAttendu ? (
+                    <span className="orange">colis attendu</span>
+                  ) : l.presence === 'présent' ? (
+                    'présent'
+                  ) : l.pret_a_produire === 'Pas reçu' ? (
+                    'absent'
+                  ) : (
+                    ''
+                  )}
+                </td>
+                <td>{l.quantite_recue_kg !== null ? kg(l.quantite_recue_kg) : ''}</td>
+                <td>{l.pret_a_produire ?? ''}</td>
+              </>
+            ) : null}
+          </Tr>
+        );
+      })}
+    </Table>
+  );
+}

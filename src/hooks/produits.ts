@@ -1,0 +1,321 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { supabase } from '@/lib/supabase';
+import { ai, wordpress } from '@/adapters';
+import type { StatutFiche } from '@/domain/constants';
+import type { EtatPrix, Prix } from '@/domain/prix';
+
+/**
+ * Data access for screen K, Fiches produit: the kanban list and the one product sheet
+ * detail, plus one mutation hook per RPC in `supabase/migrations/0401_rpc_produits.sql`.
+ *
+ * `supabase.rpc()` is typed against `src/lib/types.generated.ts`, which this slice does not
+ * own and which was generated before these RPCs existed (`npm run db:types` needs a clean
+ * `db reset`, currently blocked by another agent's migration -- not mine to fix, reported
+ * separately). `rpc()` calls below go through the small `appeler()` helper, which isolates
+ * the one `as never` cast this needs to a single place rather than scattering it. Once
+ * `types.generated.ts` is regenerated these calls stay correct as-is: the cast only widens
+ * the function name, it never changes what is sent over the wire.
+ */
+
+async function appeler<T = null>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc(fn as never, args as never);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+/* ---------- reading ---------- */
+
+export interface FicheProduitLigne {
+  id: string;
+  cmdId: string;
+  refFournisseur: string;
+  batch: string | null;
+  refCbdoo: string | null;
+  categorie: string | null;
+  caracteristiques: Record<string, string> | null;
+  photoProduit: string | null;
+  prixAchatG: number | null;
+  nomPropose: { nom: string; origine: string | null } | null;
+  commandeId: string;
+  fournisseurNom: string;
+}
+
+export interface FicheProduit {
+  ligneId: string;
+  statut: StatutFiche;
+  statutDepuis: string | null;
+  thread: string | null;
+  lienWp: string | null;
+  idWoo: string | null;
+  prix: Prix | null;
+  prixEtat: EtatPrix;
+  prixProposePar: string | null;
+  prixValidePar: string | null;
+  prixDate: string | null;
+  verifIa: { points: string[]; date: string; relance?: boolean } | null;
+  controle2: { points: string[]; date: string; relance?: boolean } | null;
+  version: number;
+  ligne: FicheProduitLigne;
+}
+
+const SELECT_FICHE = `
+  ligne_id, statut, statut_depuis, thread, lien_wp, id_woo, prix, prix_etat,
+  prix_propose_par, prix_valide_par, prix_date, verif_ia, controle2, version,
+  ligne:ligne_id (
+    id, cmd_id, ref_fournisseur, batch, ref_cbdoo, categorie, caracteristiques,
+    photo_produit, prix_achat_g, nom_propose_id,
+    nom_propose:nom_propose_id ( nom, origine ),
+    commande:cmd_id ( id, fournisseur_id, fournisseur:fournisseur_id ( nom ) )
+  )
+`;
+
+// The row shape PostgREST actually returns for SELECT_FICHE, before this module reshapes
+// it into FicheProduit. Kept local and cast at the boundary (`.returns<T>()`) rather than
+// fought out of supabase-js's generated-type inference for a three-level embed.
+interface LigneEmbarquee {
+  id: string;
+  cmd_id: string;
+  ref_fournisseur: string;
+  batch: string | null;
+  ref_cbdoo: string | null;
+  categorie: string | null;
+  caracteristiques: Record<string, string> | null;
+  photo_produit: string | null;
+  prix_achat_g: number | null;
+  nom_propose_id: string | null;
+  nom_propose: { nom: string; origine: string | null } | null;
+  commande: { id: string; fournisseur_id: string | null; fournisseur: { nom: string } | null } | null;
+}
+
+interface FicheEmbarquee {
+  ligne_id: string;
+  statut: StatutFiche;
+  statut_depuis: string | null;
+  thread: string | null;
+  lien_wp: string | null;
+  id_woo: string | null;
+  prix: Prix | null;
+  prix_etat: string;
+  prix_propose_par: string | null;
+  prix_valide_par: string | null;
+  prix_date: string | null;
+  verif_ia: { points: string[]; date: string; relance?: boolean } | null;
+  controle2: { points: string[]; date: string; relance?: boolean } | null;
+  version: number;
+  ligne: LigneEmbarquee;
+}
+
+function aplatir(f: FicheEmbarquee): FicheProduit {
+  return {
+    ligneId: f.ligne_id,
+    statut: f.statut,
+    statutDepuis: f.statut_depuis,
+    thread: f.thread,
+    lienWp: f.lien_wp,
+    idWoo: f.id_woo,
+    prix: f.prix,
+    prixEtat: (f.prix_etat as EtatPrix) ?? 'à proposer',
+    prixProposePar: f.prix_propose_par,
+    prixValidePar: f.prix_valide_par,
+    prixDate: f.prix_date,
+    verifIa: f.verif_ia,
+    controle2: f.controle2,
+    version: f.version,
+    ligne: {
+      id: f.ligne.id,
+      cmdId: f.ligne.cmd_id,
+      refFournisseur: f.ligne.ref_fournisseur,
+      batch: f.ligne.batch,
+      refCbdoo: f.ligne.ref_cbdoo,
+      categorie: f.ligne.categorie,
+      caracteristiques: f.ligne.caracteristiques,
+      photoProduit: f.ligne.photo_produit,
+      prixAchatG: f.ligne.prix_achat_g,
+      nomPropose: f.ligne.nom_propose,
+      commandeId: f.ligne.commande?.id ?? f.ligne.cmd_id,
+      fournisseurNom: f.ligne.commande?.fournisseur?.nom ?? '',
+    },
+  };
+}
+
+export const CLE_FICHES_PRODUIT = ['fiches-produit'] as const;
+
+/** The whole kanban: every `fiche_produit` row, across every `statut_fiche`. */
+export function useFichesProduit() {
+  return useQuery({
+    queryKey: CLE_FICHES_PRODUIT,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('fiche_produit')
+        .select(SELECT_FICHE)
+        .returns<FicheEmbarquee[]>();
+      if (error) throw new Error(error.message);
+      return (data ?? []).map(aplatir);
+    },
+  });
+}
+
+/** One product sheet, screen K's detail view (`renderFicheProduit`). */
+export function useFicheProduit(ligneId: string | null | undefined) {
+  return useQuery({
+    queryKey: [...CLE_FICHES_PRODUIT, ligneId],
+    enabled: Boolean(ligneId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('fiche_produit')
+        .select(SELECT_FICHE)
+        .eq('ligne_id', ligneId as string)
+        .maybeSingle()
+        .returns<FicheEmbarquee>();
+      if (error) throw new Error(error.message);
+      return data ? aplatir(data) : null;
+    },
+  });
+}
+
+/* ---------- writing ---------- */
+
+/**
+ * Every mutation invalidates the same two query keys: the kanban list and this one sheet.
+ * Six seeded roles, no realtime on `fiche_produit` (PLAN.md risk R9), so invalidation after
+ * the write is what keeps the screen current.
+ */
+function useFicheMutation<A extends unknown[]>(rpc: (...args: A) => Promise<void>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (args: A) => rpc(...args),
+    onSuccess: (_data, args) => {
+      const ligneId = args[0] as string;
+      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
+      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+    },
+  });
+}
+
+/** Step 74. */
+export function useNomValide() {
+  return useFicheMutation((ligneId: string, refCbdoo: string) =>
+    appeler('k_nom_valide', { p_ligne_id: ligneId, p_ref_cbdoo: refCbdoo }),
+  );
+}
+
+/**
+ * Step 84. Resolves the WooCommerce id client side (the CRM never writes to WordPress,
+ * PLAN.md section 6), refuses before calling the RPC at all when it does not resolve, then
+ * chains straight into the AI description check so it "auto-fires" from the user's point of
+ * view while every network-shaped call stays in the browser.
+ */
+export function useFicheRedigee() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ligneId, lien, aujourdhui }: { ligneId: string; lien: string; aujourdhui: string }) => {
+      const idWoo = await wordpress.resolveProductId(lien);
+      if (!idWoo) throw new Error('Aucun produit WooCommerce trouvé pour ce lien');
+      await appeler('k_fiche_redigee', { p_ligne_id: ligneId, p_lien_wp: lien, p_id_woo: idWoo });
+      const rapport = await ai.verifierDescription(lien, aujourdhui);
+      await appeler('k_verif_ia', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
+    },
+    onSuccess: (_d, { ligneId }) => {
+      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
+      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+    },
+  });
+}
+
+/** "Modifier le lien", until the page goes live. Not a `statut_fiche` transition. */
+export function useLienModifier() {
+  return useFicheMutation((ligneId: string, lien: string, idWoo: string) =>
+    appeler('k_lien_modifier', { p_ligne_id: ligneId, p_lien_wp: lien, p_id_woo: idWoo }),
+  );
+}
+
+/** "Relancer la vérification": re-runs the same client-side AI check and persists it. */
+export function useRelancerVerif() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ligneId, lien, aujourdhui }: { ligneId: string; lien: string; aujourdhui: string }) => {
+      const rapport = await ai.verifierDescription(lien, aujourdhui);
+      await appeler('k_verif_ia', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
+    },
+    onSuccess: (_d, { ligneId }) => {
+      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
+      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+    },
+  });
+}
+
+/** Step 86. */
+export function usePhotosOk() {
+  return useFicheMutation((ligneId: string) => appeler('k_photos_ok', { p_ligne_id: ligneId }));
+}
+
+/** Step 87. */
+export function useProposerPrix() {
+  return useFicheMutation((ligneId: string, prix: Prix) =>
+    appeler('k_proposer_prix', { p_ligne_id: ligneId, p_prix: prix }),
+  );
+}
+
+/** Step 88. */
+export function useValiderPrix() {
+  return useFicheMutation((ligneId: string, prix: Prix) =>
+    appeler('k_valider_prix', { p_ligne_id: ligneId, p_prix: prix }),
+  );
+}
+
+/** Step 89. Unblocks order closing (step 80): the Reception agent's own RPC reads the
+ * status this writes. Nothing more to signal from here. */
+export function useEnLigne() {
+  return useFicheMutation((ligneId: string) => appeler('k_en_ligne', { p_ligne_id: ligneId }));
+}
+
+/**
+ * Step 91, chained into the second AI check (92) the same way `useFicheRedigee` chains into
+ * the first: the click reads as one action, the network stays client side.
+ */
+export function useTermine() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ligneId, lien, aujourdhui }: { ligneId: string; lien: string; aujourdhui: string }) => {
+      await appeler('k_termine', { p_ligne_id: ligneId });
+      const rapport = await ai.controleFinal(lien, aujourdhui);
+      await appeler('k_controle2', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
+    },
+    onSuccess: (_d, { ligneId }) => {
+      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
+      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+    },
+  });
+}
+
+/** "Relancer le contrôle". */
+export function useRelancerControle() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ligneId, lien, aujourdhui }: { ligneId: string; lien: string; aujourdhui: string }) => {
+      const rapport = await ai.controleFinal(lien, aujourdhui);
+      await appeler('k_controle2', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
+    },
+    onSuccess: (_d, { ligneId }) => {
+      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
+      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+    },
+  });
+}
+
+/** "Corriger cette étape" on Nom validé / Fiche rédigée / Photos OK. */
+export function useCorrigerFiche() {
+  return useFicheMutation((ligneId: string, cible: StatutFiche) =>
+    appeler('k_corriger_fiche', { p_ligne_id: ligneId, p_cible: cible }),
+  );
+}
+
+/** "Corriger cette étape" on Prix proposés. */
+export function useCorrigerPrixProposes() {
+  return useFicheMutation((ligneId: string) => appeler('k_corriger_prix_proposes', { p_ligne_id: ligneId }));
+}
+
+/** "Corriger la validation des prix" / "Corriger cette étape" on Prix validés. */
+export function useCorrigerPrixValides() {
+  return useFicheMutation((ligneId: string) => appeler('k_corriger_prix_valides', { p_ligne_id: ligneId }));
+}

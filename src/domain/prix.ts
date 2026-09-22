@@ -1,0 +1,229 @@
+/**
+ * Pure pricing and product sheet state-machine logic for screen K, Fiches produit.
+ *
+ * Dependency free, like `constants.ts`: a Supabase Edge Function running on Deno imports
+ * this module later, so it must stay free of React, `react-dom`, `@supabase/supabase-js`,
+ * `@tanstack/react-query` and every node builtin. PLAN.md risk R2, enforced by the
+ * `no-restricted-imports` rule in `eslint.config.js` scoped to `src/domain/**`.
+ *
+ * `COEF_PRIX` and any price-suggestion formula are deliberately absent. Pricing logic is
+ * task LU-17, deferred, owned by "Pépé" (not in the actor list). The six `Prix de vente`
+ * fields stay hand-typed forever until that decision lands: PLAN.md decision C3.
+ */
+
+import { STATUTS_FICHE, VARIATIONS } from './constants';
+import type { StatutFiche } from './constants';
+
+/** One of the six sale sizes in grams, from `VARIATIONS`. */
+export type TaillePrix = (typeof VARIATIONS)[number];
+
+/**
+ * `fiche_produit.prix`: one key per `VARIATIONS` size, stored as jsonb so the keys read
+ * back as strings (`"1"`, `"4"`, ... `"100"`). Missing or non positive means "not filled".
+ */
+export type Prix = Partial<Record<`${TaillePrix}`, number | null>>;
+
+/** `fiche_produit.prix_etat`. */
+export const ETATS_PRIX = ['à proposer', 'proposé', 'validé'] as const;
+export type EtatPrix = (typeof ETATS_PRIX)[number];
+
+function valeurTaille(prix: Prix | null | undefined, taille: TaillePrix): number | null {
+  const v = prix?.[String(taille) as keyof Prix];
+  return typeof v === 'number' && v > 0 ? v : null;
+}
+
+/**
+ * The live price-per-gram figure the screen shows under each `Prix de vente` field.
+ * `null` while that size has no positive price yet.
+ */
+export function prixParGramme(prix: Prix | null | undefined, taille: TaillePrix): number | null {
+  const v = valeurTaille(prix, taille);
+  return v === null ? null : v / taille;
+}
+
+/** True only once every one of the six sizes has a positive price. Gates step 87. */
+export function prixComplets(prix: Prix | null | undefined): boolean {
+  return VARIATIONS.every((taille) => valeurTaille(prix, taille) !== null);
+}
+
+/** The slice of `fiche_produit` that `peutMettreEnLigne` needs. */
+export interface FicheEnLigne {
+  statut: StatutFiche;
+  prix_etat: string | null;
+}
+
+/** Step 89's guard: status is `Photos OK` and the prices are `validé`. Nothing more. */
+export function peutMettreEnLigne(fiche: FicheEnLigne): boolean {
+  return fiche.statut === 'Photos OK' && fiche.prix_etat === 'validé';
+}
+
+/* ---------- transitionsFiche: the one guard table both the client and the RPCs read ---------- */
+
+/** The state `transitionsFiche` guards are evaluated against. */
+export interface EtatFiche {
+  statut: StatutFiche;
+  prixEtat: EtatPrix;
+}
+
+export type SensArc = 'avant' | 'arriere';
+export type AxeArc = 'statut' | 'prix';
+
+/**
+ * One edge of the product sheet state machine: either a `statut_fiche` transition or a
+ * `prix_etat` transition. `id` is the RPC/action name the edge is wired to, so a screen and
+ * a test can both ask "is `k_corriger_photos` legal right now" without hand rolling the
+ * condition twice.
+ *
+ * The three `arriere` edges on the `statut` axis (`k_corriger_nom`, `k_corriger_fiche`,
+ * `k_corriger_photos` in the mockup) are driven by exactly one SQL function,
+ * `k_corriger_fiche(ligne_id, cible)`, called with a different `cible` for each: PLAN.md
+ * section 3, "write one generic k_corriger_fiche driven by a guard table, not five
+ * hand-copied reversers." This array is that guard table.
+ */
+export interface ArcFiche {
+  id: string;
+  /** Spec step number. */
+  col: number;
+  sens: SensArc;
+  axe: AxeArc;
+  de: StatutFiche | EtatPrix;
+  a: StatutFiche | EtatPrix;
+  /** Legal to fire from this state right now? */
+  guard: (etat: EtatFiche) => boolean;
+}
+
+export const transitionsFiche: readonly ArcFiche[] = [
+  {
+    id: 'k_nom_valide',
+    col: 74,
+    sens: 'avant',
+    axe: 'statut',
+    de: 'Caractéristiques remplies',
+    a: 'Nom validé',
+    guard: (e) => e.statut === 'Caractéristiques remplies',
+  },
+  {
+    id: 'k_corriger_fiche', // called as k_corriger_fiche(ligne_id, 'Caractéristiques remplies')
+    col: 74,
+    sens: 'arriere',
+    axe: 'statut',
+    de: 'Nom validé',
+    a: 'Caractéristiques remplies',
+    // "sheet not yet written": the next step (Fiche rédigée) must not have started.
+    guard: (e) => e.statut === 'Nom validé',
+  },
+  {
+    id: 'k_fiche_redigee',
+    col: 84,
+    sens: 'avant',
+    axe: 'statut',
+    de: 'Nom validé',
+    a: 'Fiche rédigée',
+    guard: (e) => e.statut === 'Nom validé',
+  },
+  {
+    id: 'k_corriger_fiche', // called as k_corriger_fiche(ligne_id, 'Nom validé')
+    col: 84,
+    sens: 'arriere',
+    axe: 'statut',
+    de: 'Fiche rédigée',
+    a: 'Nom validé',
+    // "exact status match".
+    guard: (e) => e.statut === 'Fiche rédigée',
+  },
+  {
+    id: 'k_photos_ok',
+    col: 86,
+    sens: 'avant',
+    axe: 'statut',
+    de: 'Fiche rédigée',
+    a: 'Photos OK',
+    guard: (e) => e.statut === 'Fiche rédigée',
+  },
+  {
+    id: 'k_corriger_fiche', // called as k_corriger_fiche(ligne_id, 'Fiche rédigée')
+    col: 86,
+    sens: 'arriere',
+    axe: 'statut',
+    de: 'Photos OK',
+    a: 'Fiche rédigée',
+    // Only while the price proposal has not started: prix_etat = 'à proposer'.
+    guard: (e) => e.statut === 'Photos OK' && e.prixEtat === 'à proposer',
+  },
+  {
+    id: 'k_en_ligne',
+    col: 89,
+    sens: 'avant',
+    axe: 'statut',
+    de: 'Photos OK',
+    a: 'En ligne',
+    guard: (e) => e.statut === 'Photos OK' && e.prixEtat === 'validé',
+  },
+  {
+    id: 'k_termine',
+    col: 91,
+    sens: 'avant',
+    axe: 'statut',
+    de: 'En ligne',
+    a: 'Terminé',
+    guard: (e) => e.statut === 'En ligne',
+  },
+  {
+    id: 'k_proposer_prix',
+    col: 87,
+    sens: 'avant',
+    axe: 'prix',
+    de: 'à proposer',
+    a: 'proposé',
+    guard: (e) => e.prixEtat === 'à proposer',
+  },
+  {
+    id: 'k_corriger_prix_proposes',
+    col: 87,
+    sens: 'arriere',
+    axe: 'prix',
+    de: 'proposé',
+    a: 'à proposer',
+    guard: (e) => e.prixEtat === 'proposé',
+  },
+  {
+    id: 'k_valider_prix',
+    col: 88,
+    sens: 'avant',
+    axe: 'prix',
+    de: 'proposé',
+    a: 'validé',
+    guard: (e) => e.prixEtat === 'proposé',
+  },
+  {
+    id: 'k_corriger_prix_valides',
+    col: 88,
+    sens: 'arriere',
+    axe: 'prix',
+    de: 'validé',
+    a: 'proposé',
+    // "not yet live": statut has not reached En ligne or Terminé.
+    guard: (e) => e.prixEtat === 'validé' && e.statut !== 'En ligne' && e.statut !== 'Terminé',
+  },
+];
+
+/** Re-exported so a caller only needs this module to walk the ladder in order. */
+export { STATUTS_FICHE };
+
+/* ---------- statut depuis N jours, step 93 ---------- */
+
+/** Days unchanged in the current status before a kanban card's badge turns orange. */
+export const SEUIL_STATUT_ORANGE = 1;
+
+/** The slice of `fiche_produit` `joursDepuisStatut` needs. */
+export interface FicheStatutDepuis {
+  statut_depuis: string | null;
+}
+
+/** Port of the mockup's `diffDays(S.date, f.statutDepuis)`. Calendar days, UTC, no DST. */
+export function joursDepuisStatut(fiche: FicheStatutDepuis, today: string): number {
+  if (!fiche.statut_depuis) return 0;
+  const a = Date.parse(today + 'T00:00:00Z');
+  const b = Date.parse(fiche.statut_depuis + 'T00:00:00Z');
+  return Math.round((a - b) / 86_400_000);
+}

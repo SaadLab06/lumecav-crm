@@ -48,6 +48,19 @@ export const STATUTS = [
 ] as const;
 export type Statut = (typeof STATUTS)[number];
 
+/**
+ * `STATUTS` is the kanban column list, which is exactly why `Annulée` is absent from it:
+ * a cancelled order leaves the board and is archived, it does not sit in a column. That
+ * matches the mockup, where `STATUTS` drives the columns and `'Annulée'` is handled out
+ * of band.
+ *
+ * `StatutCommande` is every value `commande.statut` can actually hold, and it is what any
+ * predicate reading that column must accept. Typing a guard as `Statut` compiles until a
+ * cancelled order reaches it.
+ */
+export const STATUT_ANNULEE = 'Annulée' as const;
+export type StatutCommande = Statut | typeof STATUT_ANNULEE;
+
 export const STATUTS_FICHE = [
   'Caractéristiques remplies',
   'Nom validé',

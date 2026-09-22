@@ -50,7 +50,18 @@ const REGLE_ROLE = [
 ];
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', 'supabase/.temp', 'src/lib/types.generated.ts'] },
+  // `docs/reference/**` holds verbatim slices of the mockup HTML, kept unedited so they
+  // stay a faithful reference. Linting them is meaningless: they are 2016-era browser
+  // globals and dead-by-design helpers, not code we ship.
+  {
+    ignores: [
+      'dist',
+      'node_modules',
+      'supabase/.temp',
+      'src/lib/types.generated.ts',
+      'docs/reference/**',
+    ],
+  },
 
   js.configs.recommended,
   ...tseslint.configs.recommended,
