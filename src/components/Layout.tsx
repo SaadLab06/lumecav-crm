@@ -1,0 +1,59 @@
+import { Suspense } from 'react';
+import { Navigate, Outlet } from 'react-router-dom';
+import { useAcces } from '@/lib/acces';
+import { useSession } from '@/lib/session';
+import { cheminDe } from './ecrans';
+import { Nav } from './Nav';
+import { TopBar } from './TopBar';
+
+/**
+ * Redirects to `/login` when nobody is signed in, and holds the render until the session
+ * query has answered so a signed-in reload never flashes the login form.
+ */
+export function AuthGate() {
+  const session = useSession();
+
+  if (session.isPending) return <div id="main" className="empty" />;
+  if (!session.data) return <Navigate to="/login" replace />;
+
+  return <Outlet />;
+}
+
+/** `#top` + `#layout` + `#main > #screen`, the mockup's shell. */
+export function Layout() {
+  return (
+    <>
+      <TopBar />
+      <div id="layout">
+        <Nav />
+        <main id="main">
+          <div id="screen">
+            <Suspense fallback={<p className="empty">Chargement...</p>}>
+              <Outlet />
+            </Suspense>
+          </div>
+        </main>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The mockup's `ecranParDefaut()`: the first of Q, A, U, R, S the connected person can
+ * see. It is what `/` resolves to, so everyone lands on a screen that is theirs.
+ */
+export function EcranParDefaut() {
+  const { ecranParDefaut, chargement } = useAcces();
+  if (chargement) return <p className="empty">Chargement...</p>;
+  return <Navigate to={cheminDe(ecranParDefaut())} replace />;
+}
+
+/** Any unknown path. */
+export function Introuvable() {
+  return (
+    <>
+      <h2>Page introuvable</h2>
+      <p className="empty">Cette adresse ne correspond à aucun écran.</p>
+    </>
+  );
+}

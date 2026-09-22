@@ -112,6 +112,29 @@ assuming any is still open.
 | LU-19 | Shrinkage gap thresholds | Any alert on theft or weighing error |
 | LU-20 | Photo and Drive process | Moving photos from Drive to WordPress |
 
+## Local dev environment
+
+Two workarounds are required on this machine and are already applied. Do not undo them.
+
+- **`DOCKER_API_VERSION=1.45`** is set as a persistent Windows user environment variable.
+  Docker Desktop is 29.7.2 (API 1.55, min 1.40) and Supabase CLI v1.226.4 cannot create
+  containers against the newer API. Without it, `supabase start` fails with
+  "network supabase_network_Lumecav not found", then "No such container:
+  supabase_storage_Lumecav". If a shell does not inherit it, prefix commands with
+  `export DOCKER_API_VERSION=1.45`.
+- **`[analytics] enabled = false`** in `supabase/config.toml`. The vector log collector
+  cannot reach the Docker socket on Docker Desktop for Windows, stays unhealthy and aborts
+  every start. Analytics is the logflare/vector pipeline only, nothing business-critical.
+
+Also: `npx supabase` misresolves here (it prints npm's version, then "Missing script").
+Call the binary directly: `./node_modules/supabase/bin/supabase.exe`. The `supabase@2.x`
+npm package installs without its `dist/supabase.js`, so v1.226.4 is pinned deliberately in
+`package.json`; do not bump it without checking the binary lands in
+`node_modules/supabase/bin/`.
+
+`supabase start` applies migrations and tears the whole stack down if one fails, so iterate
+with the stack up and `supabase db reset`.
+
 ## Working notes
 
 - These two HTML files are **very slow to `grep`**: single lines run to tens of thousands

@@ -1,0 +1,19 @@
+{
+  "//": "The build tooling's own files. They are not part of the app program on purpose: Vite and Vitest run them through esbuild, which strips types without checking them, and including them here would pull in @types/node for one path join. `npm run typecheck` checks src and tests, which is where the application lives.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "allowSyntheticDefaultImports": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "types": ["vite/client"]
+  },
+  "include": ["vite.config.ts", "vitest.config.ts", "tailwind.config.ts"]
+}

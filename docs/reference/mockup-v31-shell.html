@@ -1,0 +1,20 @@
+</style>
+</head>
+<body>
+<header id="top">
+  <h1>CRM LUMECAV <span>maquette complète : colonnes 1 à 116</span></h1>
+  <div class="ctl"><label for="selRole">Je suis</label><span class="role-dot" id="roleDot"></span><select id="selRole" data-change="setRole"></select></div>
+  <div class="ctl"><label for="selDevice">Écran</label><select id="selDevice" data-change="setDevice"><option value="desktop">Ordinateur</option><option value="phone">Téléphone (380 px)</option></select></div>
+  <div class="ctl"><label>Date simulée</label><b id="dateLbl"></b><button class="tool" data-act="nextDay" title="Lance le contrôle quotidien">+1 jour</button></div>
+  <div class="ctl" style="margin-left:auto">
+    <button class="tool" id="btnRetour" data-act="retour" title="Annule la dernière action">Retour</button>
+    <button class="tool danger" data-act="resetDemo">Réinitialiser la démo</button>
+  </div>
+</header>
+<div id="layout">
+  <nav id="nav"></nav>
+  <main id="main"><div id="screen"></div></main>
+</div>
+<div id="toast"></div>
+
+<script>
