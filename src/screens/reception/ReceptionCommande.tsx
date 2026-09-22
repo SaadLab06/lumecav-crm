@@ -1,0 +1,416 @@
+import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Actions, Block, Btn, Empty, FileField, Hdr, Kv, KvLigne, Row, TitreEcran, toast } from '@/components';
+import type { ScreenProps } from '@/components';
+import { useAcces } from '@/lib/acces';
+import {
+  useGAnalyse,
+  useGAnalyseFichier,
+  useGEch,
+  useGEchNombre,
+  useGEchPhoto,
+  useGPresence,
+  useReceptionDeCommande,
+  useReceptionsLiees,
+  useVideo,
+} from '@/hooks/reception';
+import type { Ligne, Reception } from '@/hooks/reception';
+import { analyseFaite, colisAttendu, comparerLignesG, echOK } from './regles';
+import { FicheColis } from './Receptions';
+
+/**
+ * G. Réception de commande. Port of `renderGVideo` / `renderGEch` / `renderGLigne` /
+ * `renderG`, mockup-v31-renders.js lines 371 to 437.
+ *
+ * `/receptions/:recId` is the only routed path that addresses one reception, so this
+ * module also renders the F fiche colis for a reception not linked to an order yet
+ * (`FicheColis`, imported from `./Receptions`), exactly as the mockup's `A.fOuvrir`
+ * dispatches to F or G on the same reception depending on `r.cmdId`.
+ */
+
+function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function kg(x: number | null): string {
+  if (x === null) return '';
+  return x.toLocaleString('fr-FR') + ' kg';
+}
+
+export default function ReceptionCommande({ embedded }: ScreenProps) {
+  const { recId } = useParams<{ recId: string }>();
+  const { peutVoir } = useAcces();
+  const { data: liees } = useReceptionsLiees();
+
+  if (!peutVoir('G')) {
+    return (
+      <>
+        <TitreEcran lettre="G" embedded={embedded} />
+        <p className="empty">Écran G &middot; Réception de commande non accessible.</p>
+      </>
+    );
+  }
+
+  if (!recId) return <IndexRelie embedded={embedded} liste={liees ?? []} />;
+  return <ReceptionOuverte recId={recId} embedded={embedded} />;
+}
+
+function IndexRelie({ embedded, liste }: ScreenProps & { liste: { reception: Reception }[] }) {
+  const navigate = useNavigate();
+  return (
+    <>
+      <TitreEcran lettre="G" embedded={embedded} />
+      {liste.length === 0 ? <Empty>Aucune réception reliée.</Empty> : null}
+      {liste.map(({ reception: r }) => (
+        <Row key={r.id} onClick={() => navigate(`/receptions/${r.id}`)}>
+          <span className="rid">{r.id}</span>
+          <span className="muted">{fmtDate(r.date_reception)}</span>
+          <span className="cid">{r.cmd_id ?? ''}</span>
+        </Row>
+      ))}
+    </>
+  );
+}
+
+function ReceptionOuverte({ recId, embedded }: { recId: string } & ScreenProps) {
+  const navigate = useNavigate();
+  const { peutModifier } = useAcces();
+  const { data, isPending } = useReceptionDeCommande(recId);
+
+  if (isPending) return <p className="empty">Chargement...</p>;
+  if (!data) return <FicheColis recId={recId} embedded={embedded} />;
+
+  const { reception: r, commande: c, fournisseur: f, lignes } = data;
+  const peut = peutModifier('G');
+  const enCours = c.statut === 'Réception en cours';
+  const lignesTriees = [...lignes].sort(comparerLignesG);
+
+  return (
+    <>
+      {!embedded ? (
+        <Hdr>
+          <div>
+            <h2>
+              <span className="let">G &middot; </span>Réception de commande <b>{r.id}</b>
+            </h2>
+          </div>
+          <div className="actions" style={{ margin: 0 }}>
+            <Btn kind="sec" onClick={() => navigate('/receptions')}>
+              Retour à la liste
+            </Btn>
+          </div>
+        </Hdr>
+      ) : null}
+
+      {/* colonne 33 */}
+      <Video r={r} peut={peut} enCours={enCours} />
+
+      {/* colonne 37, avant les produits */}
+      {r.video ? <Echantillons r={r} peut={peut} /> : null}
+
+      {/* colonnes 34 à 39 */}
+      <Block ro={!peut} titre="Produits">
+        {r.video && echOK(r) ? (
+          lignesTriees.map((l) => (
+            <LigneG key={l.id} l={l} peut={peut} onControler={() => navigate(`/controle/${l.id}`)} />
+          ))
+        ) : null}
+      </Block>
+
+      <Block ro>
+        <Kv>
+          <KvLigne k="N° commande">
+            <b>{c.id}</b> <span className="pill st">{c.statut}</span>
+          </KvLigne>
+          <KvLigne k="Fournisseur">
+            <b>{f?.nom ?? c.fournisseur_lu ?? ''}</b>
+          </KvLigne>
+          <KvLigne k="Date réception">{fmtDate(r.date_reception)}</KvLigne>
+          <KvLigne k="Transporteur">{r.transporteur || ''}</KvLigne>
+          <KvLigne k="Colis abîmé">
+            {r.colis_abime ? (
+              <>
+                <span className="badge">oui</span>{' '}
+                {r.photo_carton ? <span className="file">{r.photo_carton}</span> : null}
+              </>
+            ) : (
+              'non'
+            )}
+          </KvLigne>
+          <KvLigne k="Photo étiquette d'expédition">
+            <span className="file">{r.photo_etiquette ?? ''}</span>
+          </KvLigne>
+        </Kv>
+      </Block>
+    </>
+  );
+}
+
+function Video({ r, peut, enCours }: { r: Reception; peut: boolean; enCours: boolean }) {
+  const video = useVideo();
+  const [enregistrement, setEnregistrement] = useState(false);
+
+  async function demarrer() {
+    setEnregistrement(true);
+    try {
+      await video.mutateAsync({ receptionId: r.id, demarrer: true });
+    } catch (e) {
+      setEnregistrement(false);
+      toast(e instanceof Error ? e.message : 'Enregistrement impossible');
+    }
+  }
+
+  async function arreter() {
+    try {
+      await video.mutateAsync({ receptionId: r.id, demarrer: false });
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Arrêt impossible');
+    } finally {
+      setEnregistrement(false);
+    }
+  }
+
+  return (
+    <Block ro={!(peut && enCours) || !!r.video} titre="Vidéo d'ouverture">
+      {r.video ? (
+        <span className="file">{r.video}</span>
+      ) : enregistrement || r.enregistrement ? (
+        <>
+          <span className="rec-video">&#9679; Enregistrement en cours</span>
+          <Actions>
+            <Btn col={33} qui={['LUMECAV']} onClick={() => void arreter()}>
+              Arrêter la Vidéo
+            </Btn>
+          </Actions>
+        </>
+      ) : (
+        <Actions>
+          <Btn
+            col={33}
+            qui={['LUMECAV']}
+            actif={enCours}
+            raison="Actif tant que Statut commande = Réception en cours"
+            onClick={() => void demarrer()}
+          >
+            Enregistrer la Vidéo
+          </Btn>
+        </Actions>
+      )}
+    </Block>
+  );
+}
+
+function Echantillons({ r, peut }: { r: Reception; peut: boolean }) {
+  const gEch = useGEch();
+  const gEchNombre = useGEchNombre();
+  const gEchPhoto = useGEchPhoto();
+  const e = r.ech_colis as { oui?: boolean; nombre?: number | string | null; photo?: string | null } | null;
+  const lum = peut;
+
+  return (
+    <Block ro={echOK(r)} titre="Échantillons dans le colis ?">
+      <span className={!e && lum ? 'seg next' : 'seg'}>
+        <button
+          type="button"
+          className={e?.oui ? 'on' : ''}
+          disabled={!lum}
+          onClick={() => void gEch.mutateAsync({ receptionId: r.id, oui: true })}
+        >
+          oui
+        </button>
+        <button
+          type="button"
+          className={e && !e.oui ? 'on' : ''}
+          disabled={!lum}
+          onClick={() => void gEch.mutateAsync({ receptionId: r.id, oui: false })}
+        >
+          non
+        </button>
+      </span>
+      {e?.oui ? (
+        <div className="form" style={{ marginTop: 10 }}>
+          <label htmlFor="echNb">Nombre d&apos;échantillons</label>
+          <input
+            id="echNb"
+            type="number"
+            className={Number(e.nombre) > 0 ? '' : 'next'}
+            defaultValue={e.nombre ?? ''}
+            disabled={!lum}
+            style={{ maxWidth: 120 }}
+            onBlur={(ev) => {
+              const v = Number(ev.target.value);
+              if (v > 0) void gEchNombre.mutateAsync({ receptionId: r.id, nombre: v });
+            }}
+          />
+          <label>Photos échantillons</label>
+          <div>
+            {Number(e.nombre) > 0 ? (
+              <FileField
+                entity="reception"
+                id={r.id}
+                field="ech_colis_photo"
+                value={e.photo ?? null}
+                disabled={!lum || !!e.photo}
+                label="Prendre les Photos échantillons"
+                onChange={(chemin) => {
+                  if (!chemin) return;
+                  gEchPhoto
+                    .mutateAsync({ receptionId: r.id, photo: chemin })
+                    .then(() => toast('Échantillons : tâche dans le Mon poste de Lukasz'))
+                    .catch((err: unknown) => toast(err instanceof Error ? err.message : 'Impossible'));
+                }}
+              />
+            ) : (
+              <span className="muted small">après le nombre</span>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </Block>
+  );
+}
+
+function grammageTxt(g: number): string {
+  return g >= 1000 ? (g / 1000).toLocaleString('fr-FR') + ' kg' : g + ' g';
+}
+
+function LigneG({
+  l,
+  peut,
+  onControler,
+}: {
+  l: Ligne;
+  peut: boolean;
+  onControler: () => void;
+}) {
+  const gPresence = useGPresence();
+  const gAnalyse = useGAnalyse();
+  const gAnalyseFichier = useGAnalyseFichier();
+  const nouveau = l.nouveau === 'oui';
+  const clos = !!l.pret_a_produire;
+  const presOk = peut && !clos;
+  const anaOk = peut && !clos && l.presence === 'présent';
+
+  return (
+    <div className={clos ? 'gline grey' : 'gline'}>
+      <div className="gh">
+        {nouveau ? <span className="tagnew">Nouveau produit</span> : null}
+        <b>{l.ref_fournisseur}</b>
+        {!nouveau ? (
+          <>
+            {' '}
+            &middot; Réf. CBDOO <b>{l.ref_cbdoo ?? ''}</b>
+          </>
+        ) : null}
+        <span>
+          <b>{kg(l.quantite_kg)}</b>
+        </span>
+        <span>
+          Batch <b>{l.batch ?? ''}</b>
+        </span>
+        {l.pret_a_produire ? (
+          <span
+            className={
+              'pill ' + (l.pret_a_produire === 'Prêt à produire' ? 'ok' : l.pret_a_produire === 'Litige' ? 'ecart' : '')
+            }
+          >
+            {l.pret_a_produire}
+          </span>
+        ) : null}
+      </div>
+      {colisAttendu(l) ? <div className="orange">colis attendu</div> : null}
+      {l.pret_a_produire === 'Prêt à produire' ? (
+        <div className="small">
+          Grammage sachet <b>{l.grammage_sachet ? grammageTxt(l.grammage_sachet) : ''}</b>
+          {l.nom_propose_date ? ` · nom proposé le ${fmtDate(l.nom_propose_date)}` : ''}
+        </div>
+      ) : null}
+      {l.pret_a_produire === 'Litige' ? (
+        <div className="small ecart">Litige : {(l.motifs ?? []).join(', ')}</div>
+      ) : null}
+      {l.pret_a_produire === 'Problème fournisseur' ? (
+        <div className="small ecart">Problème fournisseur, en attente de la décision de Lukasz</div>
+      ) : null}
+      {l.pret_a_produire === 'Retour fournisseur' ? (
+        <div className="small muted">Retour fournisseur, ligne close</div>
+      ) : null}
+      <div className="row">
+        {/* colonne 35 */}
+        <div>
+          <span className="k">Présent / absent</span>
+          <span className={presOk && !l.presence ? 'seg next' : 'seg'}>
+            <button
+              type="button"
+              className={l.presence === 'présent' ? 'on' : ''}
+              disabled={!presOk}
+              onClick={() => void gPresence.mutateAsync({ ligneId: l.id, valeur: 'présent' })}
+            >
+              présent
+            </button>
+            <button
+              type="button"
+              className={l.presence === 'absent' ? 'on warn' : ''}
+              disabled={!presOk}
+              onClick={() => void gPresence.mutateAsync({ ligneId: l.id, valeur: 'absent' })}
+            >
+              absent
+            </button>
+          </span>
+        </div>
+        {/* colonne 38 */}
+        <div>
+          <span className="k">Analyse Fournisseur OK ?</span>
+          <span className={anaOk && !l.analyse ? 'seg next' : 'seg'}>
+            <button
+              type="button"
+              className={l.analyse === 'Reçue OK' ? 'on' : ''}
+              disabled={!anaOk}
+              onClick={() => void gAnalyse.mutateAsync({ ligneId: l.id, valeur: 'Reçue OK' })}
+            >
+              Reçue OK
+            </button>
+            <button
+              type="button"
+              className={l.analyse === 'Manquante' ? 'on warn' : ''}
+              disabled={!anaOk}
+              onClick={() => void gAnalyse.mutateAsync({ ligneId: l.id, valeur: 'Manquante' })}
+            >
+              Manquante
+            </button>
+          </span>
+        </div>
+        {/* colonne 39 */}
+        <div>
+          <span className="k">Analyse</span>
+          <FileField
+            entity="ligne"
+            id={l.id}
+            field="analyse_fichier"
+            value={l.analyse_fichier}
+            disabled={l.analyse !== 'Reçue OK' || clos}
+            label="Uploader l'analyse"
+            onChange={(chemin) => {
+              if (!chemin) return;
+              void gAnalyseFichier.mutateAsync({ ligneId: l.id, fichier: chemin });
+            }}
+          />
+        </div>
+        {/* colonne 34 */}
+        <div>
+          <span className="k">Contrôle</span>
+          <Btn
+            col={34}
+            qui={['LUMECAV']}
+            actif={l.presence === 'présent' && !clos && analyseFaite(l)}
+            raison={l.presence !== 'présent' ? 'Actif seulement si présent' : "Analyse fournisseur d'abord"}
+            onClick={onControler}
+          >
+            Contrôler
+          </Btn>
+        </div>
+      </div>
+    </div>
+  );
+}

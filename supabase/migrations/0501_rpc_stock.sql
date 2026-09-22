@@ -80,9 +80,18 @@ create or replace function app.aujourd_hui()
   returns date
   language sql
   stable
+  security definer
+  set search_path = app, pg_catalog
 as $$
   select aujourd_hui from app.horloge limit 1
 $$;
+
+comment on function app.aujourd_hui() is
+  'security definer: app.horloge is an internal singleton with no per-row sensitivity '
+  '(unlike mouvement/vente/sachet, which stay ordinary stable functions so RLS still '
+  'applies to what they read), and authenticated has no direct grant on the app schema''s '
+  'tables. Without this, every read helper below that calls app.aujourd_hui() fails with '
+  '"permission denied for table horloge" for anyone but postgres.';
 
 grant execute on function app.aujourd_hui() to anon, authenticated, service_role;
 
@@ -1397,6 +1406,22 @@ comment on function public.jour_suivant() is
   'Other wave-2 slices with their own day-based reminders (orders steps 24/25, produits '
   'step 93) may want app.aujourd_hui() too; flagged in the wave report rather than wired '
   'here, since those RPCs are not this agent''s files to edit.';
+
+-- config.toml exposes only the public schema over PostgREST, so a hook cannot call
+-- app.aujourd_hui() directly: this one line wrapper is the only reason it needs to exist.
+-- Every other read the Stock screens need (local/box grams, rupture forecast, vendable,
+-- alerts) is computed client side, from plain table rows, by the dependency free functions
+-- in src/domain/stock.ts, exactly so a second, parallel SQL implementation is not needed
+-- for anything that is not itself a guarded write.
+create or replace function public.aujourd_hui()
+  returns date
+  language sql
+  stable
+as $$
+  select app.aujourd_hui()
+$$;
+
+grant execute on function public.aujourd_hui() to anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- Grants. RLS (migration 0009) already governs the tables; these just make the RPCs

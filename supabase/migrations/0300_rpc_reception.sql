@@ -1120,7 +1120,7 @@ begin
     array['N° commande : ' || v_c.id, 'Fournisseur : ' || coalesce((select nom from fournisseur where id = v_c.fournisseur_id), ''),
       'Réf. Fournisseur : ' || v_avant.ref_fournisseur, 'Batch : ' || coalesce(v_avant.batch, ''), 'Décision : ' || p_decision,
       'Commentaire : ' || coalesce(p_commentaire, '(vide)')],
-    v_c.id, p_ligne_id, 'LUMECAV', case when p_decision = 'Retour fournisseur' then 'Karol' else null end,
+    v_c.id, p_ligne_id, 'LUMECAV', case when p_decision = 'Retour fournisseur' then 'Karol'::role_app else null::role_app end,
     'Litige tranché ' || p_decision || ' ' || v_avant.ref_fournisseur || ' · ' || v_c.id, 'litige_tranche', 'log');
 
   insert into tache (id, pour, titre, type, cmd_id, ligne_id, lien, date, heure, ouverte)
@@ -1559,7 +1559,7 @@ begin
   v_objet := case when v_c.id is not null then 'Commande ' || v_c.id else 'Réception ' || p_reception_id end;
   select nom into v_fournisseur from fournisseur where id = v_avant.fournisseur_id;
 
-  select string_agg((row_number() over ()) || '. ' || coalesce(e.nom, 'sans nom') || ' · ' || e.type || ' · ' || e.taille || ' · ' || e.note || '/10 · menu ' || e.menu, ' ; ' order by e.rang)
+  select string_agg(e.rang || '. ' || coalesce(e.nom, 'sans nom') || ' · ' || e.type || ' · ' || e.taille || ' · ' || e.note || '/10 · menu ' || e.menu, ' ; ' order by e.rang)
     into v_resume from echantillon e where e.reception_id = p_reception_id;
   perform reception_jl(v_objet, 'Échantillons évalués (' || p_reception_id || ')', '', v_resume, '79', null, v_c.id, p_reception_id);
 
