@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LUMECAV Control</title>
+<style>
+:root{
+  --bg:#f4f6f3; --card:#fff; --ink:#1f2a1e; --muted:#66715f; --line:#dde3d8;
+  --ok:#2e7d4f; --ok-bg:#e8f3ec; --bad:#c2452e; --bad-bg:#fbebe8;
+  --warn:#d9822b; --warn-bg:#fff3e4; --data:#3f7f8c;
+  --lukasz:#2e5e9e; --karol:#7a4fa3; --lumecav:#2e7d4f; --gauthier:#a8437a; --jay:#6a7a2f; --admin:#1f2a1e;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+a{color:var(--lukasz)}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 64px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;margin-bottom:18px}
+h1{font-size:19px;margin:0;letter-spacing:-.2px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:26px 0 10px;font-weight:600}
+.sub{color:var(--muted);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px}
+.grid{display:grid;gap:10px}
+.g3{grid-template-columns:repeat(auto-fill,minmax(255px,1fr))}
+.g4{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+.svc{padding:11px 13px;display:flex;align-items:flex-start;gap:10px}
+.svc .nm{font-weight:600}
+.svc .u{color:var(--muted);font-size:11.5px;font-family:ui-monospace,Consolas,monospace;word-break:break-all;margin:1px 0 5px}
+.dot{width:9px;height:9px;border-radius:50%;background:#c9cfc5;flex:none;margin-top:5px}
+.dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)} .dot.warn{background:var(--warn)}
+.stat{padding:11px 13px}
+.stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat span{color:var(--muted);font-size:12px}
+.stat.drift b{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+tr:last-child td{border-bottom:0}
+button{font:inherit;cursor:pointer;background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 11px;color:var(--ink)}
+button:hover{background:#f0f3ee}
+button.p{background:var(--ink);color:#fff;border-color:var(--ink)}
+button.p:hover{opacity:.85}
+button:disabled{opacity:.45;cursor:not-allowed}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;border:1px solid var(--line);background:#fafbf9}
+.pill.ok{background:var(--ok-bg);border-color:#bcd9c7;color:var(--ok)}
+.pill.bad{background:var(--bad-bg);border-color:#eec4bc;color:var(--bad)}
+.pill.warn{background:var(--warn-bg);border-color:#f0d3ad;color:#96581b}
+.role{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+code,pre{font-family:ui-monospace,Consolas,monospace}
+code{background:#eef1ec;padding:1px 5px;border-radius:4px;font-size:12.5px}
+pre{margin:0;padding:9px 11px;background:#1f2a1e;color:#e7ece4;border-radius:6px;font-size:12.5px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+.cmd{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start;margin-bottom:10px}
+.mx td,.mx th{padding:4px 7px;text-align:center;font-size:11.5px}
+.mx td:first-child,.mx th:first-child{text-align:left;white-space:nowrap}
+.mx .m{background:var(--ok-bg);color:var(--ok);font-weight:600}
+.mx .v{background:#f2f5f0;color:var(--muted)}
+.mx .n{color:#c2c8bd}
+.note{color:var(--muted);font-size:12.5px;margin:9px 0 0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scr{padding:9px 11px;display:flex;gap:9px;align-items:baseline}
+.scr .l{font-weight:700;color:var(--data);width:14px;flex:none}
+.scr .p{color:var(--muted);font-size:11.5px;font-family:ui-monospace,Consolas,monospace}
+.err{color:var(--bad);font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>LUMECAV CRM &middot; local control</h1>
+  <span class="sub" id="stamp">not checked yet</span>
+  <span style="flex:1"></span>
+  <button class="p" id="recheck">Re-check everything</button>
+</header>
+
+<h2>Services</h2>
+<div class="grid g3" id="services"></div>
+<p class="note" id="edgehint"></p>
+
+<h2>Database</h2>
+<p class="note" style="margin:-4px 0 10px">Read as Admin over HTTP, through the same RLS path the app uses. No service key involved.</p>
+<div class="grid g4" id="counts"></div>
+<p class="note" id="baseline"></p>
+<div class="card" style="margin-top:10px;overflow:auto"><table id="orders"></table></div>
+<p class="note bar" style="margin-top:10px">
+  <a href="http://127.0.0.1:54323/project/default/editor" target="_blank">Studio, table editor</a> &middot;
+  <a href="http://127.0.0.1:54323/project/default/sql/new" target="_blank">Studio, SQL editor</a> &middot;
+  <a href="http://127.0.0.1:54323/project/default/auth/users" target="_blank">Studio, auth users</a> &middot;
+  <a href="http://127.0.0.1:54324" target="_blank">Inbucket, mail</a>
+</p>
+
+<h2>Sign in as</h2>
+<div class="card" style="overflow:auto"><table id="accounts"></table></div>
+<p class="note">Password for all six is <code>lumecav</code>. "Open app" writes a real session into this
+origin's localStorage and opens the CRM already signed in. If the app still shows the login page, the
+storage key moved: use the copy buttons and sign in by hand.</p>
+
+<h2>Access matrix</h2>
+<p class="note" style="margin:-4px 0 10px">21 screens by 6 roles. Every role signs in for real and reads its own rows out of <code>acces</code> through RLS. The last row calls the parcours edge function as that role.</p>
+<div class="bar" style="margin-bottom:10px">
+  <button class="p" id="runmx">Run the access test</button>
+  <span class="sub" id="mxstat"></span>
+</div>
+<div class="card" style="overflow:auto"><table class="mx" id="matrix"></table></div>
+
+<h2>Screens</h2>
+<div class="grid g3" id="screens"></div>
+
+<h2>Commands</h2>
+<div id="cmds"></div>
+
+</div>
+<script>
+const API = 'http://127.0.0.1:54321', APP = location.origin, PW = 'lumecav';
+const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
+
+const ROLES = [
+  { r: 'Lukasz',   e: 'lukasz@lumecav.local',   c: '--lukasz',   d: 'owner, decides' },
+  { r: 'Karol',    e: 'karol@lumecav.local',    c: '--karol',    d: 'buying, pricing, after-sales' },
+  { r: 'LUMECAV',  e: 'lumecav@lumecav.local',  c: '--lumecav',  d: 'warehouse, receives parcels' },
+  { r: 'Gauthier', e: 'gauthier@lumecav.local', c: '--gauthier', d: 'product naming, SEO, copy' },
+  { r: 'Jay',      e: 'jay@lumecav.local',      c: '--jay',      d: 'movements' },
+  { r: 'Admin',    e: 'admin@lumecav.local',    c: '--admin',    d: 'everything' },
+];
+
+const ECRANS = [
+  ['A', 'Commandes', '/commandes'], ['B', 'Nouvelle commande', '/parcours/nouvelle'],
+  ['C', 'Fiche commande', '/commandes/:cmdId'], ['D', 'Fournisseurs', '/fournisseurs'],
+  ['E', 'Commandes attendues', '/commandes-attendues'], ['F', 'Réceptions', '/receptions'],
+  ['G', 'Réception de commande', '/receptions/:recId'], ['H', 'Contrôle qualité', '/controle/:ligneId'],
+  ['I', 'Litiges', '/litiges'], ['J', 'Étiquettes', '/etiquettes/:ligneId'],
+  ['O', 'Noms proposés', '/noms'], ['K', 'Fiches produit', '/produits'],
+  ['L', 'Stock', '/stock'], ['M', 'Scan', '/scan'], ['N', 'Mouvements', '/mouvements'],
+  ['P', 'Box produit', '/box-produits'], ['Q', 'Mon poste', '/mon-poste'],
+  ['R', 'Journal', '/journal'], ['S', 'Accès', '/acces'], ['T', 'Suivi', '/suivi'],
+  ['U', 'Parcours', '/parcours'],
+];
+
+/* The seeded baseline every fidelity review compares against. HANDOFF.md, rule 2. */
+const BASELINE = { commande: 5, ligne: 7, reception: 0, sachet: 99, acces: 126, mouvement: 315, vente: 50 };
+const TABLES = Object.keys(BASELINE).concat(['tache', 'journal']);
+
+const $ = (s) => document.querySelector(s);
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+/* Everything below builds nodes rather than assigning markup, so a table name, an error
+   string or a server response can never be parsed as HTML. */
+function fill(target, nodes) {
+  while (target.firstChild) target.removeChild(target.firstChild);
+  nodes.forEach((n) => target.appendChild(typeof n === 'string' ? document.createTextNode(n) : n));
+}
+
+async function signIn(email) {
+  const r = await fetch(API + '/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    headers: { apikey: ANON, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: PW }),
+  });
+  if (!r.ok) throw new Error('sign-in ' + r.status);
+  return r.json();
+}
+const auth = (t) => ({ apikey: ANON, Authorization: 'Bearer ' + t });
+
+async function rest(t, path, extra) {
+  const r = await fetch(API + '/rest/v1/' + path, { headers: Object.assign(auth(t), extra || {}) });
+  if (!r.ok) throw new Error(path.split('?')[0] + ' ' + r.status);
+  return r.json();
+}
+async function count(t, table) {
+  const r = await fetch(API + '/rest/v1/' + table + '?select=*&limit=1', {
+    method: 'HEAD', headers: Object.assign(auth(t), { Prefer: 'count=exact' }),
+  });
+  const cr = r.headers.get('content-range');
+  if (!r.ok || !cr) return null;
+  const n = Number(cr.split('/')[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+/* ---- services ---------------------------------------------------------- */
+async function probe(fn) {
+  try { return await fn(); } catch (e) { return { s: 'bad', t: String(e.message || e) }; }
+}
+/* An opaque no-cors response only resolves if the port actually answered. */
+async function reachable(url) {
+  await fetch(url, { mode: 'no-cors', cache: 'no-store' });
+  return { s: 'ok', t: 'reachable' };
+}
+async function checkServices() {
+  const checks = [
+    ['App (Vite)', APP, async () => ({ s: 'ok', t: 'serving this page' })],
+    ['API gateway (Kong)', API + '/rest/v1/', async () => {
+      const r = await fetch(API + '/rest/v1/', { headers: { apikey: ANON } });
+      return { s: r.ok ? 'ok' : 'bad', t: 'HTTP ' + r.status };
+    }],
+    ['Auth (GoTrue)', API + '/auth/v1/health', async () => {
+      const r = await fetch(API + '/auth/v1/health', { headers: { apikey: ANON } });
+      return { s: r.ok ? 'ok' : 'bad', t: 'HTTP ' + r.status };
+    }],
+    ['Edge function parcours', API + '/functions/v1/parcours', async () => {
+      const r = await fetch(API + '/functions/v1/parcours', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      if (r.status === 503) return { s: 'bad', t: 'HTTP 503, module not mounted' };
+      if (r.status === 401 || r.status === 400) return { s: 'ok', t: 'HTTP ' + r.status + ', alive' };
+      return { s: 'warn', t: 'HTTP ' + r.status };
+    }],
+    ['Studio', 'http://127.0.0.1:54323', () => reachable('http://127.0.0.1:54323')],
+    ['Inbucket (mail)', 'http://127.0.0.1:54324', () => reachable('http://127.0.0.1:54324')],
+  ];
+  const res = await Promise.all(checks.map((c) => probe(c[2])));
+  let edgeBad = false;
+  const cards = checks.map((c, i) => {
+    const r = res[i];
+    if (c[0].indexOf('Edge') === 0 && r.s === 'bad') edgeBad = true;
+    const d = el('div', 'card svc');
+    d.appendChild(el('span', 'dot ' + r.s));
+    const m = el('div');
+    m.appendChild(el('div', 'nm', c[0]));
+    m.appendChild(el('div', 'u', c[1]));
+    m.appendChild(el('span', 'pill ' + r.s, r.t));
+    d.appendChild(m);
+    return d;
+  });
+  fill($('#services'), cards);
+  fill($('#edgehint'), edgeBad
+    ? ['The edge function is down, so screens T and U are unavailable to LUMECAV and Gauthier. Run ',
+       el('code', null, 'npm run edge:sync'), ', then re-check.']
+    : []);
+}
+
+/* ---- database ---------------------------------------------------------- */
+let firstOrderId = null;
+async function checkDatabase() {
+  try {
+    const t = (await signIn('admin@lumecav.local')).access_token;
+    const ns = await Promise.all(TABLES.map((x) => count(t, x).catch(() => null)));
+    const drift = [];
+    const cards = TABLES.map((tb, i) => {
+      const n = ns[i], exp = BASELINE[tb];
+      const off = exp != null && n != null && n !== exp;
+      if (off) drift.push(tb + ' is ' + n + ', baseline ' + exp);
+      const d = el('div', 'card stat' + (off ? ' drift' : ''));
+      d.appendChild(el('b', null, n == null ? '-' : String(n)));
+      d.appendChild(el('span', null, tb + (exp != null ? ', baseline ' + exp : '')));
+      return d;
+    });
+    fill($('#counts'), cards);
+    fill($('#baseline'), drift.length
+      ? [el('span', 'pill bad', 'baseline drifted'), ' ' + drift.join('; ') + '. Reset before any fidelity review: ',
+         el('code', null, 'npm run db:reset')]
+      : [el('span', 'pill ok', 'baseline clean'),
+         ' the seeded state every review compares against is intact.']);
+
+    const rows = await rest(t, 'commande?select=id,statut,mode,montant,date_creation&order=id');
+    if (rows[0]) firstOrderId = rows[0].id;
+    const head = el('tr');
+    ['Order', 'Statut', 'Mode', 'Montant', 'Created', 'Open'].forEach((h) => head.appendChild(el('th', null, h)));
+    const trs = rows.map((r) => {
+      const tr = el('tr');
+      tr.appendChild(el('td', null, r.id));
+      tr.appendChild(el('td')).appendChild(el('span', 'pill', r.statut || '-'));
+      tr.appendChild(el('td', null, r.mode || '-'));
+      tr.appendChild(el('td', null, r.montant == null ? '-' : r.montant + ' EUR'));
+      tr.appendChild(el('td', null, (r.date_creation || '').slice(0, 10) || '-'));
+      const a = el('a', null, 'Parcours');
+      a.href = APP + '/parcours/' + encodeURIComponent(r.id);
+      a.target = '_blank';
+      tr.appendChild(el('td')).appendChild(a);
+      return tr;
+    });
+    if (!trs.length) {
+      const tr = el('tr');
+      tr.appendChild(el('td', 'sub', 'no orders'));
+      trs.push(tr);
+    }
+    fill($('#orders'), [head].concat(trs));
+    paintScreens();
+  } catch (e) {
+    fill($('#counts'), []);
+    fill($('#orders'), []);
+    fill($('#baseline'), [el('span', 'err',
+      'Could not read the database: ' + String(e.message || e) + '. Is the stack up, and has it been seeded?')]);
+  }
+}
+
+/* ---- accounts ---------------------------------------------------------- */
+function storageKey() {
+  for (const k of Object.keys(localStorage)) if (/^sb-.*-auth-token$/.test(k)) return k;
+  return 'sb-' + new URL(API).hostname.split('.')[0] + '-auth-token';
+}
+async function openAs(email, btn) {
+  const was = btn.textContent;
+  btn.textContent = 'signing in...';
+  btn.disabled = true;
+  try {
+    const s = await signIn(email);
+    /* ponytail: supabase-js v2 persists the raw Session under sb-<host>-auth-token.
+       If that key ever changes the app just shows /login, and the copy buttons still work. */
+    localStorage.setItem(storageKey(), JSON.stringify(s));
+    window.open(APP + '/mon-poste', '_blank');
+  } catch (e) {
+    alert('Sign-in failed: ' + String(e.message || e));
+  }
+  btn.textContent = was;
+  btn.disabled = false;
+}
+function copy(text, btn) {
+  navigator.clipboard.writeText(text).then(() => {
+    const w = btn.textContent;
+    btn.textContent = 'copied';
+    setTimeout(() => { btn.textContent = w; }, 900);
+  });
+}
+function paintAccounts() {
+  const head = el('tr');
+  ['Role', 'Email', 'What they do', ''].forEach((h) => head.appendChild(el('th', null, h)));
+  const trs = ROLES.map((x) => {
+    const tr = el('tr');
+    const c = el('td');
+    const dot = el('span', 'role');
+    dot.style.background = 'var(' + x.c + ')';
+    c.appendChild(dot);
+    c.appendChild(document.createTextNode(x.r));
+    tr.appendChild(c);
+    tr.appendChild(el('td')).appendChild(el('code', null, x.e));
+    tr.appendChild(el('td', null, x.d));
+    const a = el('td', 'bar');
+    const o = el('button', 'p', 'Open app');
+    o.onclick = () => openAs(x.e, o);
+    a.appendChild(o);
+    const cp = el('button', null, 'Copy email');
+    cp.onclick = () => copy(x.e, cp);
+    a.appendChild(cp);
+    tr.appendChild(a);
+    return tr;
+  });
+  fill($('#accounts'), [head].concat(trs));
+}
+
+/* ---- access matrix ----------------------------------------------------- */
+async function runMatrix() {
+  const btn = $('#runmx'), stat = $('#mxstat');
+  btn.disabled = true;
+  fill(stat, ['signing in as each role...']);
+  const data = {}, edge = {}, fails = [];
+  for (const x of ROLES) {
+    try {
+      const t = (await signIn(x.e)).access_token;
+      const rows = await rest(t, 'acces?select=ecran,role,niveau');
+      const mine = {};
+      rows.forEach((r) => { if (r.role === x.r) mine[r.ecran] = r.niveau; });
+      data[x.r] = mine;
+      const r = await fetch(API + '/functions/v1/parcours', {
+        method: 'POST',
+        headers: Object.assign(auth(t), { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ liste: true }),
+      });
+      const body = await r.text();
+      edge[x.r] = r.ok
+        ? { s: 'ok', t: '200, ' + ((JSON.parse(body).commandes || []).length) + ' orders redacted' }
+        : { s: r.status === 403 ? 'warn' : 'bad', t: 'HTTP ' + r.status };
+    } catch (e) {
+      fails.push(x.r + ': ' + String(e.message || e));
+      data[x.r] = {};
+      edge[x.r] = { s: 'bad', t: String(e.message || e) };
+    }
+  }
+  const head = el('tr');
+  head.appendChild(el('th', null, 'Ecran'));
+  ROLES.forEach((x) => head.appendChild(el('th', null, x.r)));
+  const trs = ECRANS.map((row) => {
+    const tr = el('tr');
+    tr.appendChild(el('td', null, row[0] + '  ' + row[1]));
+    ROLES.forEach((x) => {
+      const n = data[x.r][row[0]];
+      const cls = n === 'modifier' ? 'm' : n === 'voir' ? 'v' : 'n';
+      tr.appendChild(el('td', cls, n === 'modifier' ? 'modifier' : n === 'voir' ? 'voir' : '-'));
+    });
+    return tr;
+  });
+  const er = el('tr');
+  er.appendChild(el('td', null, 'Edge, parcours'));
+  ROLES.forEach((x) => {
+    const td = el('td');
+    td.appendChild(el('span', 'pill ' + edge[x.r].s, edge[x.r].t));
+    er.appendChild(td);
+  });
+  fill($('#matrix'), [head].concat(trs, [er]));
+
+  const cells = ROLES.reduce((a, x) => a + Object.keys(data[x.r]).length, 0);
+  fill(stat, fails.length
+    ? [el('span', 'pill bad', fails.length + ' role(s) failed'), ' ' + fails.join('; ')]
+    : [el('span', 'pill ok', cells + ' of 126 cells read'),
+       ' every role signed in and read its own row set through RLS.']);
+  btn.disabled = false;
+}
+
+/* ---- screens ----------------------------------------------------------- */
+function paintScreens() {
+  const cards = ECRANS.map((row) => {
+    const l = row[0], nom = row[1], path = row[2];
+    let href = path, hint = '';
+    if (path.indexOf(':') >= 0) {
+      if (l === 'C' && firstOrderId) { href = '/commandes/' + encodeURIComponent(firstOrderId); hint = '  first order'; }
+      else { href = null; hint = '  needs an id, reach it from its list'; }
+    }
+    const d = el('div', 'card scr');
+    d.appendChild(el('span', 'l', l));
+    const m = el('div');
+    if (href) {
+      const a = el('a', null, nom);
+      a.href = APP + href;
+      a.target = '_blank';
+      m.appendChild(a);
+    } else {
+      m.appendChild(el('span', null, nom));
+    }
+    m.appendChild(el('div', 'p', (href || path) + hint));
+    d.appendChild(m);
+    return d;
+  });
+  fill($('#screens'), cards);
+}
+
+/* ---- commands ---------------------------------------------------------- */
+const CMDS = [
+  ['All four gates', 'npm run verify'],
+  ['Types only', 'npx tsc --noEmit'],
+  ['Tests only', './node_modules/.bin/vitest run'],
+  ['Lint only', 'npx eslint .'],
+  ['Dev server', './node_modules/.bin/vite'],
+  ['Re-seed the database back to the baseline', 'export DOCKER_API_VERSION=1.45 && ./node_modules/supabase/bin/supabase.exe db reset && npm run edge:sync'],
+  ['Fix an edge function 503', 'npm run edge:sync'],
+  ['Bring the whole stack back up', 'export DOCKER_API_VERSION=1.45 && ./node_modules/supabase/bin/supabase.exe stop --no-backup && ./node_modules/supabase/bin/supabase.exe start && npm run edge:sync'],
+  ['psql straight into the database', 'docker exec -it supabase_db_Lumecav psql -U postgres -d postgres'],
+];
+function paintCmds() {
+  const blocks = CMDS.map((c) => {
+    const w = el('div');
+    const lab = el('div', 'sub', c[0]);
+    lab.style.margin = '0 0 4px';
+    w.appendChild(lab);
+    const rowEl = el('div', 'cmd');
+    rowEl.appendChild(el('pre', null, c[1]));
+    const btn = el('button', null, 'Copy');
+    btn.onclick = () => copy(c[1], btn);
+    rowEl.appendChild(btn);
+    w.appendChild(rowEl);
+    return w;
+  });
+  fill($('#cmds'), blocks);
+}
+
+/* ---- boot -------------------------------------------------------------- */
+async function checkAll() {
+  $('#stamp').textContent = 'checking...';
+  await Promise.all([checkServices(), checkDatabase()]);
+  $('#stamp').textContent = 'checked ' + new Date().toLocaleTimeString();
+}
+$('#recheck').onclick = checkAll;
+$('#runmx').onclick = runMatrix;
+paintAccounts();
+paintScreens();
+paintCmds();
+checkAll();
+</script>
+</body>
+</html>

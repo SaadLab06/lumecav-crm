@@ -99,7 +99,7 @@ function estReception(id: string): boolean {
 }
 
 async function lignesDe(cmdId: string): Promise<LigneRow[]> {
-  const { data, error } = await supabase.from('ligne').select('*').eq('cmd_id', cmdId).order('created_at');
+  const { data, error } = await supabase.from('ligne_lisible').select('*').eq('cmd_id', cmdId).order('created_at');
   if (error) throw error;
   return (data ?? []) as unknown as LigneRow[];
 }
@@ -124,7 +124,7 @@ async function parcoursLocal(id: string, role: Role | undefined): Promise<VuePar
   }
 
   const [{ data: commande, error: eCmd }, lignes, { data: receptions }, { data: journal }] = await Promise.all([
-    supabase.from('commande').select('*, fournisseur(nom)').eq('id', id).single(),
+    supabase.from('commande_lisible').select('*, fournisseur(nom)').eq('id', id).single(),
     lignesDe(id),
     supabase.from('reception').select('*').eq('cmd_id', id),
     supabase.from('journal').select('*').eq('cmd_id', id),
@@ -300,8 +300,8 @@ export function useParcoursListe(role: Role | undefined) {
         const aujourdhui = await dateDuJour();
         const [{ data: commandes }, { data: lignes }, { data: receptions }, { data: fichesRows }, { data: journal }] =
           await Promise.all([
-            supabase.from('commande').select('*, fournisseur(nom)').order('date_creation'),
-            supabase.from('ligne').select('*'),
+            supabase.from('commande_lisible').select('*, fournisseur(nom)').order('date_creation'),
+            supabase.from('ligne_lisible').select('*'),
             supabase.from('reception').select('*'),
             supabase.from('fiche_produit').select('*'),
             supabase.from('journal').select('*'),
@@ -407,8 +407,8 @@ export function useSuiviListe() {
       const aujourdhui = await dateDuJour();
       const [{ data: commandes, error }, { data: lignes }, { data: receptions }, { data: fichesRows }, { data: journal }] =
         await Promise.all([
-          supabase.from('commande').select('*, fournisseur(nom)').order('date_creation'),
-          supabase.from('ligne').select('*'),
+          supabase.from('commande_lisible').select('*, fournisseur(nom)').order('date_creation'),
+          supabase.from('ligne_lisible').select('*'),
           supabase.from('reception').select('*'),
           supabase.from('fiche_produit').select('*'),
           supabase.from('journal').select('*'),
@@ -483,7 +483,7 @@ export function useTaches(pour: Role | undefined) {
       const cmdIds = [...new Set(taches.map((t) => t.cmd_id).filter((x): x is string => !!x))];
       const noms: Record<string, string> = {};
       if (cmdIds.length) {
-        const { data: cs } = await supabase.from('commande').select('id, fournisseur_lu, fournisseur(nom)').in('id', cmdIds);
+        const { data: cs } = await supabase.from('commande_lisible').select('id, fournisseur_lu, fournisseur(nom)').in('id', cmdIds);
         for (const c of cs ?? []) {
           const jointure = c as { id: string; fournisseur_lu: string | null; fournisseur?: { nom: string } | null };
           noms[jointure.id] = jointure.fournisseur?.nom ?? jointure.fournisseur_lu ?? '';

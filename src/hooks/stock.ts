@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { invaliderParcours } from './transverse';
 import type { Categorie } from '@/domain/constants';
 import { GRAMMAGE } from '@/domain/constants';
 import {
@@ -207,16 +208,31 @@ function useReferences() {
   });
 }
 
+/**
+ * The projected row `useLignesStock` reads, before the fournisseur join is flattened.
+ *
+ * Typed explicitly because the read goes through `ligne_lisible` (migration 0704), and a
+ * view column is always nullable to the type generator: Postgres cannot prove NOT NULL
+ * through a view. The view selects straight from `ligne`, so a column that is NOT NULL in
+ * the table is NOT NULL here; only `prix_achat_g`, which the view redacts outside screen
+ * A, can genuinely arrive null, and it is nullable in the table too.
+ */
+interface LigneStockSelect extends Omit<LigneStockRow, 'fournisseur_nom' | 'repartition'> {
+  repartition: unknown;
+  commande: { fournisseur: { nom: string } | null } | null;
+}
+
 function useLignesStock() {
   return useQuery({
     queryKey: CLE_LIGNES,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('ligne')
+        .from('ligne_lisible')
         .select(
           'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, prix_achat_g, grammage_sachet, repartition, etiquettes_imprimees, commande:cmd_id ( fournisseur:fournisseur_id ( nom ) )',
         )
-        .not('batch', 'is', null);
+        .not('batch', 'is', null)
+        .returns<LigneStockSelect[]>();
       if (error) throw new Error(error.message);
       return (data ?? []).map((l) => {
         const commande = l.commande as { fournisseur: { nom: string } | null } | null;
@@ -473,7 +489,7 @@ export function useLigneBatch(ligneId: string | null) {
     enabled: Boolean(ligneId),
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('ligne')
+        .from('ligne_lisible')
         .select(
           'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, grammage_sachet, pret_a_produire, repartition, commande:cmd_id ( fournisseur:fournisseur_id ( nom ) )',
         )
@@ -482,8 +498,14 @@ export function useLigneBatch(ligneId: string | null) {
       if (error) throw new Error(error.message);
       if (!data) return null;
       const commande = data.commande as { fournisseur: { nom: string } | null } | null;
+      // The batch fiche prints the reference's emplacement (mockup 2336, wave 6 W6-10).
+      // `ligne` carries no FK to `reference`, the two are joined on the CBDOO reference.
+      const { data: reference } = data.ref_cbdoo
+        ? await supabase.from('reference').select('emplacement').eq('ref_cbdoo', data.ref_cbdoo).maybeSingle()
+        : { data: null };
       return {
         id: data.id,
+        emplacement: reference?.emplacement ?? null,
         cmdId: data.cmd_id,
         refFournisseur: data.ref_fournisseur,
         refCbdoo: data.ref_cbdoo,
@@ -615,6 +637,10 @@ function useInvalidateStock() {
   const client = useQueryClient();
   return () => {
     void client.invalidateQueries({ queryKey: ['stock'] });
+    // A stock write records an action_log row and can open or close a tache, so the
+    // Retour button and the task counts go stale with it (wave 6 NEW-2). The Parcours
+    // keys are harmless extra work: no step kind derives from `sachet` or `mouvement`.
+    invaliderParcours(client);
   };
 }
 

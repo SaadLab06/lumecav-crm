@@ -189,6 +189,88 @@ describe('finding 2 : la redaction ne passe plus par le navigateur', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Wave 6 NEW-1. The redacted read path, and the half of finding 2 that was
+// missing until migration 0704.
+//
+// The block above asserts that the three base tables are shut to LUMECAV and
+// Gauthier. That is right and it stays. What it did NOT assert, and what let a
+// spec-breaking regression ship behind 268 green tests, is that those two roles
+// can still READ what their own screens need. 0703 denied the whole row; every
+// phase B screen reads commande and ligne through PostgREST, so screens E, F, G,
+// H, J, L, M and O went dark for the one role that performs phase B, and the
+// suite recorded the zero-row result as the expectation.
+//
+// So this block asserts the other direction on purpose: rows present, money
+// absent. A future change that closes the rows again fails here, and a future
+// change that leaks an amount fails above. Neither test alone is sufficient.
+// ---------------------------------------------------------------------------
+
+describe('NEW-1 : les vues rédigées rendent les lignes sans rendre les montants', () => {
+  interface CommandeRedigee {
+    id: string;
+    montant: number | null;
+    iban_lu: string | null;
+    devis_fichier: string | null;
+    facture_fichier: string | null;
+    preuve_virement: string | null;
+  }
+  const COLONNES = 'id,montant,iban_lu,devis_fichier,facture_fichier,preuve_virement';
+
+  it('LUMECAV voit les commandes, sans aucune colonne d argent', async () => {
+    const vues = await lignes<CommandeRedigee>(jeton('LUMECAV'), `commande_lisible?select=${COLONNES}&${FILTRE_CMD}`);
+    expect(vues).toHaveLength(5);
+    for (const c of vues) {
+      expect(c.montant).toBeNull();
+      expect(c.iban_lu).toBeNull();
+      expect(c.devis_fichier).toBeNull();
+      expect(c.facture_fichier).toBeNull();
+      expect(c.preuve_virement).toBeNull();
+    }
+  });
+
+  it('LUMECAV voit les lignes, sans le prix d achat', async () => {
+    const vues = await lignes<{ id: string; prix_achat_g: number | null }>(
+      jeton('LUMECAV'),
+      `ligne_lisible?select=id,prix_achat_g&${FILTRE_LIGNE}`,
+    );
+    expect(vues).toHaveLength(7);
+    expect(vues.every((l) => l.prix_achat_g === null)).toBe(true);
+  });
+
+  it('Gauthier aussi : screen Q lit commande pour le nom du fournisseur', async () => {
+    const vues = await lignes<CommandeRedigee>(jeton('Gauthier'), `commande_lisible?select=${COLONNES}&${FILTRE_CMD}`);
+    expect(vues).toHaveLength(5);
+    expect(vues.every((c) => c.montant === null)).toBe(true);
+  });
+
+  it('Lukasz, Karol et Admin lisent les montants à travers la vue', async () => {
+    for (const role of ['Lukasz', 'Karol', 'Admin'] as const) {
+      const vues = await lignes<CommandeRedigee>(jeton(role), `commande_lisible?select=${COLONNES}&${FILTRE_CMD}`);
+      expect(vues).toHaveLength(5);
+      expect(vues.some((c) => c.montant !== null)).toBe(true);
+    }
+  });
+
+  it('ce que les écrans E, G et H demandent arrive bien à LUMECAV', async () => {
+    // Screen E: the orders awaiting a parcel. Screens G and H: the order behind a
+    // reception, and the lines behind a control. All three read these two relations
+    // and all three threw or rendered empty between 0703 and 0704.
+    const attendues = await lignes<{ id: string; statut: string; livraison_attendue: string | null }>(
+      jeton('LUMECAV'),
+      'commande_lisible?select=id,statut,livraison_attendue&statut=in.("Payé","Expédié","Réception en cours")',
+    );
+    expect(attendues.length).toBeGreaterThan(0);
+
+    const lignesDe013 = await lignes<{ id: string; ref_fournisseur: string; pret_a_produire: string | null }>(
+      jeton('LUMECAV'),
+      'ligne_lisible?select=id,ref_fournisseur,pret_a_produire&cmd_id=eq.CMD-2026-013',
+    );
+    expect(lignesDe013.length).toBeGreaterThan(0);
+    expect(lignesDe013.every((l) => typeof l.ref_fournisseur === 'string')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Finding 5. reception_seq and the other two helper tables.
 // ---------------------------------------------------------------------------
 

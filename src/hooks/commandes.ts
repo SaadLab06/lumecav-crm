@@ -72,9 +72,10 @@ export function useCommandes() {
     queryKey: CLE_COMMANDES,
     queryFn: async (): Promise<Commande[]> => {
       const { data, error } = await supabase
-        .from('commande')
+        .from('commande_lisible')
         .select('*')
-        .order('date_creation', { ascending: true });
+        .order('date_creation', { ascending: true })
+        .returns<Commande[]>();
       if (error) throw error;
       return data;
     },
@@ -106,9 +107,9 @@ export function useFicheCommande(cmdId: string | undefined) {
     queryFn: async (): Promise<FicheCommande> => {
       const [{ data: commande, error: eCmd }, { data: lignes, error: eLignes }, { data: avoirs, error: eAvoirs }] =
         await Promise.all([
-          supabase.from('commande').select('*').eq('id', cmdId!).single(),
-          supabase.from('ligne').select('*').eq('cmd_id', cmdId!).order('created_at'),
-          supabase.from('avoir').select('*').eq('cmd_id', cmdId!).order('created_at'),
+          supabase.from('commande_lisible').select('*').eq('id', cmdId!).returns<Commande[]>().single(),
+          supabase.from('ligne_lisible').select('*').eq('cmd_id', cmdId!).order('created_at').returns<Ligne[]>(),
+          supabase.from('avoir_lisible').select('*').eq('cmd_id', cmdId!).order('created_at').returns<Avoir[]>(),
         ]);
       if (eCmd) throw eCmd;
       if (eLignes) throw eLignes;
@@ -145,8 +146,8 @@ export function useLignesBlocages() {
     queryKey: ['lignes-blocages'],
     queryFn: async (): Promise<LigneBlocage[]> => {
       const { data, error } = await supabase
-        .from('ligne')
-        .select('cmd_id, pret_a_produire, litige_tranche_le');
+        .from('ligne_lisible')
+        .select('cmd_id, pret_a_produire, litige_tranche_le').returns<Ligne[]>();
       if (error) throw error;
       return data;
     },

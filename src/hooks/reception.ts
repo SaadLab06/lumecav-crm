@@ -96,14 +96,14 @@ export function useCommandesAttendues() {
     queryKey: CLE_COMMANDES_ATTENDUES,
     queryFn: async (): Promise<CommandeAttendue[]> => {
       const [{ data: commandes, error: eC }, { data: fournisseurs, error: eF }] = await Promise.all([
-        supabase.from('commande').select('*').in('statut', ['Payé', 'Expédié', 'Réception en cours']),
+        supabase.from('commande_lisible').select('*').in('statut', ['Payé', 'Expédié', 'Réception en cours']).returns<Commande[]>(),
         supabase.from('fournisseur').select('*'),
       ]);
       if (eC) throw eC;
       if (eF) throw eF;
       const ids = commandes.map((c) => c.id);
       const { data: lignes, error: eL } = ids.length
-        ? await supabase.from('ligne').select('*').in('cmd_id', ids)
+        ? await supabase.from('ligne_lisible').select('*').in('cmd_id', ids).returns<Ligne[]>()
         : { data: [] as Ligne[], error: null };
       if (eL) throw eL;
 
@@ -130,12 +130,12 @@ export function useCommandesPourFournisseur(fournId: string | null) {
     queryKey: CLE_COMMANDES_POUR_FOURN(fournId ?? ''),
     queryFn: async (): Promise<CommandeAttendue[]> => {
       const [{ data: commandes, error: eC }] = await Promise.all([
-        supabase.from('commande').select('*').eq('fournisseur_id', fournId!),
+        supabase.from('commande_lisible').select('*').eq('fournisseur_id', fournId!).returns<Commande[]>(),
       ]);
       if (eC) throw eC;
       const ids = commandes.map((c) => c.id);
       const { data: lignes, error: eL } = ids.length
-        ? await supabase.from('ligne').select('*').in('cmd_id', ids)
+        ? await supabase.from('ligne_lisible').select('*').in('cmd_id', ids).returns<Ligne[]>()
         : { data: [] as Ligne[], error: null };
       if (eL) throw eL;
       const lignesParCmd = new Map<string, Ligne[]>();
@@ -219,8 +219,8 @@ export function useReceptionDeCommande(recId: string | undefined) {
       if (error) throw error;
       if (!reception.cmd_id) return null;
       const [{ data: commande, error: eC }, { data: lignes, error: eL }] = await Promise.all([
-        supabase.from('commande').select('*').eq('id', reception.cmd_id).single(),
-        supabase.from('ligne').select('*').eq('cmd_id', reception.cmd_id).order('created_at'),
+        supabase.from('commande_lisible').select('*').eq('id', reception.cmd_id).returns<Commande[]>().single(),
+        supabase.from('ligne_lisible').select('*').eq('cmd_id', reception.cmd_id).order('created_at').returns<Ligne[]>(),
       ]);
       if (eC) throw eC;
       if (eL) throw eL;
@@ -265,11 +265,11 @@ export function useLigneControle(ligneId: string | undefined) {
   return useQuery({
     queryKey: CLE_LIGNE_CONTROLE(ligneId ?? ''),
     queryFn: async (): Promise<LigneControle> => {
-      const { data: ligne, error } = await supabase.from('ligne').select('*').eq('id', ligneId!).single();
+      const { data: ligne, error } = await supabase.from('ligne_lisible').select('*').eq('id', ligneId!).returns<Ligne[]>().single();
       if (error) throw error;
       const [{ data: commande, error: eC }, { data: receptions, error: eR }, { data: fiche }, { data: nomPropose }] =
         await Promise.all([
-          supabase.from('commande').select('*').eq('id', ligne.cmd_id).single(),
+          supabase.from('commande_lisible').select('*').eq('id', ligne.cmd_id).returns<Commande[]>().single(),
           supabase.from('reception').select('*').eq('cmd_id', ligne.cmd_id).order('id', { ascending: false }),
           supabase.from('fiche_produit').select('ligne_id, statut').eq('ligne_id', ligneId!).maybeSingle(),
           ligne.nom_propose_id
@@ -308,12 +308,12 @@ export function useLignesAControler() {
   return useQuery({
     queryKey: ['reception', 'a-controler'],
     queryFn: async (): Promise<{ ligne: Ligne; commande: Commande }[]> => {
-      const { data: lignes, error } = await supabase.from('ligne').select('*').eq('presence', 'présent');
+      const { data: lignes, error } = await supabase.from('ligne_lisible').select('*').eq('presence', 'présent').returns<Ligne[]>();
       if (error) throw error;
       const controlables = lignes.filter(controlable);
       const ids = [...new Set(controlables.map((l) => l.cmd_id))];
       const { data: commandes, error: eC } = ids.length
-        ? await supabase.from('commande').select('*').in('id', ids).eq('statut', 'Réception en cours')
+        ? await supabase.from('commande_lisible').select('*').in('id', ids).eq('statut', 'Réception en cours').returns<Commande[]>()
         : { data: [] as Commande[], error: null };
       if (eC) throw eC;
       const cmdParId = new Map(commandes.map((c) => [c.id, c]));
@@ -337,14 +337,14 @@ export function useLitiges() {
     queryKey: CLE_LITIGES,
     queryFn: async (): Promise<LigneLitige[]> => {
       const { data: lignes, error } = await supabase
-        .from('ligne')
+        .from('ligne_lisible')
         .select('*')
         .in('pret_a_produire', ['Litige', 'Problème fournisseur'])
-        .order('controle_le', { ascending: true });
+        .order('controle_le', { ascending: true }).returns<Ligne[]>();
       if (error) throw error;
       const cmdIds = [...new Set(lignes.map((l) => l.cmd_id))];
       const { data: commandes } = cmdIds.length
-        ? await supabase.from('commande').select('*').in('id', cmdIds)
+        ? await supabase.from('commande_lisible').select('*').in('id', cmdIds).returns<Commande[]>()
         : { data: [] as Commande[] };
       const { data: fournisseurs } = await supabase.from('fournisseur').select('*');
       const { data: receptions } = cmdIds.length
@@ -379,17 +379,19 @@ export function useEtiquettes(ligneId: string | undefined) {
     queryKey: [...CLE_ETIQUETTES, ligneId ?? null],
     queryFn: async (): Promise<LigneEtiquette[]> => {
       let requete = supabase
-        .from('ligne')
+        .from('ligne_lisible')
         .select('*')
         .eq('pret_a_produire', 'Prêt à produire')
         .not('grammage_sachet', 'is', null);
       if (ligneId) requete = requete.eq('id', ligneId);
-      const { data: lignes, error } = await requete;
+      const { data: lignes, error } = await requete.returns<Ligne[]>();
       if (error) throw error;
       const cmdIds = [...new Set(lignes.map((l) => l.cmd_id))];
       const ligneIds = lignes.map((l) => l.id);
       const [{ data: commandes }, { data: sachets }] = await Promise.all([
-        cmdIds.length ? supabase.from('commande').select('*').in('id', cmdIds) : Promise.resolve({ data: [] as Commande[] }),
+        cmdIds.length
+          ? supabase.from('commande_lisible').select('*').in('id', cmdIds).returns<Commande[]>()
+          : Promise.resolve({ data: [] as Commande[] }),
         ligneIds.length ? supabase.from('sachet').select('*').in('ligne_id', ligneIds) : Promise.resolve({ data: [] as Sachet[] }),
       ]);
       const cmdParId = new Map((commandes ?? []).map((c) => [c.id, c]));
@@ -725,8 +727,14 @@ export function useEchEvaluer() {
 /* ---------------------------------------------------------------------------
  * Dev-only escape hatch, exposed for completeness (verifier_cloture runs
  * automatically from inside every RPC above that could settle an order's last line).
+ *
+ * It calls `verifier_cloture_client`, the asserting front door, not the shared
+ * `verifier_cloture` the four internal callers use. Migration 0704 separated the
+ * two: the assertion belongs on a direct client call and must not become a second
+ * permission gate on h_valider_controle, h_proposer_nom, i_trancher and ech_evaluer
+ * (wave 6 NEW-4). `verifier_cloture` itself is revoked from authenticated.
  * ------------------------------------------------------------------------- */
 
 export function useVerifierCloture() {
-  return useM<{ cmdId: string }>('verifier_cloture', (a) => ({ p_cmd_id: a.cmdId }));
+  return useM<{ cmdId: string }>('verifier_cloture_client', (a) => ({ p_cmd_id: a.cmdId }));
 }

@@ -34,6 +34,21 @@ export type Database = {
   }
   public: {
     Tables: {
+      _compteur: {
+        Row: {
+          cle: string
+          valeur: number
+        }
+        Insert: {
+          cle: string
+          valeur?: number
+        }
+        Update: {
+          cle?: string
+          valeur?: number
+        }
+        Relationships: []
+      }
       acces: {
         Row: {
           created_at: string
@@ -152,6 +167,13 @@ export type Database = {
             columns: ["cmd_id"]
             isOneToOne: false
             referencedRelation: "commande"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "avoir_cmd_id_fkey"
+            columns: ["cmd_id"]
+            isOneToOne: false
+            referencedRelation: "commande_lisible"
             referencedColumns: ["id"]
           },
         ]
@@ -453,6 +475,13 @@ export type Database = {
             referencedRelation: "ligne"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "fiche_produit_ligne_id_fkey"
+            columns: ["ligne_id"]
+            isOneToOne: true
+            referencedRelation: "ligne_lisible"
+            referencedColumns: ["id"]
+          },
         ]
       }
       fin_de_sachet: {
@@ -726,6 +755,13 @@ export type Database = {
             columns: ["cmd_id"]
             isOneToOne: false
             referencedRelation: "commande"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ligne_cmd_id_fkey"
+            columns: ["cmd_id"]
+            isOneToOne: false
+            referencedRelation: "commande_lisible"
             referencedColumns: ["id"]
           },
           {
@@ -1017,6 +1053,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "reception_cmd_id_fkey"
+            columns: ["cmd_id"]
+            isOneToOne: false
+            referencedRelation: "commande_lisible"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "reception_fournisseur_id_fkey"
             columns: ["fournisseur_id"]
             isOneToOne: false
@@ -1024,6 +1067,21 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      reception_seq: {
+        Row: {
+          annee: number
+          n: number
+        }
+        Insert: {
+          annee: number
+          n?: number
+        }
+        Update: {
+          annee?: number
+          n?: number
+        }
+        Relationships: []
       }
       reference: {
         Row: {
@@ -1148,6 +1206,13 @@ export type Database = {
             referencedRelation: "ligne"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "sachet_ligne_id_fkey"
+            columns: ["ligne_id"]
+            isOneToOne: false
+            referencedRelation: "ligne_lisible"
+            referencedColumns: ["id"]
+          },
         ]
       }
       tache: {
@@ -1214,6 +1279,7 @@ export type Database = {
           id: string
           id_woo: string | null
           num_site: string | null
+          option_vente: string | null
           ref_cbdoo: string
           variation: number | null
         }
@@ -1226,6 +1292,7 @@ export type Database = {
           id?: string
           id_woo?: string | null
           num_site?: string | null
+          option_vente?: string | null
           ref_cbdoo: string
           variation?: number | null
         }
@@ -1238,6 +1305,7 @@ export type Database = {
           id?: string
           id_woo?: string | null
           num_site?: string | null
+          option_vente?: string | null
           ref_cbdoo?: string
           variation?: number | null
         }
@@ -1253,6 +1321,346 @@ export type Database = {
       }
     }
     Views: {
+      avoir_lisible: {
+        Row: {
+          ajoute_par: Database["public"]["Enums"]["role_app"] | null
+          cmd_id: string | null
+          created_at: string | null
+          date: string | null
+          fichier: string | null
+          id: string | null
+          montant: number | null
+          motif: string | null
+        }
+        Insert: {
+          ajoute_par?: Database["public"]["Enums"]["role_app"] | null
+          cmd_id?: string | null
+          created_at?: string | null
+          date?: string | null
+          fichier?: string | null
+          id?: string | null
+          montant?: never
+          motif?: string | null
+        }
+        Update: {
+          ajoute_par?: Database["public"]["Enums"]["role_app"] | null
+          cmd_id?: string | null
+          created_at?: string | null
+          date?: string | null
+          fichier?: string | null
+          id?: string | null
+          montant?: never
+          motif?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "avoir_cmd_id_fkey"
+            columns: ["cmd_id"]
+            isOneToOne: false
+            referencedRelation: "commande"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "avoir_cmd_id_fkey"
+            columns: ["cmd_id"]
+            isOneToOne: false
+            referencedRelation: "commande_lisible"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      commande_lisible: {
+        Row: {
+          annulee_le: string | null
+          cases: Json | null
+          comparaisons: Json | null
+          created_at: string | null
+          cree_par: Database["public"]["Enums"]["role_app"] | null
+          date_cloture: string | null
+          date_creation: string | null
+          date_facture: string | null
+          date_paiement: string | null
+          date_reception: string | null
+          devis_fichier: string | null
+          double_check: string | null
+          expedie_le: string | null
+          expedie_par: Database["public"]["Enums"]["role_app"] | null
+          facture_fichier: string | null
+          facture_presente: string | null
+          fournisseur_id: string | null
+          fournisseur_lu: string | null
+          fournisseur_valide: boolean | null
+          iban_lu: string | null
+          id: string | null
+          illisible: boolean | null
+          lignes_validees: boolean | null
+          livraison_attendue: string | null
+          mode: string | null
+          montant: number | null
+          paye_par: Database["public"]["Enums"]["role_app"] | null
+          preuve_virement: string | null
+          probleme: Json | null
+          statut: Database["public"]["Enums"]["statut_commande"] | null
+          tracking: string | null
+          tracking_capture: string | null
+          verifie_le: string | null
+          verifie_par: Database["public"]["Enums"]["role_app"] | null
+          version: number | null
+        }
+        Insert: {
+          annulee_le?: string | null
+          cases?: Json | null
+          comparaisons?: Json | null
+          created_at?: string | null
+          cree_par?: Database["public"]["Enums"]["role_app"] | null
+          date_cloture?: string | null
+          date_creation?: string | null
+          date_facture?: string | null
+          date_paiement?: string | null
+          date_reception?: string | null
+          devis_fichier?: never
+          double_check?: string | null
+          expedie_le?: string | null
+          expedie_par?: Database["public"]["Enums"]["role_app"] | null
+          facture_fichier?: never
+          facture_presente?: string | null
+          fournisseur_id?: string | null
+          fournisseur_lu?: string | null
+          fournisseur_valide?: boolean | null
+          iban_lu?: never
+          id?: string | null
+          illisible?: boolean | null
+          lignes_validees?: boolean | null
+          livraison_attendue?: string | null
+          mode?: string | null
+          montant?: never
+          paye_par?: Database["public"]["Enums"]["role_app"] | null
+          preuve_virement?: never
+          probleme?: Json | null
+          statut?: Database["public"]["Enums"]["statut_commande"] | null
+          tracking?: string | null
+          tracking_capture?: string | null
+          verifie_le?: string | null
+          verifie_par?: Database["public"]["Enums"]["role_app"] | null
+          version?: number | null
+        }
+        Update: {
+          annulee_le?: string | null
+          cases?: Json | null
+          comparaisons?: Json | null
+          created_at?: string | null
+          cree_par?: Database["public"]["Enums"]["role_app"] | null
+          date_cloture?: string | null
+          date_creation?: string | null
+          date_facture?: string | null
+          date_paiement?: string | null
+          date_reception?: string | null
+          devis_fichier?: never
+          double_check?: string | null
+          expedie_le?: string | null
+          expedie_par?: Database["public"]["Enums"]["role_app"] | null
+          facture_fichier?: never
+          facture_presente?: string | null
+          fournisseur_id?: string | null
+          fournisseur_lu?: string | null
+          fournisseur_valide?: boolean | null
+          iban_lu?: never
+          id?: string | null
+          illisible?: boolean | null
+          lignes_validees?: boolean | null
+          livraison_attendue?: string | null
+          mode?: string | null
+          montant?: never
+          paye_par?: Database["public"]["Enums"]["role_app"] | null
+          preuve_virement?: never
+          probleme?: Json | null
+          statut?: Database["public"]["Enums"]["statut_commande"] | null
+          tracking?: string | null
+          tracking_capture?: string | null
+          verifie_le?: string | null
+          verifie_par?: Database["public"]["Enums"]["role_app"] | null
+          version?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commande_fournisseur_id_fkey"
+            columns: ["fournisseur_id"]
+            isOneToOne: false
+            referencedRelation: "fournisseur"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ligne_lisible: {
+        Row: {
+          analyse: string | null
+          analyse_fichier: string | null
+          attend_nom: boolean | null
+          batch: string | null
+          caracteristiques: Json | null
+          carton_de_cote: boolean | null
+          categorie: string | null
+          checklist: Json | null
+          cmd_id: string | null
+          commentaire: string | null
+          commentaire_lukasz: string | null
+          controle_le: string | null
+          created_at: string | null
+          date_creation_ligne: string | null
+          double_check: string | null
+          etiquettes_imprimees: string | null
+          etiquettes_recollees: string | null
+          etiquettes_recoller: boolean | null
+          etiquettes_sans_ref: boolean | null
+          facture_presente: string | null
+          grammage_sachet: number | null
+          id: string | null
+          litige_tranche_le: string | null
+          motifs: string[] | null
+          nom_propose_date: string | null
+          nom_propose_id: string | null
+          nouveau: string | null
+          pesee_rec_id: string | null
+          photo_produit: string | null
+          presence: string | null
+          pret_a_produire: string | null
+          prix_achat_g: number | null
+          quantite_kg: number | null
+          quantite_manquante_kg: number | null
+          quantite_recue_kg: number | null
+          ref_cbdoo: string | null
+          ref_fournisseur: string | null
+          repartition: Json | null
+          sachets_com: string | null
+          sachets_diff: string | null
+          sachets_etiquetes: string | null
+          trouve: Json | null
+          type_produit: string | null
+          version: number | null
+        }
+        Insert: {
+          analyse?: string | null
+          analyse_fichier?: string | null
+          attend_nom?: boolean | null
+          batch?: string | null
+          caracteristiques?: Json | null
+          carton_de_cote?: boolean | null
+          categorie?: string | null
+          checklist?: Json | null
+          cmd_id?: string | null
+          commentaire?: string | null
+          commentaire_lukasz?: string | null
+          controle_le?: string | null
+          created_at?: string | null
+          date_creation_ligne?: string | null
+          double_check?: string | null
+          etiquettes_imprimees?: string | null
+          etiquettes_recollees?: string | null
+          etiquettes_recoller?: boolean | null
+          etiquettes_sans_ref?: boolean | null
+          facture_presente?: string | null
+          grammage_sachet?: number | null
+          id?: string | null
+          litige_tranche_le?: string | null
+          motifs?: string[] | null
+          nom_propose_date?: string | null
+          nom_propose_id?: string | null
+          nouveau?: string | null
+          pesee_rec_id?: string | null
+          photo_produit?: string | null
+          presence?: string | null
+          pret_a_produire?: string | null
+          prix_achat_g?: never
+          quantite_kg?: number | null
+          quantite_manquante_kg?: number | null
+          quantite_recue_kg?: number | null
+          ref_cbdoo?: string | null
+          ref_fournisseur?: string | null
+          repartition?: Json | null
+          sachets_com?: string | null
+          sachets_diff?: string | null
+          sachets_etiquetes?: string | null
+          trouve?: Json | null
+          type_produit?: string | null
+          version?: number | null
+        }
+        Update: {
+          analyse?: string | null
+          analyse_fichier?: string | null
+          attend_nom?: boolean | null
+          batch?: string | null
+          caracteristiques?: Json | null
+          carton_de_cote?: boolean | null
+          categorie?: string | null
+          checklist?: Json | null
+          cmd_id?: string | null
+          commentaire?: string | null
+          commentaire_lukasz?: string | null
+          controle_le?: string | null
+          created_at?: string | null
+          date_creation_ligne?: string | null
+          double_check?: string | null
+          etiquettes_imprimees?: string | null
+          etiquettes_recollees?: string | null
+          etiquettes_recoller?: boolean | null
+          etiquettes_sans_ref?: boolean | null
+          facture_presente?: string | null
+          grammage_sachet?: number | null
+          id?: string | null
+          litige_tranche_le?: string | null
+          motifs?: string[] | null
+          nom_propose_date?: string | null
+          nom_propose_id?: string | null
+          nouveau?: string | null
+          pesee_rec_id?: string | null
+          photo_produit?: string | null
+          presence?: string | null
+          pret_a_produire?: string | null
+          prix_achat_g?: never
+          quantite_kg?: number | null
+          quantite_manquante_kg?: number | null
+          quantite_recue_kg?: number | null
+          ref_cbdoo?: string | null
+          ref_fournisseur?: string | null
+          repartition?: Json | null
+          sachets_com?: string | null
+          sachets_diff?: string | null
+          sachets_etiquetes?: string | null
+          trouve?: Json | null
+          type_produit?: string | null
+          version?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ligne_cmd_id_fkey"
+            columns: ["cmd_id"]
+            isOneToOne: false
+            referencedRelation: "commande"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ligne_cmd_id_fkey"
+            columns: ["cmd_id"]
+            isOneToOne: false
+            referencedRelation: "commande_lisible"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ligne_nom_propose_id_fkey"
+            columns: ["nom_propose_id"]
+            isOneToOne: false
+            referencedRelation: "nom_propose"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ligne_pesee_rec_id_fkey"
+            columns: ["pesee_rec_id"]
+            isOneToOne: false
+            referencedRelation: "reception"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       v_stock_ref: {
         Row: {
           box_g: number | null
@@ -1264,7 +1672,821 @@ export type Database = {
       }
     }
     Functions: {
-      [_ in never]: never
+      aujourd_hui: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      b1_creer: {
+        Args: {
+          p_mode: string
+          p_devis_fichier: string
+          p_facture_fichier: string
+          p_fournisseur_lu: string
+          p_montant: number
+          p_iban_lu: string
+          p_date_facture: string
+          p_illisible: boolean
+          p_lignes: Json
+          p_aujourdhui: string
+        }
+        Returns: string
+      }
+      b1_creer_impl: {
+        Args: {
+          p_mode: string
+          p_devis_fichier: string
+          p_facture_fichier: string
+          p_fournisseur_lu: string
+          p_montant: number
+          p_iban_lu: string
+          p_date_facture: string
+          p_illisible: boolean
+          p_lignes: Json
+          p_aujourdhui: string
+        }
+        Returns: string
+      }
+      b2_fournisseur: {
+        Args: {
+          p_cmd_id: string
+          p_fournisseur_id: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      b3_valider_lignes: {
+        Args: {
+          p_cmd_id: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_annuler: {
+        Args: {
+          p_cmd_id: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_avoir: {
+        Args: {
+          p_cmd_id: string
+          p_fichier: string
+          p_montant: number
+          p_motif: string
+          p_date: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_cocher: {
+        Args: {
+          p_cmd_id: string
+          p_cle: string
+          p_val: boolean
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_corriger_expedition: {
+        Args: {
+          p_cmd_id: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_corriger_fournisseur: {
+        Args: {
+          p_cmd_id: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_corriger_lignes: {
+        Args: {
+          p_cmd_id: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_corriger_paiement: {
+        Args: {
+          p_cmd_id: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_corriger_verif: {
+        Args: {
+          p_cmd_id: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_date_facture_manuelle: {
+        Args: {
+          p_cmd_id: string
+          p_date: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_debloquer: {
+        Args: {
+          p_cmd_id: string
+          p_corrige: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_expedier: {
+        Args: {
+          p_cmd_id: string
+          p_tracking: string
+          p_tracking_capture: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_facture: {
+        Args: {
+          p_cmd_id: string
+          p_variante: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_ligne_corriger: {
+        Args: {
+          p_ligne_id: string
+          p_champ: string
+          p_valeur: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_payer: {
+        Args: {
+          p_cmd_id: string
+          p_date_paiement: string
+          p_preuve_virement: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_signaler: {
+        Args: {
+          p_cmd_id: string
+          p_case_en_cause: string
+          p_commentaire: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      c_verifie: {
+        Args: {
+          p_cmd_id: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      d_creer_fournisseur: {
+        Args: {
+          p_nom: string
+          p_iban: string
+          p_tel: string
+          p_commentaire: string
+          p_aujourdhui: string
+        }
+        Returns: string
+      }
+      d_modifier_fournisseur: {
+        Args: {
+          p_id: string
+          p_nom: string
+          p_iban: string
+          p_tel: string
+          p_commentaire: string
+          p_aujourdhui: string
+        }
+        Returns: undefined
+      }
+      ech_evaluer: {
+        Args: {
+          p_reception_id: string
+          p_lignes: Json
+        }
+        Returns: undefined
+      }
+      f_aucune_commande: {
+        Args: {
+          p_reception_id: string
+        }
+        Returns: undefined
+      }
+      f_aucune_commande_corriger: {
+        Args: {
+          p_reception_id: string
+        }
+        Returns: undefined
+      }
+      f_colis_abime: {
+        Args: {
+          p_reception_id: string
+          p_abime: boolean
+          p_photo_carton?: string
+        }
+        Returns: undefined
+      }
+      f_nouvelle: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      f_photo_etiquette: {
+        Args: {
+          p_reception_id: string
+          p_photo: string
+          p_lecture: string
+          p_expediteur?: string
+          p_transporteur?: string
+        }
+        Returns: undefined
+      }
+      f_photos_ech: {
+        Args: {
+          p_reception_id: string
+          p_photo: string
+        }
+        Returns: undefined
+      }
+      f_video: {
+        Args: {
+          p_reception_id: string
+          p_demarrer: boolean
+        }
+        Returns: undefined
+      }
+      g_analyse: {
+        Args: {
+          p_ligne_id: string
+          p_valeur: string
+        }
+        Returns: undefined
+      }
+      g_analyse_fichier: {
+        Args: {
+          p_ligne_id: string
+          p_fichier: string
+        }
+        Returns: undefined
+      }
+      g_ech: {
+        Args: {
+          p_reception_id: string
+          p_oui: boolean
+        }
+        Returns: undefined
+      }
+      g_ech_nombre: {
+        Args: {
+          p_reception_id: string
+          p_nombre: number
+        }
+        Returns: undefined
+      }
+      g_ech_photo: {
+        Args: {
+          p_reception_id: string
+          p_photo: string
+        }
+        Returns: undefined
+      }
+      g_presence: {
+        Args: {
+          p_ligne_id: string
+          p_valeur: string
+        }
+        Returns: undefined
+      }
+      h_caracteristiques: {
+        Args: {
+          p_ligne_id: string
+          p_caracteristiques: Json
+        }
+        Returns: undefined
+      }
+      h_checklist: {
+        Args: {
+          p_ligne_id: string
+          p_reponses: Json
+          p_correction?: boolean
+        }
+        Returns: undefined
+      }
+      h_commentaire: {
+        Args: {
+          p_ligne_id: string
+          p_commentaire: string
+        }
+        Returns: undefined
+      }
+      h_corriger_controle: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      h_grammage: {
+        Args: {
+          p_ligne_id: string
+          p_grammage: number
+        }
+        Returns: undefined
+      }
+      h_pesee: {
+        Args: {
+          p_ligne_id: string
+          p_reception_id: string
+          p_quantite_kg: number
+          p_correction?: boolean
+        }
+        Returns: undefined
+      }
+      h_photo: {
+        Args: {
+          p_ligne_id: string
+          p_photo: string
+        }
+        Returns: undefined
+      }
+      h_proposer_nom: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      h_sachets: {
+        Args: {
+          p_ligne_id: string
+          p_diff: string
+          p_commentaire?: string
+          p_correction?: boolean
+        }
+        Returns: undefined
+      }
+      h_valider_controle: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      i_corriger: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      i_trancher: {
+        Args: {
+          p_ligne_id: string
+          p_decision: string
+          p_commentaire?: string
+        }
+        Returns: undefined
+      }
+      j_attendre_nom: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      j_etiquettes_collees: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      j_imprimer: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      j_recolle_faite: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      j_reimprimer: {
+        Args: {
+          p_sachet_id?: string
+          p_ligne_id?: string
+        }
+        Returns: undefined
+      }
+      jour_suivant: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      jour_suivant_impl: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      k_controle2: {
+        Args: {
+          p_ligne_id: string
+          p_points: string[]
+          p_date: string
+        }
+        Returns: undefined
+      }
+      k_corriger_fiche: {
+        Args: {
+          p_ligne_id: string
+          p_cible: Database["public"]["Enums"]["statut_fiche"]
+        }
+        Returns: undefined
+      }
+      k_corriger_prix_proposes: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      k_corriger_prix_valides: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      k_en_ligne: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      k_fiche_redigee: {
+        Args: {
+          p_ligne_id: string
+          p_lien_wp: string
+          p_id_woo: string
+        }
+        Returns: undefined
+      }
+      k_lien_modifier: {
+        Args: {
+          p_ligne_id: string
+          p_lien_wp: string
+          p_id_woo: string
+        }
+        Returns: undefined
+      }
+      k_nom_valide: {
+        Args: {
+          p_ligne_id: string
+          p_ref_cbdoo: string
+        }
+        Returns: undefined
+      }
+      k_photos_ok: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      k_proposer_prix: {
+        Args: {
+          p_ligne_id: string
+          p_prix: Json
+        }
+        Returns: undefined
+      }
+      k_termine: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: undefined
+      }
+      k_valider_prix: {
+        Args: {
+          p_ligne_id: string
+          p_prix: Json
+        }
+        Returns: undefined
+      }
+      k_verif_ia: {
+        Args: {
+          p_ligne_id: string
+          p_points: string[]
+          p_date: string
+        }
+        Returns: undefined
+      }
+      l_couper_variete: {
+        Args: {
+          p_ref: string
+        }
+        Returns: undefined
+      }
+      l_couper_variete_impl: {
+        Args: {
+          p_ref: string
+        }
+        Returns: undefined
+      }
+      l_emplacement: {
+        Args: {
+          p_ref: string
+          p_emplacement: string
+        }
+        Returns: undefined
+      }
+      l_option_small_bud_creee: {
+        Args: {
+          p_ref: string
+        }
+        Returns: undefined
+      }
+      l_option_small_bud_creee_impl: {
+        Args: {
+          p_ref: string
+        }
+        Returns: undefined
+      }
+      l_plan_box: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      l_plan_box_impl: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      l_remettre_en_ligne: {
+        Args: {
+          p_ref: string
+        }
+        Returns: undefined
+      }
+      l_remettre_en_ligne_impl: {
+        Args: {
+          p_ref: string
+        }
+        Returns: undefined
+      }
+      l_repartition: {
+        Args: {
+          p_ligne_id: string
+          p_local: number
+        }
+        Returns: undefined
+      }
+      m_corriger_dernier_oui: {
+        Args: {
+          p_sachet_id: string
+        }
+        Returns: undefined
+      }
+      m_corriger_dernier_oui_impl: {
+        Args: {
+          p_sachet_id: string
+        }
+        Returns: undefined
+      }
+      m_repondre_non: {
+        Args: {
+          p_sachet_id: string
+        }
+        Returns: undefined
+      }
+      m_repondre_non_impl: {
+        Args: {
+          p_sachet_id: string
+        }
+        Returns: undefined
+      }
+      m_repondre_oui: {
+        Args: {
+          p_sachet_id: string
+          p_small: number
+          p_trim: number
+        }
+        Returns: undefined
+      }
+      m_repondre_oui_impl: {
+        Args: {
+          p_sachet_id: string
+          p_small: number
+          p_trim: number
+        }
+        Returns: undefined
+      }
+      m_scan_local: {
+        Args: {
+          p_sachet_id: string
+        }
+        Returns: Json
+      }
+      m_scan_vide: {
+        Args: {
+          p_sachet_id: string
+        }
+        Returns: Json
+      }
+      n_ajouter_mouvement: {
+        Args: {
+          p_ref: string
+          p_type: string
+          p_grammes: number
+          p_commentaire: string
+        }
+        Returns: undefined
+      }
+      n_sav: {
+        Args: {
+          p_ref: string
+          p_type: string
+          p_grammes: number
+          p_reference_client: string
+        }
+        Returns: undefined
+      }
+      n_sav_impl: {
+        Args: {
+          p_ref: string
+          p_type: string
+          p_grammes: number
+          p_reference_client: string
+        }
+        Returns: undefined
+      }
+      o_ajouter_nom: {
+        Args: {
+          p_nom: string
+          p_origine: string
+        }
+        Returns: string
+      }
+      o_choisir: {
+        Args: {
+          p_ligne_id: string
+          p_nom_id: string
+        }
+        Returns: undefined
+      }
+      o_proposer: {
+        Args: {
+          p_ligne_id: string
+          p_nom: string
+        }
+        Returns: undefined
+      }
+      o_retirer_nom: {
+        Args: {
+          p_nom_id: string
+        }
+        Returns: undefined
+      }
+      p_composition: {
+        Args: {
+          p_box_id: string
+          p_lignes: Json
+        }
+        Returns: undefined
+      }
+      p_composition_impl: {
+        Args: {
+          p_box_id: string
+          p_lignes: Json
+        }
+        Returns: undefined
+      }
+      p_creer_box: {
+        Args: {
+          p_id_woo: string
+          p_nom: string
+        }
+        Returns: string
+      }
+      p_creer_box_impl: {
+        Args: {
+          p_id_woo: string
+          p_nom: string
+        }
+        Returns: string
+      }
+      q_tache_fait: {
+        Args: {
+          p_tache_id: string
+        }
+        Returns: undefined
+      }
+      q_tache_fait_impl: {
+        Args: {
+          p_tache_id: string
+        }
+        Returns: undefined
+      }
+      reception_action_log: {
+        Args: {
+          p_action: string
+          p_scope_type: string
+          p_scope_id: string
+          p_scope_version: number
+          p_inverse: Json
+          p_externe?: string
+        }
+        Returns: undefined
+      }
+      reception_jl: {
+        Args: {
+          p_objet: string
+          p_quoi: string
+          p_ancienne: string
+          p_nouvelle: string
+          p_col: string
+          p_qui?: Database["public"]["Enums"]["acteur"]
+          p_cmd_id?: string
+          p_reception_id?: string
+          p_ligne_id?: string
+        }
+        Returns: undefined
+      }
+      reception_next_id: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      relier: {
+        Args: {
+          p_reception_id: string
+          p_cmd_id: string
+        }
+        Returns: undefined
+      }
+      relier_corriger: {
+        Args: {
+          p_reception_id: string
+        }
+        Returns: undefined
+      }
+      retour: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      retour_etat: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      s_acces: {
+        Args: {
+          p_ecran: string
+          p_role: Database["public"]["Enums"]["role_app"]
+          p_niveau: Database["public"]["Enums"]["niveau_acces"]
+        }
+        Returns: undefined
+      }
+      s_acces_impl: {
+        Args: {
+          p_ecran: string
+          p_role: Database["public"]["Enums"]["role_app"]
+          p_niveau: Database["public"]["Enums"]["niveau_acces"]
+        }
+        Returns: undefined
+      }
+      vente_webhook: {
+        Args: {
+          p_num_site: string
+          p_ref_cbdoo: string
+          p_grammes: number
+          p_id_woo?: string
+          p_option_vente?: string
+          p_box_produit_id?: string
+        }
+        Returns: undefined
+      }
+      vente_webhook_impl: {
+        Args: {
+          p_num_site: string
+          p_ref_cbdoo: string
+          p_grammes: number
+          p_id_woo?: string
+          p_option_vente?: string
+          p_box_produit_id?: string
+        }
+        Returns: undefined
+      }
+      verifier_cloture: {
+        Args: {
+          p_cmd_id: string
+        }
+        Returns: undefined
+      }
+      verifier_cloture_client: {
+        Args: {
+          p_cmd_id: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       acteur:

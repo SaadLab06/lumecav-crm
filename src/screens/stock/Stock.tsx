@@ -469,6 +469,7 @@ function OngletSmallBud() {
 /* ---------- Listes tab ---------- */
 
 function OngletListes() {
+  const navigate = useNavigate();
   const { aRamener, aRecommander } = useListes();
 
   return (
@@ -527,7 +528,7 @@ function OngletListes() {
                     : ''}
                 </td>
                 <td>
-                  <Btn kind="sec" col={108} qui={['Lukasz']} onClick={() => (window.location.hash = '#/parcours/nouvelle')}>
+                  <Btn kind="sec" col={108} qui={['Lukasz']} onClick={() => navigate('/parcours/nouvelle')}>
                     Nouvelle commande chez ce fournisseur
                   </Btn>
                 </td>
@@ -825,8 +826,10 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
           <KvLigne k="Pour le box">
             <b>{enEdition ? '' : rep.box ?? proposee.box}</b>
           </KvLigne>
+          {/* Mockup 2336 keys this on the emplacement itself, not on the reference: the
+              stored value when there is one, the muted prompt otherwise (wave 6 W6-10). */}
           <KvLigne k="Emplacement au local">
-            {ligne.refCbdoo ? <span className="muted">à saisir sur L · Stock</span> : ''}
+            {ligne.emplacement ?? <span className="muted">à saisir sur L · Stock</span>}
           </KvLigne>
           {rep.par && rep.par !== 'Automatique' ? (
             <KvLigne k="Modifiée">
