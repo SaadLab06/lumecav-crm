@@ -871,33 +871,42 @@ built; only the decision is absent.
 | LU-19 | Shrinkage gap thresholds | `fin_de_sachet.ecart_g` is computed and logged at every "Oui", with no alert, as the spec requires today | M, L (101, 102) |
 | LU-20 | Photo and Drive process | `StorageAdapter` is the seam; photos upload to Supabase Storage and stop there, no Drive, no WordPress transfer | G, H, K (77, 78, 86) |
 
-### Conflicts to resolve before wave 2. Please decide.
+### Conflicts: resolved by Lukasz/Saad on 2026-09-22
 
-**C1. Name choice gated to LUMECAV.** `A.hProposerNom` sends the "choisir le nom" task to
-Gauthier and Slack-mentions Lukasz, and `accesDefaut('O')` grants Lukasz and Gauthier
-`modifier` on screen O. But the two commit buttons in `renderO`, "Choisir ce nom" and
-"Proposer ce nom", are both gated `qui:['LUMECAV']`. So the people who receive the task
-cannot press the button. Unresolved since v25.
-*My reading:* the buttons are wrong and should be `['LUMECAV','Gauthier','Lukasz']`, since
-step 61 has LUMECAV proposing from its own reduced list and step 64 has Lukasz and Gauthier
-settling it. But that is a behaviour change to your contract, so I will not make it.
+**C1. Name choice gated to LUMECAV. RESOLVED: keep LUMECAV.**
+`A.hProposerNom` sends the "choisir le nom" task to Gauthier and Slack-mentions Lukasz,
+and `accesDefaut('O')` grants Lukasz and Gauthier `modifier` on screen O, but the two
+commit buttons in `renderO` ("Choisir ce nom", "Proposer ce nom") are gated
+`qui:['LUMECAV']`.
+**Decision: the mockup is right. Only LUMECAV commits a name.** Gauthier and Lukasz still
+see screen O and still maintain the proposed-names list (step 60), and the task still goes
+to Gauthier, but the commit button stays LUMECAV-only. Port `qui:['LUMECAV']` verbatim on
+`o_choisir` and `o_proposer`; the RPCs assert `app.role() in ('LUMECAV','Admin')`.
 
-**C2. CRM SAV gated to Jay instead of Karol.** `renderN` shows the CRM SAV block only when
-the role is Jay or Admin, and `A.nSav()` writes movements with no permission guard.
-`accesDefaut('N')` gives Karol full `modifier` and Jay only `voir`. Spec step 101 is titled
-"Karol: mouvements de stock et CRM SAV". So Jay can trigger a stock-affecting action from a
-screen he cannot modify, and Karol, whom the spec names, has no path to the panel.
-*My reading:* the panel should follow `peut_modifier('N')`, which gives it to Karol, Lukasz
-and Admin, and Jay's `voir` should stay read-only. But phase E has Jay entering samples,
-losses and returns, so Jay may genuinely need write access, in which case the access matrix
-is what is wrong, not the panel.
+**C2. CRM SAV gated to Jay instead of Karol. RESOLVED: drive it from the access matrix.**
+`renderN` gates the CRM SAV block on `S.role==='Jay'||S.role==='Admin'` and `A.nSav()` has
+no permission guard at all.
+**Decision: no hardcoded role checks anywhere. Every screen and every panel is gated by
+`peut_voir` / `peut_modifier` against the `acces` table, so each person sees exactly the
+dashboard that is theirs and nothing else.** Concretely:
+- the CRM SAV panel renders on `peut_modifier('N')`, never on a role name,
+- `n_sav()` asserts `peut_modifier('N')` server side,
+- the seeded matrix changes Jay on screen N from `voir` to `modifier`, because phase E
+  steps 103 and 104 have Jay entering samples, losses, customer returns and small-bud
+  reconditionnement. Karol already has `modifier` and is the actor spec step 101 names.
+- This is the only seeded-matrix change against `accesDefaut()`. Everything else is ported
+  verbatim, and Lukasz can change any cell at runtime on screen S.
 
-**C3. `COEF_PRIX` is dead.** `const COEF_PRIX={Cher:12,Moyen:10,Destock:8}` has exactly one
-occurrence in the file: its own definition. No pricing function reads it. Step 87 says
-prices are hand-typed until LU-17 is defined.
-*My reading:* it is a fossil of a price-suggestion formula (buy price times coefficient)
-that LU-17 will replace. I plan to leave it out of `constants.ts` entirely rather than port
-a dead constant. Say if it should be kept, or if it is the formula Pépé is meant to use.
+This rule is global, not local to screen N: **wave-2 agents must never write
+`role === 'X'` in a permission check.** Use `peutVoir(ecran)` / `peutModifier(ecran)` from
+the shared hook, and the step's own `qui2` list for "is this step mine". Grep gate in wave
+4: no `role ===` or `role==='` outside `src/lib/acces.ts` and the dev role switcher.
+
+**C3. `COEF_PRIX` is dead. RESOLVED: drop it.**
+`const COEF_PRIX={Cher:12,Moyen:10,Destock:8}` has exactly one occurrence in the file, its
+own definition, and no pricing function reads it. **Decision: leave it out of
+`constants.ts` entirely.** Lukasz is sending a fully updated HTML, and pricing is LU-17
+either way. Prices stay hand-typed per step 87.
 
 ### Spec-internal contradictions carried into the build, not silently resolved
 
