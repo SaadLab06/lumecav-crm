@@ -25,18 +25,9 @@
 --    way it moves.
 -- ---------------------------------------------------------------------------
 
-create table app.horloge (
-  id          boolean primary key default true,
-  aujourd_hui date not null default '2026-09-13',
-  constraint horloge_singleton check (id)
-);
-
-comment on table app.horloge is
-  'One row. The simulated "today" every stock forecast and daily job reads, decoupled from '
-  'the host wall clock so it matches the dates supabase/seed.sql ships. Advanced only by '
-  'jour_suivant() at the bottom of this file.';
-
-insert into app.horloge (aujourd_hui) values ('2026-09-13');
+-- app.horloge and app.aujourd_hui() moved to 0010_horloge.sql: 0300 and 0601
+-- call the clock too, and migrations replay in filename order, so it has to be
+-- created before any consumer rather than here.
 
 -- ---------------------------------------------------------------------------
 -- vente.option_vente distinguishes a sale of a variety's own small bud leftover option
@@ -76,22 +67,6 @@ alter table public.mouvement add constraint mouvement_type_check check (type in 
   'entrée small bud',
   'entrée trim'));
 
-create or replace function app.aujourd_hui()
-  returns date
-  language sql
-  stable
-  security definer
-  set search_path = app, pg_catalog
-as $$
-  select aujourd_hui from app.horloge limit 1
-$$;
-
-comment on function app.aujourd_hui() is
-  'security definer: app.horloge is an internal singleton with no per-row sensitivity '
-  '(unlike mouvement/vente/sachet, which stay ordinary stable functions so RLS still '
-  'applies to what they read), and authenticated has no direct grant on the app schema''s '
-  'tables. Without this, every read helper below that calls app.aujourd_hui() fails with '
-  '"permission denied for table horloge" for anyone but postgres.';
 
 grant execute on function app.aujourd_hui() to anon, authenticated, service_role;
 
