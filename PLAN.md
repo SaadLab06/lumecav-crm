@@ -766,6 +766,35 @@ change, no deploy config written now.
 Rule: within a wave, no two agents may open the same file. Ownership below is exhaustive.
 An agent that needs a change in a file it does not own reports it instead of editing.
 
+**Second rule, learned the hard way in Wave 2: disjoint files are not enough. The database
+is a shared mutable resource and only the orchestrator may write to it.**
+
+File ownership stops two agents editing one file. It does nothing about two agents running
+`supabase db reset` against the same Postgres instance at the same time, which is exactly
+what happened in Wave 2: two concurrent resets raced, one lost the `schema_migrations`
+primary key, and the local database was briefly left with no schema at all. It recovered,
+and no agent's work was lost, but the failure mode was invisible in the ownership table
+because no file was contended.
+
+For every wave from here:
+
+- **No agent runs `supabase db reset`, `supabase start` or `supabase stop`.** Those are
+  orchestrator-only. An agent that needs its migration re-applied asks, and the
+  orchestrator runs one serialized reset and reports the result.
+- **Reading is always free.** `docker exec -i supabase_db_Lumecav psql -U postgres -d
+  postgres -c "..."` never mutates shared state.
+- **An agent iterates on its own migration in isolation**, which is faster than a reset
+  anyway:
+  `docker exec -i supabase_db_Lumecav psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f - < supabase/migrations/<its own file>.sql`
+  Because every RPC migration contains only `create or replace function` and `grant`
+  statements, re-running one is idempotent and touches nobody else's objects. It errors on
+  a `create table` or `alter type`, which is a useful check that the file stayed in its
+  lane.
+
+The same reasoning applies to any other single shared resource a wave introduces: a dev
+server port, a storage bucket, a generated file. Serialize it through the orchestrator
+rather than trusting four agents to take turns.
+
 ### Wave 1, sequential, blocks everything
 
 **1a. `supabase-schema-architect`**
