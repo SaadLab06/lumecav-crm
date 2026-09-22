@@ -1047,6 +1047,17 @@ brief.
 | 3 | U reproduces the mockup's step list for all five seeded orders, several steps can be yellow at once, `Expédiée` renders grey when skipped, the restricted bar shows only `En attente de CBDOO` for LUMECAV and Gauthier, `Retour` refuses with a stated reason, all 13 corrections work |
 | 4 | reviewer and verifier sign off, screen-by-screen fidelity check written, gate green |
 
+**Wave 4 precondition: run `supabase db reset` first.** Wave 2 smoke-tested RPCs against
+the live database before database writes were serialized, and drove the seeded order
+CMD-2026-013 all the way to `Clôturée` with 32 real sachets, plus created REC-2026-001
+against it. The seed file is unchanged and correct; the running database has simply
+drifted from it. A fidelity review compares the app against the mockup's seeded state, so
+it has to start from a clean replay, not from whatever the smoke tests left behind.
+
+This is also the argument for the serialization rule in section 8 being about more than the
+migration race: a shared database is shared *data*, not just a shared schema, and an agent
+exercising a happy path is indistinguishable from a user doing real work.
+
 ---
 
 ## Next step
