@@ -1,30 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import {
-  TitreEcran,
-  Btn,
-  Actions,
-  Block,
-  Kv,
-  KvLigne,
-  Kanban,
-  KanbanCol,
-  KanbanCard,
-  Form,
-  Field,
-  Texte,
-  Table,
-  Tr,
-  EnAttenteDeLukasz,
-  toast,
-} from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, EnAttenteDeLukasz, Field, Form, Kanban, KanbanCard, KanbanCol, Kv, KvLigne, Table, Texte, TitreEcran, Tr, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
+import { useAujourdhui } from '@/hooks/horloge';
 import { CARACS, STATUTS_FICHE, VARIATIONS } from '@/domain/constants';
 import type { StatutFiche } from '@/domain/constants';
 import {
   SEUIL_STATUT_ORANGE,
   joursDepuisStatut,
+  peutMettreEnLigne,
   prixComplets,
   prixParGramme,
   transitionsFiche,
@@ -69,10 +54,7 @@ export default function FichesProduit({ embedded }: ScreenProps) {
   if (!peutVoir('K')) {
     return (
       <>
-        <TitreEcran lettre="K" embedded={embedded} />
-        <div className="block">
-          <p className="empty">Écran K · Fiches produit non accessible.</p>
-        </div>
+        <EcranNonVisible nom="Fiches produit" />
       </>
     );
   }
@@ -95,7 +77,9 @@ const SEUIL_ARCHIVE_TERMINE_JOURS = 30;
 
 function VueKanban({ embedded, onOuvrir }: ScreenProps & { onOuvrir: (ligneId: string) => void }) {
   const { data: fiches, isPending } = useFichesProduit();
-  const aujourdhui = new Date().toISOString().slice(0, 10);
+  // One clock, and it is the database's (wave 4 finding 7). The demo clock is nine days
+  // behind the host's, so the wall clock turned every card orange on arrival.
+  const aujourdhui = useAujourdhui().data ?? '';
 
   const visibles = (fiches ?? []).filter((f) => {
     if (f.statut !== 'Terminé') return true;
@@ -171,10 +155,6 @@ function CarteFiche({
 }
 
 /* ---------- detail ---------- */
-
-function aujourdhui(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function formatEur(x: number | null | undefined): string {
   if (x == null) return '';
@@ -404,7 +384,7 @@ function FicheDetail({
               raison="Actif seulement si le lien est collé et l'ID produit WooCommerce retrouvé"
               onClick={() =>
                 ficheRedigee.mutate(
-                  { ligneId, lien: lienInput, aujourdhui: aujourdhui() },
+                  { ligneId, lien: lienInput },
                   { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') },
                 )
               }
@@ -434,7 +414,7 @@ function FicheDetail({
                 qui={['Gauthier']}
                 onClick={() =>
                   relancerVerif.mutate(
-                    { ligneId, lien: fiche.lienWp ?? '', aujourdhui: aujourdhui() },
+                    { ligneId, lien: fiche.lienWp ?? '' },
                     { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') },
                   )
                 }
@@ -449,6 +429,7 @@ function FicheDetail({
       {/* colonne 86 */}
       {fiche.statut === 'Fiche rédigée' ? (
         <Block titre="Photos">
+          <EnAttenteDeLukasz code="LU-20" />
           <Actions>
             <Btn col={86} qui={['Karol', 'Lukasz']} onClick={() => photosOk.mutate([ligneId] as never, { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') })}>
               Photos OK
@@ -575,7 +556,7 @@ function FicheDetail({
             <Btn
               col={89}
               qui={['Karol', 'Lukasz']}
-              actif={fiche.prixEtat === 'validé'}
+              actif={peutMettreEnLigne({ statut: fiche.statut, prix_etat: fiche.prixEtat })}
               raison="Actif seulement si les prix sont validés"
               onClick={() => enLigne.mutate([ligneId] as never, { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') })}
             >
@@ -594,7 +575,7 @@ function FicheDetail({
               qui={['Karol', 'Lukasz']}
               onClick={() =>
                 termine.mutate(
-                  { ligneId, lien: fiche.lienWp ?? '', aujourdhui: aujourdhui() },
+                  { ligneId, lien: fiche.lienWp ?? '' },
                   { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') },
                 )
               }
@@ -624,7 +605,7 @@ function FicheDetail({
                 qui={['Karol']}
                 onClick={() =>
                   relancerControle.mutate(
-                    { ligneId, lien: fiche.lienWp ?? '', aujourdhui: aujourdhui() },
+                    { ligneId, lien: fiche.lienWp ?? '' },
                     { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') },
                   )
                 }

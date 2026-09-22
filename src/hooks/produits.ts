@@ -3,6 +3,8 @@ import { supabase } from '@/lib/supabase';
 import { ai, wordpress } from '@/adapters';
 import type { StatutFiche } from '@/domain/constants';
 import type { EtatPrix, Prix } from '@/domain/prix';
+import { dateDuJour } from './horloge';
+import { invaliderParcours } from './transverse';
 
 /**
  * Data access for screen K, Fiches produit: the kanban list and the one product sheet
@@ -188,6 +190,7 @@ function useFicheMutation<A extends unknown[]>(rpc: (...args: A) => Promise<void
       const ligneId = args[0] as string;
       void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
       void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+      invaliderParcours(client);
     },
   });
 }
@@ -208,7 +211,8 @@ export function useNomValide() {
 export function useFicheRedigee() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ ligneId, lien, aujourdhui }: { ligneId: string; lien: string; aujourdhui: string }) => {
+    mutationFn: async ({ ligneId, lien }: { ligneId: string; lien: string }) => {
+      const aujourdhui = await dateDuJour();
       const idWoo = await wordpress.resolveProductId(lien);
       if (!idWoo) throw new Error('Aucun produit WooCommerce trouvé pour ce lien');
       await appeler('k_fiche_redigee', { p_ligne_id: ligneId, p_lien_wp: lien, p_id_woo: idWoo });
@@ -218,6 +222,7 @@ export function useFicheRedigee() {
     onSuccess: (_d, { ligneId }) => {
       void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
       void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+      invaliderParcours(client);
     },
   });
 }
@@ -233,13 +238,15 @@ export function useLienModifier() {
 export function useRelancerVerif() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ ligneId, lien, aujourdhui }: { ligneId: string; lien: string; aujourdhui: string }) => {
+    mutationFn: async ({ ligneId, lien }: { ligneId: string; lien: string }) => {
+      const aujourdhui = await dateDuJour();
       const rapport = await ai.verifierDescription(lien, aujourdhui);
       await appeler('k_verif_ia', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
     },
     onSuccess: (_d, { ligneId }) => {
       void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
       void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+      invaliderParcours(client);
     },
   });
 }
@@ -276,7 +283,8 @@ export function useEnLigne() {
 export function useTermine() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ ligneId, lien, aujourdhui }: { ligneId: string; lien: string; aujourdhui: string }) => {
+    mutationFn: async ({ ligneId, lien }: { ligneId: string; lien: string }) => {
+      const aujourdhui = await dateDuJour();
       await appeler('k_termine', { p_ligne_id: ligneId });
       const rapport = await ai.controleFinal(lien, aujourdhui);
       await appeler('k_controle2', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
@@ -284,6 +292,7 @@ export function useTermine() {
     onSuccess: (_d, { ligneId }) => {
       void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
       void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+      invaliderParcours(client);
     },
   });
 }
@@ -292,13 +301,15 @@ export function useTermine() {
 export function useRelancerControle() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ ligneId, lien, aujourdhui }: { ligneId: string; lien: string; aujourdhui: string }) => {
+    mutationFn: async ({ ligneId, lien }: { ligneId: string; lien: string }) => {
+      const aujourdhui = await dateDuJour();
       const rapport = await ai.controleFinal(lien, aujourdhui);
       await appeler('k_controle2', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
     },
     onSuccess: (_d, { ligneId }) => {
       void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
       void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+      invaliderParcours(client);
     },
   });
 }

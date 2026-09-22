@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Block, Empty, Table, TitreEcran, Tr, Who } from '@/components';
+import { Block, EcranNonVisible, Empty, Table, TitreEcran, Tr, Who } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { useJournal } from '@/hooks/transverse';
@@ -31,8 +31,7 @@ export default function Journal({ embedded }: ScreenProps) {
   if (!peutVoir('R')) {
     return (
       <>
-        <TitreEcran lettre="R" embedded={embedded} />
-        <Empty>Écran R &middot; Journal non accessible.</Empty>
+        <EcranNonVisible nom="Journal" />
       </>
     );
   }

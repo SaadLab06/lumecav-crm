@@ -1,11 +1,12 @@
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Block, Btn, Dot, Empty, Hdr, Pill, Row, TitreEcran, Who, toast } from '@/components';
+import { Block, Btn, Dot, EcranNonVisible, Empty, Hdr, Pill, Row, TitreEcran, Who, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { useSession } from '@/lib/session';
 import { indexPourTache, peutAgir, SEUIL_RETARD } from '@/domain/parcours';
 import type { EtapeRedigee, KindEtape } from '@/domain/parcours';
 import { etapeParDefaut, useCorriger, useParcours, useParcoursListe } from '@/hooks/transverse';
+import { BoutonNouvelleReception } from '@/screens/reception/BoutonNouvelleReception';
 import { EcranEtape } from './EcranEtape';
 
 /**
@@ -41,7 +42,7 @@ export default function Parcours({ embedded }: ScreenProps) {
   const navigate = useNavigate();
   const session = useSession();
   const role = session.data?.role;
-  const { peutVoir, peutModifier } = useAcces();
+  const { peutVoir, peutModifier, entreeParLesColis } = useAcces();
 
   const vue = useParcours(id, role);
   const liste = useParcoursListe(id ? undefined : role);
@@ -50,8 +51,7 @@ export default function Parcours({ embedded }: ScreenProps) {
   if (!peutVoir('U')) {
     return (
       <>
-        <TitreEcran lettre="U" embedded={embedded} />
-        <Empty>Écran U &middot; Parcours non accessible.</Empty>
+        <EcranNonVisible nom="Parcours" />
       </>
     );
   }
@@ -64,17 +64,24 @@ export default function Parcours({ embedded }: ScreenProps) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
             <h2>
               <span className="let">U &middot; </span>
-              {peutVoir('A') ? 'Parcours' : 'Colis'}
+              {/* Mockup line 2580 reads `S.role==='LUMECAV'?'Colis':'Parcours'`. Testing
+                  `peutVoir('A')` put Gauthier on the wrong side of it, because he cannot see
+                  the kanban either (wave 4 U1). `entreeParLesColis` is the matrix-derived
+                  form of the same distinction. */}
+              {entreeParLesColis ? 'Colis' : 'Parcours'}
             </h2>
             {peutModifier('B') ? (
               <Btn kind="big" col={2} onClick={() => navigate('/parcours/nouvelle')}>
                 + Nouvelle commande
               </Btn>
             ) : null}
+            {peutModifier('F') ? <BoutonNouvelleReception kind="big" /> : null}
           </div>
         </Hdr>
 
-        {d && d.colis.length ? (
+        {/* Mockup line 2583 gates this on `lum || S.role==='Lukasz'`: the people who handle
+            parcels, plus the owner. Driven off the matrix, that is whoever may act on F. */}
+        {d && d.colis.length && (peutModifier('F') || peutVoir('R')) ? (
           <Block titre="Colis à traiter">
             {d.colis.map((c) => (
               <Row key={c.id} onClick={() => navigate('/parcours/' + c.id)}>
@@ -151,7 +158,9 @@ export default function Parcours({ embedded }: ScreenProps) {
   const suivante = i < etapes.length - 1;
   const avancer = suivante && (x.fait || x.sautee);
   const peutAgirIci = !x.externe && peutAgir(x.qui2, role);
-  const titreOrange = (x.kind === 'litige' || x.bloque) && !x.fait;
+  // Mockup line 2607: `x.kind==='litige' && !x.fait`, nothing wider. `litige` survives the
+  // redaction so the test is the same for a step whose `kind` was stripped (wave 4 U3).
+  const titreOrange = x.litige && !x.fait;
 
   async function corrigerEtape() {
     if (!x.correction) return;
@@ -232,8 +241,7 @@ export default function Parcours({ embedded }: ScreenProps) {
           <Btn
             kind="sec"
             qui={x.correction.qui as never}
-            actif={!corriger.isPending}
-            raison="Correction en cours"
+            disabled={corriger.isPending}
             onClick={() => void corrigerEtape()}
           >
             Corriger cette étape
@@ -252,7 +260,11 @@ export default function Parcours({ embedded }: ScreenProps) {
         </Block>
       ) : (
         <>
-          {x.externe && x.bloque && !x.fait ? (
+          {/* Mockup line 2609: `x.kind==='litige' && !x.fait && S.role==='LUMECAV'`. It used
+              to fire on `x.externe && x.bloque`, which caught Gauthier and caught `bloque` on
+              `verif` and `presence` as well, so people were told to call CBDOO about a
+              dispute that did not exist (wave 4 U3). */}
+          {x.litige && !x.fait && entreeParLesColis ? (
             <div className="block" style={{ borderColor: 'var(--orange)' }}>
               <h3 className="orange" style={{ margin: '0 0 6px' }}>
                 Litige en cours
@@ -267,7 +279,7 @@ export default function Parcours({ embedded }: ScreenProps) {
             <>
               {!x.fait && !peutAgirIci ? (
                 <Block className="uwait" titre={'En attente de ' + x.attenteDe}>
-                  <div className={x.kind === 'litige' ? 'orange' : ''}>{x.etape}</div>
+                  <div className={x.litige ? 'orange' : ''}>{x.etape}</div>
                   {d.jours > 0 ? (
                     <div
                       className={d.jours > SEUIL_RETARD ? 'small orange' : 'small muted'}
@@ -280,7 +292,7 @@ export default function Parcours({ embedded }: ScreenProps) {
               ) : null}
 
               <div className={!x.fait && !peutAgirIci ? 'ro' : undefined}>
-                <EcranEtape etape={x} cmdId={d.type === 'commande' ? d.id : null} />
+                <EcranEtape etape={x} cmdId={d.type === 'commande' ? d.id : null} statut={d.statut} />
               </div>
             </>
           )}
@@ -374,7 +386,7 @@ function PointsDeProgression({
                 className={[
                   'udot',
                   y.sautee ? '' : y.fait ? 'ok' : y.dispo ? 'cur' : '',
-                  y.bloque && !y.fait ? 'warn' : '',
+                  y.litige && !y.fait ? 'warn' : '',
                   k === courant ? 'sel' : '',
                 ]
                   .filter(Boolean)

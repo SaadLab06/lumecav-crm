@@ -1,22 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import {
-  Actions,
-  Badge,
-  Block,
-  Btn,
-  Empty,
-  EnAttenteDeLukasz,
-  Hdr,
-  Kv,
-  KvLigne,
-  Pill,
-  Table,
-  Texte,
-  TitreEcran,
-  Tr,
-} from '@/components';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Actions, Badge, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, Hdr, Kv, KvLigne, Pill, Table, Texte, TitreEcran, Tr } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { MAX_LOCAL } from '@/domain/constants';
@@ -38,7 +23,9 @@ import {
   useRepartition,
   useSachetsBatch,
   useSachetsRef,
-  useSachetsSpeciaux,
+  useFondsDeSachet,
+  useADeposer,
+  useDernierPlanBox,
   useStockRefs,
   useVenteWebhook,
   useVentes,
@@ -61,6 +48,11 @@ function fmtDate(iso: string | null | undefined): string {
   return `${d}/${m}/${y}`;
 }
 
+function prixGTxt(x: number | null): string {
+  if (x == null) return '';
+  return x.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €/g';
+}
+
 export default function Stock({ embedded }: ScreenProps) {
   const [params, setParams] = useSearchParams();
   const { peutVoir } = useAcces();
@@ -71,10 +63,7 @@ export default function Stock({ embedded }: ScreenProps) {
   if (!peutVoir('L')) {
     return (
       <>
-        <TitreEcran lettre="L" embedded={embedded} />
-        <div className="block">
-          <p className="empty">Écran L · Stock non accessible.</p>
-        </div>
+        <EcranNonVisible nom="Stock" />
       </>
     );
   }
@@ -177,6 +166,15 @@ function OngletStock({
                 <Badge key="rupture">
                   rupture{r.ruptureLe ? ' depuis le ' + fmtDate(r.ruptureLe) : ''}
                 </Badge>,
+              );
+            }
+            // Step 113. `alertesFinVariete` is the tested predicate; before wave 4 nothing
+            // called it, so neither trigger was visible anywhere (finding 14).
+            if (r.finVariete.declenchee) {
+              marques.push(
+                <Pill key="fin-variete">
+                  fin de variété proche{r.finVariete.motif === 'deux_sachets' ? ' (2 sachets)' : ' (10 %)'}
+                </Pill>,
               );
             }
             if (r.aRamener) marques.push(<Pill key="ramener">à ramener du box</Pill>);
@@ -373,43 +371,57 @@ function OngletVentes() {
 /* ---------- Small bud tab ---------- */
 
 function OngletSmallBud() {
-  const speciaux = useSachetsSpeciaux();
+  const fonds = useFondsDeSachet();
   const fins = useFinsDeSachetListe();
-  const refsSpeciaux = [...new Set(speciaux.map((s) => s.ref_cbdoo).filter(Boolean))] as string[];
 
   return (
     <>
+      {/* Mockup line 2308: eight columns. "Vendus (option)", "Stock option small bud (g)"
+          and "Option small bud sur la fiche" were missing, and the third carried the
+          créée / demandée à Lukasz state (wave 4 L1). */}
       <Block titre="Fonds de sachet par variété">
         <Table>
           <Tr>
             <th>Réf. CBDOO</th>
             <th>Sachet small bud</th>
             <th>Small bud (g)</th>
+            <th>Vendus (option)</th>
+            <th>Stock option small bud (g)</th>
             <th>Sachet trim</th>
             <th>Trim (g)</th>
+            <th>Option small bud sur la fiche</th>
           </Tr>
-          {refsSpeciaux.length === 0 ? (
+          {fonds.length === 0 ? (
             <tr>
-              <td colSpan={5} className="muted">
+              <td colSpan={8} className="muted">
                 Aucun fond de sachet pesé.
               </td>
             </tr>
           ) : (
-            refsSpeciaux.map((ref) => {
-              const sb = speciaux.find((s) => s.ref_cbdoo === ref && s.special === 'smallbud');
-              const tr = speciaux.find((s) => s.ref_cbdoo === ref && s.special === 'trim');
-              return (
-                <Tr key={ref}>
-                  <td>
-                    <b>{ref}</b>
-                  </td>
-                  <td>{sb?.qr ?? ''}</td>
-                  <td>{sb?.poids_g ?? ''}</td>
-                  <td>{tr?.qr ?? ''}</td>
-                  <td>{tr?.poids_g ?? ''}</td>
-                </Tr>
-              );
-            })
+            fonds.map((f) => (
+              <Tr key={f.ref}>
+                <td>
+                  <b>{f.ref}</b>
+                </td>
+                <td>{f.sachetSmall ?? ''}</td>
+                <td>{f.smallG ?? ''}</td>
+                <td>{f.sachetSmall ? f.vendusOption : ''}</td>
+                <td>
+                  <b>{f.sachetSmall ? f.stockOptionG : ''}</b>
+                </td>
+                <td>{f.sachetTrim ?? ''}</td>
+                <td>{f.trimG ?? ''}</td>
+                <td>
+                  {f.option === 'créée' ? (
+                    <span className="ok">créée</span>
+                  ) : f.option ? (
+                    <span className="orange">demandée à Lukasz</span>
+                  ) : (
+                    ''
+                  )}
+                </td>
+              </Tr>
+            ))
           )}
         </Table>
       </Block>
@@ -498,6 +510,8 @@ function OngletListes() {
               <th>Réf. CBDOO</th>
               <th>Stock total (g)</th>
               <th>Rupture estimée</th>
+              {/* Mockup line 2313 (wave 4 L2). */}
+              <th>Dernier achat</th>
               <th></th>
             </Tr>
             {aRecommander.map((x) => (
@@ -507,6 +521,11 @@ function OngletListes() {
                 </td>
                 <td>{x.totalG}</td>
                 <td className="orange">{fmtDate(x.dateRupture)}</td>
+                <td>
+                  {x.dernierAchat
+                    ? `${x.dernierAchat.fournisseur} · ${x.dernierAchat.refFournisseur} · ${prixGTxt(x.dernierAchat.prixG)} · Batch ${x.dernierAchat.batch}`
+                    : ''}
+                </td>
                 <td>
                   <Btn kind="sec" col={108} qui={['Lukasz']} onClick={() => (window.location.hash = '#/parcours/nouvelle')}>
                     Nouvelle commande chez ce fournisseur
@@ -530,12 +549,44 @@ function OngletListes() {
 
 function OngletPlan() {
   const { aRamener } = useListes();
+  const aDeposer = useADeposer();
+  const dernierPlan = useDernierPlanBox();
   const planBox = usePlanBox();
   const jourSuivant = useJourSuivant();
 
   return (
     <Block titre="Plan du box">
       <EnAttenteDeLukasz code="LU-06" />
+      {/* Mockup line 2319 prints the last plan's date, then "À déposer", then "À ramener".
+          The whole "À déposer" half was missing (wave 4 L3). */}
+      {dernierPlan.data?.date ? (
+        <div className="small muted">Dernier plan imprimé le {fmtDate(dernierPlan.data.date)}</div>
+      ) : null}
+      <h3 className="small" style={{ marginTop: 8 }}>
+        À déposer
+      </h3>
+      {aDeposer.length ? (
+        <Table>
+          <Tr>
+            <th>Sachet</th>
+            <th>Réf. CBDOO</th>
+            <th>Poids</th>
+            <th>Emplacement au box</th>
+          </Tr>
+          {aDeposer.map((x) => (
+            <Tr key={x.id}>
+              <td>{x.id}</td>
+              <td>{x.ref_cbdoo || 'Batch ' + (x.batch ?? '')}</td>
+              <td>{x.poids_g} g</td>
+              <td>
+                <EnAttenteDeLukasz code="LU-06" />
+              </td>
+            </Tr>
+          ))}
+        </Table>
+      ) : (
+        <Empty>Rien à déposer.</Empty>
+      )}
       <h3 className="small" style={{ marginTop: 8 }}>
         À ramener
       </h3>
@@ -563,7 +614,7 @@ function OngletPlan() {
         <Btn
           col={111}
           qui={['LUMECAV']}
-          actif={aRamener.length > 0}
+          actif={aDeposer.length > 0 || aRamener.length > 0}
           raison="Actif s'il y a au moins un sachet à déposer ou à ramener"
           onClick={() => void planBox.mutateAsync()}
         >
@@ -638,10 +689,12 @@ function VueReference({ ref, onRetour }: { ref: string; embedded?: boolean; onRe
             </Btn>
           </Actions>
         ) : null}
-        {peutModifier('L') ? (
+        {/* Mockup line 2327: the label is "Option créée sur la fiche" and it only shows while
+            the option has been asked for and not yet created (wave 4 L4). */}
+        {peutModifier('L') && ligne?.optionSmallBud && ligne.optionSmallBud !== 'créée' ? (
           <Actions>
             <Btn kind="sec" col={105} qui={['Lukasz']} onClick={() => void optionSmallBud.mutateAsync(ref)}>
-              Option small bud créée
+              Option créée sur la fiche
             </Btn>
           </Actions>
         ) : null}
@@ -701,6 +754,7 @@ function VueReference({ ref, onRetour }: { ref: string; embedded?: boolean; onRe
 /* ---------- batch detail ---------- */
 
 function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; onRetour: () => void }) {
+  const navigate = useNavigate();
   const { data: ligne, isPending } = useLigneBatch(ligneId);
   const { data: sachets } = useSachetsBatch(ligneId);
   const repartition = useRepartition();
@@ -726,6 +780,12 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
           </h2>
         </div>
         <Actions>
+          {/* Mockup line 2338 (wave 4 L5). */}
+          {ligne.pretAProduire === 'Prêt à produire' && ligne.grammageSachet ? (
+            <Btn kind="sec" col={75} qui={['LUMECAV', 'Karol']} onClick={() => navigate(`/etiquettes/${ligneId}?batch=${encodeURIComponent(ligne.batch ?? '')}`)}>
+              Étiquettes
+            </Btn>
+          ) : null}
           <Btn kind="sec" onClick={onRetour}>
             Retour au stock
           </Btn>
@@ -778,6 +838,11 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
         </Kv>
         {peutModifier('L') ? (
           <Actions>
+            {/* Mockup line 2341 puts "Scanner" first in this row, so LUMECAV can go from a
+                batch straight into a scan of it (wave 4 L5). */}
+            <Btn col={94} qui={['LUMECAV']} onClick={() => navigate(`/scan?batch=${encodeURIComponent(ligne.batch ?? '')}`)}>
+              Scanner
+            </Btn>
             {enEdition ? (
               <>
                 <Btn

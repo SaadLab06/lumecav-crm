@@ -6,12 +6,8 @@
  * someone else's step: no files, no who, no when, no amounts. CBDOO here means "someone at
  * the company other than LUMECAV and Gauthier", the CRM's own domain being cbdoo.fr.
  *
- * `src/domain/parcours.ts` is wave 3 and will own the step derivation. When it exports its
- * own `attenteDe`, this should become a re-export rather than a second copy.
+ * `src/domain/parcours.ts` owns the step derivation and exports the one implementation.
+ * This module is the re-export its own TODO asked for, so the label can never drift
+ * between the component and the redacted step list the server sends.
  */
-export function attenteDe(qui2: readonly string[] | null | undefined): string {
-  const q = qui2 ?? [];
-  if (q.includes('LUMECAV') && q.length === 1) return 'LUMECAV';
-  if (q.includes('LUMECAV')) return 'LUMECAV ou CBDOO';
-  return 'CBDOO';
-}
+export { attenteDe } from '@/domain/parcours';

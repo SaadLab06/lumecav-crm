@@ -26,6 +26,7 @@ export { Toast } from './Toast';
 export { toast } from './toastStore';
 export { AttenteDe } from './AttenteDe';
 export { attenteDe } from './attente';
+export { EcranNonVisible } from './EcranNonVisible';
 export { EnAttenteDeLukasz } from './EnAttenteDeLukasz';
 export type { CodeLukasz } from './EnAttenteDeLukasz';
 export { Placeholder } from './Placeholder';

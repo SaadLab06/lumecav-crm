@@ -22,6 +22,8 @@ export interface FileFieldProps {
   label?: string;
   accept?: string;
   disabled?: boolean;
+  /** Why it is disabled, shown in `title` exactly as `Btn` does (wave 4 G2). */
+  raison?: string;
   next?: boolean;
 }
 
@@ -34,6 +36,7 @@ export function FileField({
   label = 'Choisir un fichier',
   accept,
   disabled,
+  raison,
   next,
 }: FileFieldProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -96,6 +99,7 @@ export function FileField({
         type="button"
         className={next ? 'drop next' : 'drop'}
         disabled={disabled || enCours}
+        title={disabled && raison ? raison : undefined}
         onClick={() => input.current?.click()}
       >
         {enCours ? 'Envoi en cours...' : label}

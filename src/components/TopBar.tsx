@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { DATE_DEMO, ROLE_COLOR } from '@/domain/constants';
+import { ROLE_COLOR } from '@/domain/constants';
 import type { Role } from '@/domain/constants';
 import { COMPTES_DEV, changerDeRole, seDeconnecter, useSession } from '@/lib/session';
+import { useRetour, useRetourEtat } from '@/hooks/transverse';
+import { useAujourdhui } from '@/hooks/horloge';
 import { toast } from './toastStore';
 
 /**
@@ -13,9 +15,13 @@ import { toast } from './toastStore';
  * build. Role is an authenticated identity: assumption A2, and the reason the mockup's own
  * developer map flags its dropdown as a hole in the undo ownership check.
  *
- * "Retour" is wired here and its handler is deliberately a stub. Undo is server side, one
- * `action_log` row at a time with a reverse patch and a concurrency check, and it belongs
- * to wave 3 along with the rest of the correction system.
+ * "Retour" calls the `retour()` RPC. Everything that decides whether the undo is possible
+ * lives in `retour_etat()`, which runs the same checks `retour()` runs: the actor's own
+ * newest un-annulled `action_log` row, the `externe` reason when something already left the
+ * building, and the version compare under the row lock when someone else has acted since
+ * (PLAN.md section 4.1). The button's enabled state and the reason it prints both come from
+ * that answer and are never guessed here, which is also what keeps it safe while the lossy
+ * inverses of `0200_rpc_commandes.sql` are being fixed: the server decides, not the client.
  */
 
 const DEV = import.meta.env.DEV;
@@ -24,6 +30,19 @@ export function TopBar() {
   const session = useSession();
   const role = session.data?.role;
   const [enCours, setEnCours] = useState(false);
+  const etat = useRetourEtat();
+  const annuler = useRetour();
+  const jour = useAujourdhui();
+
+  // `retour_etat()` is the only source of both halves: never disabled without its reason,
+  // never enabled on a guess. Disabled until it has answered.
+  const peutAnnuler = Boolean(etat.data?.actif) && !annuler.isPending;
+  const raisonRetour = etat.isPending
+    ? 'Vérification en cours'
+    : etat.isError
+      ? (etat.error instanceof Error ? etat.error.message : 'État du retour inconnu')
+      : (etat.data?.raison ?? '');
+  const libelleRetour = etat.data?.label ?? 'Retour';
 
   async function basculer(cible: Role) {
     setEnCours(true);
@@ -36,11 +55,13 @@ export function TopBar() {
     }
   }
 
-  function retour() {
-    // Wave 3 replaces this with the `retour()` RPC: it undoes the connected person's last
-    // click, one at a time, and refuses with a stated reason when something already left
-    // the building or when someone else has acted on the same order since.
-    toast('Retour : branché en vague 3.');
+  async function retour() {
+    try {
+      const resume = await annuler.mutateAsync();
+      toast(resume || 'Dernière action annulée');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Retour impossible');
+    }
   }
 
   return (
@@ -75,15 +96,16 @@ export function TopBar() {
 
       <div className="ctl">
         <label>Date simulée</label>
-        <b>{DATE_DEMO}</b>
+        <b>{jour.data ?? ''}</b>
       </div>
 
       <div className="ctl" style={{ marginLeft: 'auto' }}>
         <button
           type="button"
           className="tool"
-          title="Annule la dernière action"
-          onClick={retour}
+          disabled={!peutAnnuler}
+          title={peutAnnuler ? libelleRetour : raisonRetour || libelleRetour}
+          onClick={() => void retour()}
         >
           Retour
         </button>

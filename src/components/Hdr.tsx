@@ -21,7 +21,7 @@ export function TitreEcran({
   embedded,
 }: {
   lettre: string;
-  nom?: string;
+  nom?: ReactNode;
   lead?: ReactNode;
   embedded?: boolean;
 }) {

@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { queryClient } from '@/lib/queryClient';
-import { DATE_DEMO } from '@/domain/constants';
 import type { Tables } from '@/lib/types.generated';
+import { dateDuJour } from './horloge';
+import { invaliderParcours } from './transverse';
 
 /**
  * TanStack Query hooks for phase A (screens A, B, C, D). Every mutation calls one of the
@@ -33,8 +34,25 @@ async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-/** `DATE_DEMO`, "today" for every RPC that stamps a business date. PLAN.md section 7. */
-export const aujourdhui = DATE_DEMO;
+/**
+ * The same call for an RPC that stamps a business date. `p_aujourdhui` is filled from
+ * `app.aujourd_hui()` and never from the client, so an arbitrary date can no longer reach
+ * `journal.quand`, `commande.date_paiement` or `livraison_attendue` (wave 4 finding 7).
+ */
+async function rpcDate<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  return rpc<T>(fn, { ...args, p_aujourdhui: await dateDuJour() });
+}
+
+/**
+ * "Today" for every RPC that stamps a business date, read from `app.aujourd_hui()`.
+ *
+ * Wave 4 finding 7: this used to re-export the frozen `DATE_DEMO` constant, so the client
+ * pushed a date of its own into `journal.quand`, `commande.date_paiement` and
+ * `livraison_attendue` while `jour_suivant()` moved the database's own clock away from it.
+ * One clock, and it is the database's. `p_aujourdhui` stays in the RPC signatures, which
+ * this slice does not own; it now always carries the database's own answer.
+ */
+export { dateDuJour };
 
 /* ---------------------------------------------------------------------------
  * Query keys
@@ -161,6 +179,8 @@ export function useReceptionLiee(cmdId: string | undefined) {
 function invalidateCommande(cmdId: string) {
   void queryClient.invalidateQueries({ queryKey: CLE_COMMANDES });
   void queryClient.invalidateQueries({ queryKey: CLE_COMMANDE(cmdId) });
+  // Every write here can move a step, and screen U embeds these screens. Wave 4 finding 8.
+  invaliderParcours(queryClient);
 }
 
 export interface LigneDevis {
@@ -185,7 +205,7 @@ export interface CreerCommandeArgs {
 export function useCreerCommande() {
   return useMutation({
     mutationFn: (a: CreerCommandeArgs) =>
-      rpc<string>('b1_creer', {
+      rpcDate<string>('b1_creer', {
         p_mode: a.mode,
         p_devis_fichier: a.devisFichier,
         p_facture_fichier: a.factureFichier,
@@ -195,7 +215,6 @@ export function useCreerCommande() {
         p_date_facture: a.dateFacture,
         p_illisible: a.illisible,
         p_lignes: a.lignes,
-        p_aujourdhui: aujourdhui,
       }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: CLE_COMMANDES }),
   });
@@ -205,10 +224,9 @@ export function useCreerCommande() {
 export function useValiderFournisseur() {
   return useMutation({
     mutationFn: (a: { cmdId: string; fournisseurId: string }) =>
-      rpc<void>('b2_fournisseur', {
+      rpcDate<void>('b2_fournisseur', {
         p_cmd_id: a.cmdId,
         p_fournisseur_id: a.fournisseurId,
-        p_aujourdhui: aujourdhui,
       }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
@@ -217,7 +235,7 @@ export function useValiderFournisseur() {
 /** C corriger fournisseur (reverse of B2). */
 export function useCorrigerFournisseur() {
   return useMutation({
-    mutationFn: (cmdId: string) => rpc<void>('c_corriger_fournisseur', { p_cmd_id: cmdId, p_aujourdhui: aujourdhui }),
+    mutationFn: (cmdId: string) => rpcDate<void>('c_corriger_fournisseur', { p_cmd_id: cmdId }),
     onSuccess: (_d, cmdId) => invalidateCommande(cmdId),
   });
 }
@@ -225,14 +243,14 @@ export function useCorrigerFournisseur() {
 /** B3 (step 6-7). */
 export function useValiderLignes() {
   return useMutation({
-    mutationFn: (cmdId: string) => rpc<void>('b3_valider_lignes', { p_cmd_id: cmdId, p_aujourdhui: aujourdhui }),
+    mutationFn: (cmdId: string) => rpcDate<void>('b3_valider_lignes', { p_cmd_id: cmdId }),
     onSuccess: (_d, cmdId) => invalidateCommande(cmdId),
   });
 }
 
 export function useCorrigerLignes() {
   return useMutation({
-    mutationFn: (cmdId: string) => rpc<void>('c_corriger_lignes', { p_cmd_id: cmdId, p_aujourdhui: aujourdhui }),
+    mutationFn: (cmdId: string) => rpcDate<void>('c_corriger_lignes', { p_cmd_id: cmdId }),
     onSuccess: (_d, cmdId) => invalidateCommande(cmdId),
   });
 }
@@ -280,7 +298,7 @@ export function useSupprimerLigneBrouillon() {
 export function useCocherCase() {
   return useMutation({
     mutationFn: (a: { cmdId: string; cle: string; val: boolean }) =>
-      rpc<void>('c_cocher', { p_cmd_id: a.cmdId, p_cle: a.cle, p_val: a.val, p_aujourdhui: aujourdhui }),
+      rpcDate<void>('c_cocher', { p_cmd_id: a.cmdId, p_cle: a.cle, p_val: a.val }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
 }
@@ -288,14 +306,14 @@ export function useCocherCase() {
 /** "Passer en Vérifié" (step 9). */
 export function useVerifier() {
   return useMutation({
-    mutationFn: (cmdId: string) => rpc<void>('c_verifie', { p_cmd_id: cmdId, p_aujourdhui: aujourdhui }),
+    mutationFn: (cmdId: string) => rpcDate<void>('c_verifie', { p_cmd_id: cmdId }),
     onSuccess: (_d, cmdId) => invalidateCommande(cmdId),
   });
 }
 
 export function useCorrigerVerif() {
   return useMutation({
-    mutationFn: (cmdId: string) => rpc<void>('c_corriger_verif', { p_cmd_id: cmdId, p_aujourdhui: aujourdhui }),
+    mutationFn: (cmdId: string) => rpcDate<void>('c_corriger_verif', { p_cmd_id: cmdId }),
     onSuccess: (_d, cmdId) => invalidateCommande(cmdId),
   });
 }
@@ -304,11 +322,10 @@ export function useCorrigerVerif() {
 export function useSignalerProbleme() {
   return useMutation({
     mutationFn: (a: { cmdId: string; caseEnCause: string; commentaire: string }) =>
-      rpc<void>('c_signaler', {
+      rpcDate<void>('c_signaler', {
         p_cmd_id: a.cmdId,
         p_case_en_cause: a.caseEnCause,
         p_commentaire: a.commentaire,
-        p_aujourdhui: aujourdhui,
       }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
@@ -318,7 +335,7 @@ export function useSignalerProbleme() {
 export function useDebloquer() {
   return useMutation({
     mutationFn: (a: { cmdId: string; corrige: string }) =>
-      rpc<void>('c_debloquer', { p_cmd_id: a.cmdId, p_corrige: a.corrige, p_aujourdhui: aujourdhui }),
+      rpcDate<void>('c_debloquer', { p_cmd_id: a.cmdId, p_corrige: a.corrige }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
 }
@@ -326,7 +343,7 @@ export function useDebloquer() {
 /** "Annuler la commande" (step 10). */
 export function useAnnulerCommande() {
   return useMutation({
-    mutationFn: (cmdId: string) => rpc<void>('c_annuler', { p_cmd_id: cmdId, p_aujourdhui: aujourdhui }),
+    mutationFn: (cmdId: string) => rpcDate<void>('c_annuler', { p_cmd_id: cmdId }),
     onSuccess: (_d, cmdId) => invalidateCommande(cmdId),
   });
 }
@@ -335,11 +352,10 @@ export function useAnnulerCommande() {
 export function usePayer() {
   return useMutation({
     mutationFn: (a: { cmdId: string; datePaiement: string; preuveVirement: string }) =>
-      rpc<void>('c_payer', {
+      rpcDate<void>('c_payer', {
         p_cmd_id: a.cmdId,
         p_date_paiement: a.datePaiement,
         p_preuve_virement: a.preuveVirement,
-        p_aujourdhui: aujourdhui,
       }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
@@ -347,7 +363,7 @@ export function usePayer() {
 
 export function useCorrigerPaiement() {
   return useMutation({
-    mutationFn: (cmdId: string) => rpc<void>('c_corriger_paiement', { p_cmd_id: cmdId, p_aujourdhui: aujourdhui }),
+    mutationFn: (cmdId: string) => rpcDate<void>('c_corriger_paiement', { p_cmd_id: cmdId }),
     onSuccess: (_d, cmdId) => invalidateCommande(cmdId),
   });
 }
@@ -356,11 +372,10 @@ export function useCorrigerPaiement() {
 export function useExpedier() {
   return useMutation({
     mutationFn: (a: { cmdId: string; tracking: string | null; trackingCapture: string | null }) =>
-      rpc<void>('c_expedier', {
+      rpcDate<void>('c_expedier', {
         p_cmd_id: a.cmdId,
         p_tracking: a.tracking,
         p_tracking_capture: a.trackingCapture,
-        p_aujourdhui: aujourdhui,
       }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
@@ -368,7 +383,7 @@ export function useExpedier() {
 
 export function useCorrigerExpedition() {
   return useMutation({
-    mutationFn: (cmdId: string) => rpc<void>('c_corriger_expedition', { p_cmd_id: cmdId, p_aujourdhui: aujourdhui }),
+    mutationFn: (cmdId: string) => rpcDate<void>('c_corriger_expedition', { p_cmd_id: cmdId }),
     onSuccess: (_d, cmdId) => invalidateCommande(cmdId),
   });
 }
@@ -380,7 +395,7 @@ export function useCorrigerExpedition() {
 export function useUploaderFacture() {
   return useMutation({
     mutationFn: (a: { cmdId: string; variante: 'conforme' | 'ecart' | 'illisible' }) =>
-      rpc<void>('c_facture', { p_cmd_id: a.cmdId, p_variante: a.variante, p_aujourdhui: aujourdhui }),
+      rpcDate<void>('c_facture', { p_cmd_id: a.cmdId, p_variante: a.variante }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
 }
@@ -389,7 +404,7 @@ export function useUploaderFacture() {
 export function useDateFactureManuelle() {
   return useMutation({
     mutationFn: (a: { cmdId: string; date: string }) =>
-      rpc<void>('c_date_facture_manuelle', { p_cmd_id: a.cmdId, p_date: a.date, p_aujourdhui: aujourdhui }),
+      rpcDate<void>('c_date_facture_manuelle', { p_cmd_id: a.cmdId, p_date: a.date }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
 }
@@ -398,13 +413,12 @@ export function useDateFactureManuelle() {
 export function useAjouterAvoir() {
   return useMutation({
     mutationFn: (a: { cmdId: string; fichier: string; montant: number; motif: string; date: string }) =>
-      rpc<void>('c_avoir', {
+      rpcDate<void>('c_avoir', {
         p_cmd_id: a.cmdId,
         p_fichier: a.fichier,
         p_montant: a.montant,
         p_motif: a.motif,
         p_date: a.date,
-        p_aujourdhui: aujourdhui,
       }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
@@ -414,11 +428,10 @@ export function useAjouterAvoir() {
 export function useCorrigerLigneBatch() {
   return useMutation({
     mutationFn: (a: { ligneId: string; cmdId: string; champ: 'batch' | 'ref_cbdoo'; valeur: string }) =>
-      rpc<void>('c_ligne_corriger', {
+      rpcDate<void>('c_ligne_corriger', {
         p_ligne_id: a.ligneId,
         p_champ: a.champ,
         p_valeur: a.valeur,
-        p_aujourdhui: aujourdhui,
       }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
   });
@@ -431,12 +444,11 @@ export function useCorrigerLigneBatch() {
 export function useCreerFournisseur() {
   return useMutation({
     mutationFn: (a: { nom: string; iban: string; tel: string; commentaire: string }) =>
-      rpc<string>('d_creer_fournisseur', {
+      rpcDate<string>('d_creer_fournisseur', {
         p_nom: a.nom,
         p_iban: a.iban,
         p_tel: a.tel,
         p_commentaire: a.commentaire,
-        p_aujourdhui: aujourdhui,
       }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: CLE_FOURNISSEURS }),
   });
@@ -445,13 +457,12 @@ export function useCreerFournisseur() {
 export function useModifierFournisseur() {
   return useMutation({
     mutationFn: (a: { id: string; nom: string; iban: string; tel: string; commentaire: string }) =>
-      rpc<void>('d_modifier_fournisseur', {
+      rpcDate<void>('d_modifier_fournisseur', {
         p_id: a.id,
         p_nom: a.nom,
         p_iban: a.iban,
         p_tel: a.tel,
         p_commentaire: a.commentaire,
-        p_aujourdhui: aujourdhui,
       }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: CLE_FOURNISSEURS }),
   });

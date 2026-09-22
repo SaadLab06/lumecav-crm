@@ -188,10 +188,28 @@ export const SEUIL_RETARD = 2;
 
 /* ---------- access matrix ---------- */
 
-/** Screens listed in the main nav and in the screen S matrix, in the mockup's order. */
+/** Screens listed in the screen S matrix, in the mockup's order. Port of `ECRANS`. */
 export const ECRANS_ACCES: readonly (readonly [ecran: string, label: string])[] = [
   ['A', 'Commandes'],
   ['U', 'Colis / Parcours'],
+  ['D', 'Fournisseurs'],
+  ['K', 'Produits'],
+  ['M', 'Scan'],
+  ['L', 'Stock'],
+  ['N', 'Mouvements'],
+  ['Q', 'Mon poste'],
+  ['R', 'Journal'],
+  ['S', 'Accès'],
+];
+
+/**
+ * The left nav, port of the mockup's own `NAV` (line 1611). Same screens and same order as
+ * `ECRANS_ACCES`, one label apart: U reads "Colis" in the menu and "Colis / Parcours" in
+ * the screen S matrix, exactly as the mockup has it.
+ */
+export const ECRANS_NAV: readonly (readonly [ecran: string, label: string])[] = [
+  ['A', 'Commandes'],
+  ['U', 'Colis'],
   ['D', 'Fournisseurs'],
   ['K', 'Produits'],
   ['M', 'Scan'],

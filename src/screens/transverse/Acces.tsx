@@ -1,4 +1,4 @@
-import { Block, Empty, Table, TitreEcran, Tr, Who, toast } from '@/components';
+import { Block, EcranNonVisible, Empty, Table, TitreEcran, Tr, Who, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { ECRANS_ACCES, NIVEAUX, ROLES } from '@/domain/constants';
 import type { Niveau, Role } from '@/domain/constants';
@@ -26,8 +26,7 @@ export default function Acces({ embedded }: ScreenProps) {
   if (!peutVoir('S')) {
     return (
       <>
-        <TitreEcran lettre="S" embedded={embedded} />
-        <Empty>Écran S &middot; Accès non accessible.</Empty>
+        <EcranNonVisible nom="Accès" />
       </>
     );
   }
@@ -68,7 +67,10 @@ export default function Acces({ embedded }: ScreenProps) {
                 </td>
                 {ROLES.map((r) => {
                   const valeur = niveauDe(cle, r);
-                  const verrouille = estAdmin(r);
+                  // Mockup line 2712: `k==='S' && r==='Admin'`, one cell, so an admin cannot
+                  // lock themselves out of this screen. Locking the whole Admin column made
+                  // the other twenty cells read-only too (wave 4 S1).
+                  const verrouille = cle === 'S' && estAdmin(r);
                   return (
                     <td key={r}>
                       {modifiable && !verrouille ? (

@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Block, Btn, cheminDe, Dot, Empty, Hdr, Pill, Row, Table, TitreEcran, Tr, Who } from '@/components';
+import { Block, Btn, Dot, EcranNonVisible, Empty, Hdr, Pill, Row, Table, TitreEcran, Tr, Who, cheminDe } from '@/components';
 import type { ScreenProps } from '@/components';
 import { SEUIL_RETARD } from '@/domain/parcours';
 import { useAcces } from '@/lib/acces';
@@ -28,8 +28,7 @@ export default function Suivi({ embedded }: ScreenProps) {
   if (!peutVoir('T')) {
     return (
       <>
-        <TitreEcran lettre="T" embedded={embedded} />
-        <Empty>Écran T &middot; Suivi non accessible.</Empty>
+        <EcranNonVisible nom="Suivi" />
       </>
     );
   }
@@ -39,12 +38,25 @@ export default function Suivi({ embedded }: ScreenProps) {
 }
 
 function ListeSuivi({ embedded }: ScreenProps) {
+  return (
+    <>
+      <TitreEcran lettre="T" embedded={embedded} />
+      <LignesSuivi />
+    </>
+  );
+}
+
+/**
+ * `renderTListe()` on its own. The mockup calls it from two places: screen T, and screen
+ * A's "Blocages" tab (line 1641), which is why it is a component rather than part of
+ * `ListeSuivi` (wave 4 A4).
+ */
+export function LignesSuivi() {
   const navigate = useNavigate();
   const { data, isPending } = useSuiviListe();
 
   return (
     <>
-      <TitreEcran lettre="T" embedded={embedded} />
       {isPending ? <Empty>Chargement...</Empty> : null}
       {!isPending && (data ?? []).length === 0 ? <Empty>Aucune commande en cours.</Empty> : null}
       {(data ?? []).map((c) => (

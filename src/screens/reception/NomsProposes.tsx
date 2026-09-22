@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Actions, Block, Btn, Hdr, Table, Tr, TitreEcran, toast } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, Hdr, Table, Tr, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { useLigneControle, useNomsProposes, useOAjouterNom, useOChoisir, useOProposer, useORetirerNom } from '@/hooks/reception';
@@ -45,8 +45,7 @@ export default function NomsProposes({ embedded }: ScreenProps) {
   if (!peutVoir('O')) {
     return (
       <>
-        <TitreEcran lettre="O" embedded={embedded} />
-        <p className="empty">Écran O &middot; Noms proposés non accessible.</p>
+        <EcranNonVisible nom="Noms proposés" />
       </>
     );
   }

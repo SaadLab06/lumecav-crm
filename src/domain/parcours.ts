@@ -63,6 +63,29 @@ const ACTEUR_TOTAL = 'Admin';
  */
 const ROLES_EXTERNES: readonly string[] = ['LUMECAV', 'Gauthier'];
 
+/**
+ * Whether the restricted view applies to a role at all, independently of any one step.
+ * Exported so the client can refuse to derive a Parcours in the browser for someone whose
+ * detail must be withheld: deriving it there would read the very fields the server exists
+ * to strip. View scoping, not a permission check (PLAN.md decision C2).
+ */
+export function vueRestreinte(role: string | null | undefined): boolean {
+  return !!role && ROLES_EXTERNES.includes(role);
+}
+
+/** The warehouse, as it appears in a step's own `qui2` actor list throughout this module. */
+const LE_MAGASIN = 'LUMECAV';
+
+/**
+ * Is this step one the warehouse can act on? Port of `(x.qui2||[]).includes('LUMECAV')`,
+ * which the mockup uses for the nav badge on U (line 1602) and for the "Litige en cours"
+ * panel. Reading a step's own actor list, which is what "is this step mine" means; screen
+ * and panel permissions go through `peutVoir` / `peutModifier` (PLAN.md decision C2).
+ */
+export function etapeDuMagasin(x: { qui2?: readonly string[] | null } | null | undefined): boolean {
+  return !!x && (x.qui2 ?? []).includes(LE_MAGASIN);
+}
+
 /* ---------------------------------------------------------------------------
  * Rows. Structural subsets of the generated table types, so a caller can hand over
  * whatever it already fetched.
@@ -193,6 +216,21 @@ export function analyseFaite(l: { analyse: string | null; analyse_fichier: strin
   return l.analyse === 'Manquante' || (l.analyse === 'Reçue OK' && !!l.analyse_fichier);
 }
 
+/**
+ * A line screen H can still act on: present, its supplier analysis settled, and no verdict
+ * recorded yet. This is case `controle` of `dispoDe` plus that step's own `fait`, which is
+ * `!!l.pret_a_produire`, and it is the one owner of the condition: screen H's index and the
+ * Contrôler button on screen G both call it (wave 4 drift 3).
+ */
+export function controlable(l: {
+  presence: string | null;
+  analyse: string | null;
+  analyse_fichier: string | null;
+  pret_a_produire: string | null;
+}): boolean {
+  return l.presence === 'présent' && analyseFaite(l) && !l.pret_a_produire;
+}
+
 /** Mirrors `colisAttendu` in `src/screens/reception/regles.ts`. */
 export function colisAttendu(l: { presence: string | null; pret_a_produire: string | null }): boolean {
   return l.presence === 'absent' && !l.pret_a_produire;
@@ -234,6 +272,14 @@ export function etapeH(l: LigneRow): 'fin' | 'O' | number {
 
 function problemeEnCours(c: CommandeRow): boolean {
   return !!(c.probleme && c.probleme.enCours);
+}
+
+/**
+ * A closed order that was opened on a quote and never received its invoice. Written out by
+ * hand in three places before wave 4; this is the one owner, and screens A and C call it.
+ */
+export function factureAttendue(c: { statut: string; mode: string | null; facture_fichier: string | null }): boolean {
+  return c.statut === 'Clôturée' && c.mode !== 'Facture' && !c.facture_fichier;
 }
 
 /** Days between two `YYYY-MM-DD` strings, UTC so no timezone drift. */
@@ -759,7 +805,7 @@ export function suivi(
     }
   }
 
-  const factureManquante = c.statut === 'Clôturée' && c.mode !== 'Facture' && !c.facture_fichier;
+  const factureManquante = factureAttendue(c);
 
   let derniereDate = '';
   for (const x of st) if (x.fait && x.quand && x.quand > derniereDate) derniereDate = x.quand;
@@ -839,7 +885,7 @@ export function dispoDe(x: Etape, ctx: ContexteParcours): boolean {
     case 'analyse':
       return !!l && l.presence === 'présent';
     case 'controle':
-      return !!l && l.presence === 'présent' && analyseFaite(l);
+      return !!l && controlable(l);
     case 'litige':
       return true;
     case 'etiquettes':
@@ -1059,6 +1105,34 @@ export interface Correction {
 }
 
 /**
+ * The "Litige tranché" step's own `fait`: an arbitration is recorded and it did not rule
+ * "Problème fournisseur", which leaves the step open rather than closing it.
+ */
+export function litigeTranche(l: { litige_tranche_le: string | null; pret_a_produire: string | null }): boolean {
+  return !!l.litige_tranche_le && l.pret_a_produire !== 'Problème fournisseur';
+}
+
+/**
+ * Case `litige` of `correctionPour`, whole. The one owner of "can this ruling still be
+ * corrected", including the two guards `correctionPour` applies to every kind before
+ * reaching its switch: the step must be `fait`, and the order must not be `Annulée`.
+ *
+ * Screen I copied only the switch-case tail and so offered the button after a "Problème
+ * fournisseur" ruling, where screen U on the same line offered nothing (wave 4 drift 1).
+ */
+export function peutCorrigerLitige(
+  l: { litige_tranche_le: string | null; pret_a_produire: string | null; etiquettes_imprimees: string | null },
+  statutCommande: string,
+): boolean {
+  return (
+    litigeTranche(l) &&
+    statutCommande !== 'Annulée' &&
+    !l.etiquettes_imprimees &&
+    statutCommande !== 'Clôturée'
+  );
+}
+
+/**
  * Port of `correctionU(x,c)`: the narrow compensating action offered on a completed step
  * for as long as the next step has not started. The 13 correctable states of PLAN.md
  * section 4.2, and `null` for everything else.
@@ -1108,7 +1182,7 @@ export function correctionPour(x: Etape, ctx: ContexteParcours): Correction | nu
         ? { act: 'h_corriger_controle', args: { p_ligne_id: l.id }, qui: ['LUMECAV'] }
         : null;
     case 'litige':
-      return l && l.litige_tranche_le && !l.etiquettes_imprimees && c.statut !== 'Clôturée'
+      return l && peutCorrigerLitige(l, c.statut)
         ? { act: 'i_corriger', args: { p_ligne_id: l.id }, qui: ['Lukasz'] }
         : null;
     case 'fiche': {
@@ -1250,6 +1324,17 @@ export interface EtapeRedigee {
   bloque: boolean;
   sautee: boolean;
   dispo: boolean;
+  /**
+   * `kind === 'litige'`, carried separately because `kind` itself is stripped from a
+   * redacted step. Screen U paints the orange title, the `warn` dot and the "Litige en
+   * cours / Appelle CBDOO" panel on this and on nothing else, which is the mockup's own
+   * condition; it used to widen them to `bloque`, which is also set on `verif` when a
+   * problem is signalled and on `presence` when a parcel is still expected (wave 4 U3).
+   *
+   * It is not actor information: it says what kind of step this is, which the step title
+   * already states in French.
+   */
+  litige: boolean;
   kind?: KindEtape;
   qui?: string;
   quand?: string;
@@ -1262,6 +1347,13 @@ export interface EtapeRedigee {
   ligneId?: string | null;
   receptionId?: string | null;
   correction?: Correction | null;
+  /**
+   * The two values the `colis_attente` panel prints, carried because that step has no
+   * reception and no line to read them from. Only on the unredacted branch, and the step
+   * is LUMECAV's own, so nobody sees it who should not.
+   */
+  livraisonAttendue?: string | null;
+  tracking?: string | null;
 }
 
 /**
@@ -1284,6 +1376,7 @@ export function redige(
       bloque: x.bloque,
       sautee: x.sautee,
       dispo: x.dispo,
+      litige: x.kind === 'litige',
     };
 
     if (estExterne(role, x)) return { ...commun, externe: true };
@@ -1302,6 +1395,8 @@ export function redige(
       ligneId: x.l ? x.l.id : null,
       receptionId: x.r ? x.r.id : null,
       correction: ctx ? correctionPour(x, ctx) : null,
+      livraisonAttendue: ctx ? ctx.commande.livraison_attendue : null,
+      tracking: ctx ? ctx.commande.tracking : null,
     };
   });
 }

@@ -1,14 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { DATE_DEMO } from '@/domain/constants';
 import type { Niveau, Role } from '@/domain/constants';
 import {
-  attenteDe,
+  etapeDuMagasin,
   indexU,
   redige,
   suivi,
   suiviReception,
+  vueRestreinte,
 } from '@/domain/parcours';
+import { dateDuJour } from './horloge';
 import type {
   Correction,
   EtapeRedigee,
@@ -40,10 +42,33 @@ export type Tache = Tables<'tache'>;
 export type Journal = Tables<'journal'>;
 
 export const CLE_PARCOURS = (id: string) => ['parcours', id] as const;
+export const CLE_PARCOURS_TOUS = ['parcours'] as const;
+export const CLE_PARCOURS_LISTE = ['parcours-liste'] as const;
 export const CLE_SUIVI = ['suivi'] as const;
+/** Screen Q's cards and the Nav badge read the same prefix, so one invalidation feeds both. */
 export const CLE_TACHES = ['taches'] as const;
 export const CLE_JOURNAL = ['journal'] as const;
 export const CLE_RETOUR = ['retour-etat'] as const;
+
+/**
+ * Every mutation that can change a Parcours calls this.
+ *
+ * Wave 4 finding 8: `CLE_PARCOURS(id)` was invalidated by nobody, and the wave-2 hooks
+ * invalidated only their own keys, so pressing a commit button inside screen U's embedded
+ * screen left the step bar above it showing its old dot, title, arrow state and "Corriger
+ * cette étape" until you navigated away. The mockup re-renders everything on every action.
+ *
+ * The step list is derived from the rows, so anything that writes a row can move a step:
+ * the four derived views (the Parcours, its landing list, Suivi and Mon poste) are all
+ * invalidated together rather than one hook guessing which of them it touched.
+ */
+export function invaliderParcours(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: CLE_PARCOURS_TOUS });
+  void qc.invalidateQueries({ queryKey: CLE_PARCOURS_LISTE });
+  void qc.invalidateQueries({ queryKey: CLE_SUIVI });
+  void qc.invalidateQueries({ queryKey: CLE_TACHES });
+  void qc.invalidateQueries({ queryKey: CLE_RETOUR });
+}
 
 /* ---------------------------------------------------------------------------
  * The Parcours
@@ -123,7 +148,7 @@ async function parcoursLocal(id: string, role: Role | undefined): Promise<VuePar
     (receptions ?? []) as unknown as ReceptionRow[],
     fiches,
     (journal ?? []) as unknown as JournalRow[],
-    DATE_DEMO,
+    await dateDuJour(),
   );
   return vueDepuisSuivi(id, 'commande', cmd.fournisseur_nom ?? '', cmd.statut, false, sv, role, true);
 }
@@ -154,28 +179,92 @@ function vueDepuisSuivi(
   };
 }
 
+/* ---------------------------------------------------------------------------
+ * Calling the enforcement point
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The restricted view is enforced by `supabase/functions/parcours`, not by this file
+ * (PLAN.md section 1.6). Wave 4 finding 3: the previous `try { ... } catch { local }` here
+ * swallowed every failure including a 403, so the browser fallback was the only path that
+ * ever ran and the app fetched every field then declined to render some of them. That is
+ * the markup hiding the brief forbids.
+ *
+ * So the fallback is now narrow, on two axes at once:
+ *
+ * 1. Only a genuine transport failure falls back. `supabase-js` raises
+ *    `FunctionsFetchError` when no HTTP answer came back at all. Anything the function or
+ *    the gateway did answer, 401, 403, 4xx or 5xx, is a decision and surfaces as an error
+ *    on screen U with the server's own message.
+ * 2. Never for LUMECAV or Gauthier. The browser derivation reads `commande`, `ligne` and
+ *    `journal` directly and redacts afterwards, which is exactly the leak for the two roles
+ *    whose detail must be withheld. `ROLES_EXTERNES` is the restricted-view list from
+ *    `src/domain/parcours.ts`, a view scoping and not a permission check (decision C2:
+ *    permissions go through `peutVoir` / `peutModifier`).
+ */
+function transportInjoignable(e: unknown): boolean {
+  return e instanceof Error && e.name === 'FunctionsFetchError';
+}
+
+/** The message the function itself put in the body, so the screen states the real reason. */
+async function messageDeLaFonction(e: unknown): Promise<string> {
+  const contexte = (e as { context?: unknown })?.context;
+  if (contexte instanceof Response) {
+    try {
+      const corps: unknown = await contexte.clone().json();
+      const message = (corps as { message?: unknown })?.message;
+      if (typeof message === 'string' && message) return message;
+    } catch {
+      // A body that is not JSON tells us nothing more than the status does.
+    }
+    return `Parcours indisponible (HTTP ${contexte.status})`;
+  }
+  return e instanceof Error ? e.message : 'Parcours indisponible';
+}
+
+/**
+ * One call to the Edge Function, with the fallback rule above applied to its failure.
+ * `secours` derives the same shape in the browser and is only ever reached for a role the
+ * restricted view does not apply to.
+ */
+async function viaFonction<T>(
+  corps: Record<string, unknown>,
+  role: Role | undefined,
+  secours: () => Promise<T>,
+): Promise<T> {
+  let reponse;
+  try {
+    reponse = await supabase.functions.invoke('parcours', { body: corps });
+  } catch (e) {
+    if (!transportInjoignable(e) || vueRestreinte(role)) throw e;
+    console.warn("Fonction 'parcours' injoignable, dérivation locale", e);
+    return secours();
+  }
+  if (reponse.error) {
+    const e = reponse.error;
+    if (transportInjoignable(e) && !vueRestreinte(role)) {
+      console.warn("Fonction 'parcours' injoignable, dérivation locale", e);
+      return secours();
+    }
+    throw new Error(await messageDeLaFonction(e));
+  }
+  return reponse.data as T;
+}
+
 /**
  * Screen U's step list. The Edge Function is the enforcement point for the restricted view
  * (PLAN.md section 1.6): it runs the same `src/domain/parcours.ts` under Deno with a
  * service role client, so LUMECAV and Gauthier are never sent the fields they must not see.
  *
- * When that call fails, the browser derives what it can read itself, so a local stack with
- * no edge runtime still shows a Parcours to the four roles that can read the tables. The
- * `local` flag on the result says which path produced it.
+ * The `local` flag on the result says which path produced it.
  */
 export function useParcours(id: string | undefined, role: Role | undefined) {
   return useQuery({
     queryKey: CLE_PARCOURS(id ?? ''),
     enabled: Boolean(id),
     queryFn: async (): Promise<VueParcours> => {
-      try {
-        const { data, error } = await supabase.functions.invoke('parcours', { body: { id } });
-        if (error) throw error;
-        return { ...(data as VueParcours), local: false };
-      } catch (e) {
-        console.warn("Fonction 'parcours' injoignable, dérivation locale", e);
-        return parcoursLocal(id as string, role);
-      }
+      const vue = await viaFonction<VueParcours>({ id }, role, () => parcoursLocal(id as string, role));
+      return vue.local ? vue : { ...vue, local: false };
     },
   });
 }
@@ -188,6 +277,8 @@ export interface ItemParcours {
   echantillons: boolean;
   courant: string;
   bloque: boolean;
+  /** The current step is one LUMECAV can act on: the nav badge on U counts these. */
+  courantLumecav: boolean;
 }
 
 export interface ListeParcours {
@@ -202,48 +293,71 @@ export interface ListeParcours {
  */
 export function useParcoursListe(role: Role | undefined) {
   return useQuery({
-    queryKey: ['parcours-liste', role ?? ''],
+    queryKey: [...CLE_PARCOURS_LISTE, role ?? ''],
     enabled: Boolean(role),
     queryFn: async (): Promise<ListeParcours> => {
-      try {
-        const { data, error } = await supabase.functions.invoke('parcours', { body: { liste: true } });
-        if (error) throw error;
-        return data as ListeParcours;
-      } catch (e) {
-        console.warn("Fonction 'parcours' injoignable, liste locale", e);
-        const [{ data: commandes }, { data: receptions }] = await Promise.all([
-          supabase.from('commande').select('id, statut, fournisseur_lu, fournisseur(nom)').order('date_creation'),
-          supabase.from('reception').select('id, cmd_id, expediteur, echantillons, photos_echantillons'),
-        ]);
+      return viaFonction<ListeParcours>({ liste: true }, role, async () => {
+        const aujourdhui = await dateDuJour();
+        const [{ data: commandes }, { data: lignes }, { data: receptions }, { data: fichesRows }, { data: journal }] =
+          await Promise.all([
+            supabase.from('commande').select('*, fournisseur(nom)').order('date_creation'),
+            supabase.from('ligne').select('*'),
+            supabase.from('reception').select('*'),
+            supabase.from('fiche_produit').select('*'),
+            supabase.from('journal').select('*'),
+          ]);
+
+        const fiches: Record<string, FicheRow> = {};
+        for (const f of (fichesRows ?? []) as unknown as FicheRow[]) fiches[f.ligne_id] = f;
+        const toutesLignes = (lignes ?? []) as unknown as LigneRow[];
+        const toutesRecs = (receptions ?? []) as unknown as ReceptionRow[];
+        const toutJournal = (journal ?? []) as unknown as JournalRow[];
+
         return {
-          colis: (receptions ?? [])
+          colis: toutesRecs
             .filter((r) => !r.cmd_id && (!r.echantillons || !r.photos_echantillons))
             .sort((a, b) => (a.id < b.id ? 1 : -1))
-            .map((r) => ({
-              id: r.id,
-              type: 'reception' as const,
-              titre: r.expediteur ?? '',
-              statut: '',
-              echantillons: r.echantillons,
-              courant: '',
-              bloque: false,
-            })),
+            .map((r) => {
+              const sv = suiviReception(r, toutJournal.filter((j) => j.objet === 'Réception ' + r.id));
+              return {
+                id: r.id,
+                type: 'reception' as const,
+                titre: r.expediteur ?? '',
+                statut: '',
+                echantillons: r.echantillons,
+                courant: sv.courant ? sv.courant.etape : '',
+                bloque: false,
+                courantLumecav: true,
+              };
+            }),
           commandes: (commandes ?? [])
+            .map((brut) => {
+              const jointure = brut as unknown as CommandeRow & { fournisseur?: { nom: string } | null };
+              return { ...jointure, fournisseur_nom: jointure.fournisseur?.nom ?? jointure.fournisseur_lu };
+            })
             .filter((c) => c.statut !== 'Annulée')
             .map((c) => {
-              const jointure = c as { id: string; statut: string; fournisseur_lu: string | null; fournisseur?: { nom: string } | null };
+              const sv = suivi(
+                c,
+                toutesLignes.filter((l) => l.cmd_id === c.id),
+                toutesRecs.filter((r) => r.cmd_id === c.id),
+                fiches,
+                toutJournal,
+                aujourdhui,
+              );
               return {
-                id: jointure.id,
+                id: c.id,
                 type: 'commande' as const,
-                titre: jointure.fournisseur?.nom ?? jointure.fournisseur_lu ?? '',
-                statut: jointure.statut,
+                titre: c.fournisseur_nom ?? '',
+                statut: c.statut,
                 echantillons: false,
-                courant: '',
-                bloque: false,
+                courant: sv.courant ? sv.courant.etape : '',
+                bloque: sv.bloque,
+                courantLumecav: etapeDuMagasin(sv.courant),
               };
             }),
         };
-      }
+      });
     },
   });
 }
@@ -262,7 +376,6 @@ export function etapeParDefaut(vue: VueParcours | undefined, role: Role | undefi
   return indexU(etapes as never, role);
 }
 
-export { attenteDe };
 
 /* ---------------------------------------------------------------------------
  * T. Suivi
@@ -291,6 +404,7 @@ export function useSuiviListe() {
   return useQuery({
     queryKey: CLE_SUIVI,
     queryFn: async (): Promise<LigneSuivi[]> => {
+      const aujourdhui = await dateDuJour();
       const [{ data: commandes, error }, { data: lignes }, { data: receptions }, { data: fichesRows }, { data: journal }] =
         await Promise.all([
           supabase.from('commande').select('*, fournisseur(nom)').order('date_creation'),
@@ -318,7 +432,7 @@ export function useSuiviListe() {
             toutesRecs.filter((r) => r.cmd_id === c.id),
             fiches,
             toutJournal.filter((j) => (j.objet ?? '').includes(c.id) || (j.objet ?? '').startsWith('Fiche produit ')),
-            DATE_DEMO,
+            aujourdhui,
           );
           return {
             id: c.id,
@@ -381,6 +495,39 @@ export function useTaches(pour: Role | undefined) {
         fournisseur: (t.cmd_id ? noms[t.cmd_id] : '') || t.ref || '',
         court: t.cmd_id ? 'CMD-' + t.cmd_id.slice(-3) : '',
       }));
+    },
+  });
+}
+
+/**
+ * The task half of the mockup's `aFaire(k)` (line 1597): the connected person's open tasks,
+ * counted by the screen their `lien` points at, plus the total.
+ *
+ * `aFaire` also counts blocked orders for A and parcels plus LUMECAV steps for U; those are
+ * derived from the Parcours and come from `useParcoursListe` instead.
+ */
+export interface CompteursTaches {
+  total: number;
+  parEcran: Record<string, number>;
+}
+
+export function useCompteursTaches(pour: Role | undefined) {
+  return useQuery({
+    queryKey: [...CLE_TACHES, 'compteurs', pour ?? ''],
+    enabled: Boolean(pour),
+    queryFn: async (): Promise<CompteursTaches> => {
+      const { data, error } = await supabase
+        .from('tache')
+        .select('lien')
+        .eq('pour', pour as Role)
+        .eq('ouverte', true);
+      if (error) throw error;
+      const parEcran: Record<string, number> = {};
+      for (const t of data ?? []) {
+        const ecran = (t.lien as { screen?: string } | null)?.screen;
+        if (ecran) parEcran[ecran] = (parEcran[ecran] ?? 0) + 1;
+      }
+      return { total: (data ?? []).length, parEcran };
     },
   });
 }

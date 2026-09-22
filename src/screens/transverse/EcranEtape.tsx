@@ -1,4 +1,5 @@
-import { Block, Empty, Kv, KvLigne, Pill } from '@/components';
+import { useNavigate } from 'react-router-dom';
+import { Actions, Block, Btn, Empty, Kv, KvLigne, Pill } from '@/components';
 import type { EtapeRedigee } from '@/domain/parcours';
 import FicheCommande from '@/screens/commandes/FicheCommande';
 import NouvelleCommande from '@/screens/commandes/NouvelleCommande';
@@ -10,6 +11,7 @@ import ReceptionCommande from '@/screens/reception/ReceptionCommande';
 import { EvaluationEchantillons } from '@/screens/reception/EvaluationEchantillons';
 import { FicheColis } from '@/screens/reception/Receptions';
 import FichesProduit from '@/screens/produits/FichesProduit';
+import { BoutonNouvelleReception } from '@/screens/reception/BoutonNouvelleReception';
 import { Embarque } from './Embarque';
 
 /**
@@ -25,7 +27,22 @@ import { Embarque } from './Embarque';
  * shows the expected delivery before any parcel exists, and `cloture` shows the closing
  * status. They are plain blocks here, exactly as they are in the mockup.
  */
-export function EcranEtape({ etape: x, cmdId }: { etape: EtapeRedigee; cmdId: string | null }) {
+function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+export function EcranEtape({
+  etape: x,
+  cmdId,
+  statut,
+}: {
+  etape: EtapeRedigee;
+  cmdId: string | null;
+  statut?: string;
+}) {
+  const navigate = useNavigate();
   const ligneId = x.ligneId ?? undefined;
   const recId = x.receptionId ?? undefined;
 
@@ -60,10 +77,28 @@ export function EcranEtape({ etape: x, cmdId }: { etape: EtapeRedigee; cmdId: st
 
     /* ---- the parcel ---- */
     case 'colis_attente':
+      // Mockup line 2652: two keys and two buttons, not the whole of screen E. "+ Réception"
+      // is one of the four places the mockup puts it and the only one reachable from inside
+      // a Parcours (wave 4 E1).
       return (
-        <Embarque>
-          <CommandesAttendues embedded />
-        </Embarque>
+        <Block ro>
+          <Kv>
+            <KvLigne k="Livraison attendue">
+              <span className={x.retard ? 'orange' : undefined}>{fmtDate(x.livraisonAttendue)}</span>
+            </KvLigne>
+            {x.tracking ? (
+              <KvLigne k="Tracking">
+                <b>{x.tracking}</b>
+              </KvLigne>
+            ) : null}
+          </Kv>
+          <Actions>
+            <BoutonNouvelleReception />
+            <Btn kind="sec" onClick={() => navigate('/commandes-attendues')}>
+              Commandes attendues
+            </Btn>
+          </Actions>
+        </Block>
       );
 
     case 'colis':
@@ -135,18 +170,23 @@ export function EcranEtape({ etape: x, cmdId }: { etape: EtapeRedigee; cmdId: st
 
     /* ---- the tail ---- */
     case 'cloture':
+      // Mockup line 2665 prints the order's own status, not a hardcoded "Clôturée".
       return (
         <Block ro>
           <Kv>
             <KvLigne k="Statut commande">
-              <Pill st>{x.fait ? 'Clôturée' : 'en cours'}</Pill>
+              <Pill st>{statut || (x.fait ? 'Clôturée' : 'en cours')}</Pill>
             </KvLigne>
-            {x.quand ? <KvLigne k="Clôturée le">{x.quand}</KvLigne> : null}
+            {x.quand ? <KvLigne k="Clôturée le">{fmtDate(x.quand)}</KvLigne> : null}
           </Kv>
         </Block>
       );
 
     default:
-      return <Empty>Rien à afficher.</Empty>;
+      return (
+        <Block ro>
+          <Empty>Rien à afficher.</Empty>
+        </Block>
+      );
   }
 }

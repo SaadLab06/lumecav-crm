@@ -1,5 +1,5 @@
-import { useNavigate, useParams } from 'react-router-dom';
-import { Actions, Block, Btn, Empty, Hdr, Kv, KvLigne, Table, Tr, TitreEcran, toast } from '@/components';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Actions, Block, Btn, EcranNonVisible, Empty, Hdr, Kv, KvLigne, Table, Tr, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { grammageTxt, repartitionSachets, sachetsTxt } from '@/domain/verdict';
 import { useAcces } from '@/lib/acces';
@@ -45,14 +45,17 @@ function EtiquetteApercu({ refCbdoo, batch, poids, n, total }: { refCbdoo: strin
 
 export default function Etiquettes({ embedded }: ScreenProps) {
   const { ligneId } = useParams<{ ligneId: string }>();
+  const [recherche] = useSearchParams();
+  const navigate = useNavigate();
+  const retourL = recherche.get('batch');
+  const retourG = recherche.get('reception');
   const { peutVoir } = useAcces();
   const { data } = useEtiquettes(ligneId);
 
   if (!peutVoir('J')) {
     return (
       <>
-        <TitreEcran lettre="J" embedded={embedded} />
-        <p className="empty">Écran J &middot; Étiquettes non accessible.</p>
+        <EcranNonVisible nom="Étiquettes" />
       </>
     );
   }
@@ -68,6 +71,21 @@ export default function Etiquettes({ embedded }: ScreenProps) {
               <span className="let">J &middot; </span>Étiquettes
             </h2>
           </div>
+          {/* Mockup line 2189: one back button per place J can be opened from, `S.ui.jRetourL`
+              (a batch on L) and `S.ui.jRetourG` (a reception on G), here carried in the query
+              string. "Retour au contrôle" was invented (wave 4 J1). */}
+          <div className="actions" style={{ margin: 0 }}>
+            {retourL ? (
+              <Btn kind="sec" onClick={() => navigate('/stock?batch=' + encodeURIComponent(retourL))}>
+                Retour au batch
+              </Btn>
+            ) : null}
+            {retourG ? (
+              <Btn kind="sec" onClick={() => navigate('/receptions/' + retourG)}>
+                Retour à la réception
+              </Btn>
+            ) : null}
+          </div>
         </Hdr>
       ) : null}
       {lignes.length === 0 ? <Empty>Aucun batch Prêt à produire.</Empty> : null}
@@ -79,7 +97,6 @@ export default function Etiquettes({ embedded }: ScreenProps) {
 }
 
 function CarteEtiquette({ x }: { x: LigneEtiquette }) {
-  const navigate = useNavigate();
   const { ligne: l, commande: c, sachets } = x;
   const imprimer = useJImprimer();
   const collees = useJEtiquettesCollees();
@@ -214,11 +231,6 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
         </>
       )}
 
-      <div className="small" style={{ marginTop: 8 }}>
-        <a style={{ cursor: 'pointer', textDecoration: 'underline' }} onClick={() => navigate(`/controle/${l.id}`)}>
-          Retour au contrôle
-        </a>
-      </div>
     </Block>
   );
 }

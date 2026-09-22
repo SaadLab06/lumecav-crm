@@ -23,6 +23,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import {
   echEvalAttendue,
+  etapeDuMagasin,
   indexU,
   redige,
   suivi,
@@ -200,6 +201,7 @@ async function liste(db: Db, role: string, aujourdhui: string) {
         echantillons: r.echantillons,
         courant: sv.courant ? sv.courant.etape : '',
         bloque: false,
+        courantLumecav: true,
       };
     });
 
@@ -233,6 +235,8 @@ async function liste(db: Db, role: string, aujourdhui: string) {
         echantillons: false,
         courant: sv.courant ? sv.courant.etape : '',
         bloque: sv.bloque,
+        // The nav badge on U counts the orders whose current step is the warehouse's.
+        courantLumecav: etapeDuMagasin(sv.courant),
       };
     });
 

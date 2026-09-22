@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Actions, Block, Btn, Empty, Kv, KvLigne, TitreEcran, toast } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, Empty, Kv, KvLigne, TitreEcran, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { questionsPour } from '@/domain/verdict';
+import { peutCorrigerLitige } from '@/domain/parcours';
 import { useAcces } from '@/lib/acces';
 import { useICorriger, useITrancher, useLitiges } from '@/hooks/reception';
 import type { LigneLitige } from '@/hooks/reception';
@@ -28,8 +29,7 @@ export default function Litiges({ embedded }: ScreenProps) {
   if (!peutVoir('I')) {
     return (
       <>
-        <TitreEcran lettre="I" embedded={embedded} />
-        <p className="empty">Écran I &middot; Litiges non accessible.</p>
+        <EcranNonVisible nom="Litiges" />
       </>
     );
   }
@@ -149,7 +149,7 @@ function CarteLitige({ x }: { x: LigneLitige }) {
         </>
       ) : null}
 
-      {l.litige_tranche_le && !l.etiquettes_imprimees && c.statut !== 'Clôturée' ? (
+      {peutCorrigerLitige(l, c.statut) ? (
         <Actions>
           <Btn
             kind="sec"

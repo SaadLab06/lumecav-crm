@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Actions, Block, Btn, EnAttenteDeLukasz, Kv, KvLigne, TitreEcran } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, EnAttenteDeLukasz, Kv, KvLigne, TitreEcran } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { toast } from '@/components/toastStore';
@@ -12,7 +12,9 @@ import {
   useSachetsCandidats,
   useScanLocal,
   useScanVide,
+  useStockRefs,
 } from '@/hooks/stock';
+import type { LigneStockAffichee, SachetCandidat } from '@/hooks/stock';
 
 /**
  * M. Scan. Port of `renderM`, mockup-v31-renders.js lines 732-758. Steps 95, 102, 105, 112.
@@ -49,6 +51,7 @@ export default function Scan({ embedded }: ScreenProps) {
 
   const { aRamener } = useListes();
   const candidats = useSachetsCandidats(mode, batchFiltre);
+  const { data: refs } = useStockRefs();
 
   const scanLocal = useScanLocal();
   const scanVide = useScanVide();
@@ -67,10 +70,7 @@ export default function Scan({ embedded }: ScreenProps) {
   if (!peutVoir('M')) {
     return (
       <>
-        <TitreEcran lettre="M" embedded={embedded} />
-        <div className="block">
-          <p className="empty">Écran M · Scan non accessible.</p>
-        </div>
+        <EcranNonVisible nom="Scan" />
       </>
     );
   }
@@ -204,7 +204,9 @@ export default function Scan({ embedded }: ScreenProps) {
       {resultat && !question ? (
         <ResultatBlock
           resultat={resultat}
+          sachet={candidats.find((s) => s.id === sachetResultat) ?? null}
           sachetId={sachetResultat}
+          stock={refs.find((r) => r.ref === (candidats.find((s) => s.id === sachetResultat)?.ref_cbdoo ?? '')) ?? null}
           mode={mode}
           peutCorriger={mode === 'vide' && dernierTraite === sachetResultat && Boolean(dernierTraite)}
           onCorriger={() => void corrigerReponse()}
@@ -263,28 +265,47 @@ function SelecteurCandidats({
 
 function ResultatBlock({
   resultat,
+  sachet,
   sachetId,
+  stock,
   mode,
   peutCorriger,
   onCorriger,
 }: {
   resultat: Resultat;
+  sachet: SachetCandidat | null;
   sachetId: string | null;
+  stock: LigneStockAffichee | null;
   mode: Mode;
   peutCorriger: boolean;
   onCorriger: () => void;
 }) {
+  const ref = sachet?.ref_cbdoo || (sachet?.batch ? 'Batch ' + sachet.batch : '');
   return (
     <Block ro={!resultat.refus} className={resultat.refus ? undefined : undefined}>
       <Kv>
         <KvLigne k="Sachet">
           <b>{sachetId}</b>
+          {sachet?.n != null && sachet?.total != null ? ` · ${sachet.n}/${sachet.total}` : ''}
         </KvLigne>
+        <KvLigne k="Réf. CBDOO">{ref}</KvLigne>
+        <KvLigne k="Batch">{sachet?.batch ?? ''}</KvLigne>
         <KvLigne k="Résultat">
           <span className={resultat.refus ? 'orange' : 'ok'}>{resultat.message}</span>
         </KvLigne>
         {!resultat.refus && mode === 'local' ? (
-          <KvLigne k="Emplacement">{resultat.emplacement ?? 'à saisir sur L · Stock'}</KvLigne>
+          <>
+            <KvLigne k="Emplacement">{resultat.emplacement ?? 'à saisir sur L · Stock'}</KvLigne>
+            {/* Mockup line 2358 keys this line on the reference itself (wave 4 M2). */}
+            <KvLigne k={ref}>
+              local {stock?.nbLocal ?? 0} &middot; box {stock?.nbBox ?? 0}
+            </KvLigne>
+          </>
+        ) : null}
+        {!resultat.refus && mode === 'vide' ? (
+          <KvLigne k="Restants">
+            local {stock?.localG ?? 0} g &middot; box {stock?.boxG ?? 0} g
+          </KvLigne>
         ) : null}
         {resultat.avertissement ? (
           <KvLigne k="Avertissement">

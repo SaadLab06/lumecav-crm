@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Actions, Block, Btn, Empty, FileField, Hdr, Kv, KvLigne, Row, TitreEcran, toast } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, FileField, Hdr, Kv, KvLigne, Row, TitreEcran, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import {
@@ -15,6 +15,8 @@ import {
   useVideo,
 } from '@/hooks/reception';
 import type { Ligne, Reception } from '@/hooks/reception';
+import { etapeH, sachetsTxt } from '@/domain/verdict';
+import type { LigneEtape } from '@/domain/verdict';
 import { analyseFaite, colisAttendu, comparerLignesG, echOK } from './regles';
 import { FicheColis } from './Receptions';
 
@@ -47,8 +49,7 @@ export default function ReceptionCommande({ embedded }: ScreenProps) {
   if (!peutVoir('G')) {
     return (
       <>
-        <TitreEcran lettre="G" embedded={embedded} />
-        <p className="empty">Écran G &middot; Réception de commande non accessible.</p>
+        <EcranNonVisible nom="Réception de commande" />
       </>
     );
   }
@@ -114,7 +115,7 @@ function ReceptionOuverte({ recId, embedded }: { recId: string } & ScreenProps) 
       <Block ro={!peut} titre="Produits">
         {r.video && echOK(r) ? (
           lignesTriees.map((l) => (
-            <LigneG key={l.id} l={l} peut={peut} onControler={() => navigate(`/controle/${l.id}`)} />
+            <LigneG key={l.id} l={l} recId={r.id} peut={peut} onControler={() => navigate(`/controle/${l.id}`)} />
           ))
         ) : null}
       </Block>
@@ -246,6 +247,7 @@ function Echantillons({ r, peut }: { r: Reception; peut: boolean }) {
           />
           <label>Photos échantillons</label>
           <div>
+            <EnAttenteDeLukasz code="LU-20" />
             {Number(e.nombre) > 0 ? (
               <FileField
                 entity="reception"
@@ -278,13 +280,16 @@ function grammageTxt(g: number): string {
 
 function LigneG({
   l,
+  recId,
   peut,
   onControler,
 }: {
   l: Ligne;
+  recId: string;
   peut: boolean;
   onControler: () => void;
 }) {
+  const navigate = useNavigate();
   const gPresence = useGPresence();
   const gAnalyse = useGAnalyse();
   const gAnalyseFichier = useGAnalyseFichier();
@@ -292,6 +297,9 @@ function LigneG({
   const clos = !!l.pret_a_produire;
   const presOk = peut && !clos;
   const anaOk = peut && !clos && l.presence === 'présent';
+  // `checklist` and `caracteristiques` come back as the generated `Json` type; `etapeH`
+  // only reads them for emptiness, which is what `LigneEtape` describes.
+  const etape = etapeH(l as unknown as LigneEtape);
 
   return (
     <div className={clos ? 'gline grey' : 'gline'}>
@@ -321,10 +329,25 @@ function LigneG({
         ) : null}
       </div>
       {colisAttendu(l) ? <div className="orange">colis attendu</div> : null}
+      {/* Mockup line 2006 has five parts on this line: the grammage, the bag count, the
+          "nom proposé le" suffix, and then either the "étiquettes imprimées" pill with its
+          two variants or the "Imprimer les étiquettes" button. Three were missing (wave 4
+          G1). */}
       {l.pret_a_produire === 'Prêt à produire' ? (
         <div className="small">
-          Grammage sachet <b>{l.grammage_sachet ? grammageTxt(l.grammage_sachet) : ''}</b>
-          {l.nom_propose_date ? ` · nom proposé le ${fmtDate(l.nom_propose_date)}` : ''}
+          Grammage sachet <b>{l.grammage_sachet ? grammageTxt(l.grammage_sachet) : ''}</b> &middot;{' '}
+          {sachetsTxt(l.quantite_recue_kg, l.grammage_sachet)}
+          {l.nom_propose_date ? ` · nom proposé le ${fmtDate(l.nom_propose_date)}` : ''}{' '}
+          {l.etiquettes_imprimees ? (
+            <span className="pill">
+              étiquettes imprimées
+              {l.etiquettes_sans_ref ? (l.etiquettes_recoller ? ', à recoller' : ', en attente de la Réf. CBDOO') : ''}
+            </span>
+          ) : (
+            <Btn col={l.nouveau === 'oui' ? 69 : 50} qui={['LUMECAV']} onClick={() => navigate(`/etiquettes/${l.id}?reception=${encodeURIComponent(recId)}`)}>
+              Imprimer les étiquettes
+            </Btn>
+          )}
         </div>
       ) : null}
       {l.pret_a_produire === 'Litige' ? (
@@ -335,6 +358,10 @@ function LigneG({
       ) : null}
       {l.pret_a_produire === 'Retour fournisseur' ? (
         <div className="small muted">Retour fournisseur, ligne close</div>
+      ) : null}
+      {/* Mockup line 2009. */}
+      {!l.pret_a_produire && l.presence === 'présent' && etape !== 1 ? (
+        <div className="small muted">contrôle en cours, étape {etape === 'O' ? 'nom' : etape}</div>
       ) : null}
       <div className="row">
         {/* colonne 35 */}
@@ -390,6 +417,7 @@ function LigneG({
             field="analyse_fichier"
             value={l.analyse_fichier}
             disabled={l.analyse !== 'Reçue OK' || clos}
+                raison="Actif si Analyse Fournisseur OK ? = Reçue OK"
             label="Uploader l'analyse"
             onChange={(chemin) => {
               if (!chemin) return;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Actions, Block, Btn, Empty, Hdr, TitreEcran, toast } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, Empty, Hdr, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import {
@@ -12,6 +12,9 @@ import {
   useRelier,
 } from '@/hooks/reception';
 import { colisAttendu } from './regles';
+import { BoutonNouvelleReception } from './BoutonNouvelleReception';
+import { enRetard } from '@/screens/commandes/regles';
+import { useAujourdhui } from '@/hooks/horloge';
 
 /**
  * E. Commandes attendues. Port of `renderE` / `renderRelier`, mockup-v31-renders.js lines
@@ -41,8 +44,7 @@ export default function CommandesAttendues({ embedded }: ScreenProps) {
   if (!peutVoir('E')) {
     return (
       <>
-        <TitreEcran lettre="E" embedded={embedded} />
-        <p className="empty">Écran E &middot; Commandes attendues non accessible.</p>
+        <EcranNonVisible nom="Commandes attendues" />
       </>
     );
   }
@@ -54,6 +56,7 @@ export default function CommandesAttendues({ embedded }: ScreenProps) {
 function ListeCommandesAttendues({ embedded }: ScreenProps) {
   const navigate = useNavigate();
   const { data } = useCommandesAttendues();
+  const aujourdhui = useAujourdhui().data ?? '';
 
   return (
     <>
@@ -63,6 +66,7 @@ function ListeCommandesAttendues({ embedded }: ScreenProps) {
             <h2>
               <span className="let">E &middot; </span>Commandes attendues
             </h2>
+            <BoutonNouvelleReception kind="big" />
           </div>
         </Hdr>
       ) : null}
@@ -70,10 +74,10 @@ function ListeCommandesAttendues({ embedded }: ScreenProps) {
       {(data ?? []).length === 0 ? <Empty>Aucune commande attendue.</Empty> : null}
 
       {(data ?? []).map(({ commande: c, fournisseur: f, lignes }) => {
-        const enRetard =
-          (c.statut === 'Payé' || c.statut === 'Expédié') &&
-          !!c.livraison_attendue &&
-          c.livraison_attendue < new Date().toISOString().slice(0, 10);
+        // The predicate `tests/commandes.test.ts` covers, against the database's own clock.
+        // A local copy here read the host's wall clock, nine days ahead of the demo date,
+        // and marked orders late that screens A, C and U agreed were on time (wave 4 drift 2).
+        const retard = enRetard(c.statut, c.livraison_attendue, aujourdhui);
         return (
           <div key={c.id} className="ecmd">
             <div
@@ -82,9 +86,9 @@ function ListeCommandesAttendues({ embedded }: ScreenProps) {
               onClick={() => navigate(`/commandes/${c.id}`)}
             >
               <b className="fn">{f?.nom ?? c.fournisseur_lu ?? ''}</b>
-              <span className={enRetard ? 'orange' : undefined}>
+              <span className={retard ? 'orange' : undefined}>
                 {c.statut === 'Payé' ? `attendue le ${fmtDate(c.livraison_attendue)}` : `Livraison attendue ${fmtDate(c.livraison_attendue)}`}
-                {enRetard ? ' (dépassée)' : ''}
+                {retard ? ' (dépassée)' : ''}
               </span>
               <span className="pill st">{c.statut}</span>
               {c.statut === 'Expédié' ? (

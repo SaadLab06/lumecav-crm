@@ -5,6 +5,7 @@ import type { Categorie } from '@/domain/constants';
 import { GRAMMAGE } from '@/domain/constants';
 import {
   alertesFinVariete,
+  ventesDepuisOui,
   aRamener as calculerARamener,
   compositionActive,
   fermetureGroupe,
@@ -17,9 +18,11 @@ import type {
   CompositionDatee,
   DernierOui,
   MouvementStock,
+  ResultatAlerteFinVariete,
   SachetVendable,
   VenteStock,
 } from '@/domain/stock';
+import { CLE_AUJOURDHUI, useAujourdhui } from './horloge';
 
 /**
  * Data access for screens L, M, N, P (steps 94 to 116).
@@ -47,21 +50,14 @@ async function appeler<T = null>(fn: string, args: Record<string, unknown>): Pro
 
 /* ---------- the simulated "today" ---------- */
 
-export const CLE_AUJOURDHUI = ['stock', 'aujourdhui'] as const;
-
-/** `app.aujourd_hui()`, read through the one public wrapper. Steps 94 to 116 all key off
- * this rather than the host's wall clock, so seeded sales stay 30-day-window coherent. */
-export function useAujourdhui() {
-  return useQuery({
-    queryKey: CLE_AUJOURDHUI,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('aujourd_hui' as never, {} as never);
-      if (error) throw new Error(error.message);
-      return data as unknown as string;
-    },
-    staleTime: 60_000,
-  });
-}
+/**
+ * `app.aujourd_hui()`, read through the one public wrapper. Steps 94 to 116 all key off
+ * this rather than the host's wall clock, so seeded sales stay 30-day-window coherent.
+ *
+ * It now lives in `src/hooks/horloge.ts`, because every other slice reads the same clock
+ * (wave 4 finding 7). Re-exported so this slice's call sites keep working.
+ */
+export { CLE_AUJOURDHUI, useAujourdhui };
 
 /** Dev only: "Jour suivant", port of the mockup's nextDay(), scoped to steps 107/108/110. */
 export function useJourSuivant() {
@@ -345,6 +341,12 @@ export interface LigneStockAffichee {
   aRamener: boolean;
   aRecommander: boolean;
   promo: boolean;
+  /** Step 113. `declenchee` is false once `reference.derniers_sachets_le` is set. */
+  finVariete: ResultatAlerteFinVariete;
+  /** The "Dernier achat" column of "À recommander": supplier, their ref, price and batch. */
+  dernierAchat: { fournisseur: string; refFournisseur: string; prixG: number | null; batch: string } | null;
+  /** `reference.option_small_bud`: null, `demandée` or `créée`. */
+  optionSmallBud: string | null;
 }
 
 /** Karol's own running total (step 101): bagged at reception minus site/box sales, samples,
@@ -401,6 +403,12 @@ export function useStockRefs() {
       const categorie = (dernierLigne?.categorie as Categorie | null) ?? null;
       const smallBud = (sachets.data ?? []).find((s) => s.ref_cbdoo === ref && s.special === 'smallbud') ?? null;
 
+      // Step 113. The last lot's bagged weight is the printed weight of its own bags, which
+      // is what `alertesFinVariete` compares the sellable grams against.
+      const poidsLotG = refSachets
+        .filter((s) => s.batch === (dernierLigne?.batch ?? null))
+        .reduce((total, s) => total + s.poids_g, 0);
+
       return {
         ref,
         totalG: stock.total,
@@ -425,6 +433,21 @@ export function useStockRefs() {
         aRamener: calculerARamener(rupture.risque, stock.local, stock.box, categorie ?? 'Cher'),
         aRecommander: rupture.risque && stock.box <= 0,
         promo: Boolean(reference?.promo),
+        dernierAchat: dernierLigne
+          ? {
+              fournisseur: dernierLigne.fournisseur_nom ?? '',
+              refFournisseur: dernierLigne.ref_fournisseur,
+              prixG: dernierLigne.prix_achat_g,
+              batch: dernierLigne.batch ?? '',
+            }
+          : null,
+        optionSmallBud: reference?.option_small_bud ?? null,
+        finVariete: alertesFinVariete(
+          vendableG,
+          poidsLotG,
+          refSachets.filter((s) => s.lieu !== 'Vide').length,
+          Boolean(reference?.derniers_sachets_le),
+        ),
       };
     });
   }, [isPending, aujourdhui.data, mouvements.data, sachets.data, ventes.data, references.data, lignes.data]);
@@ -452,7 +475,7 @@ export function useLigneBatch(ligneId: string | null) {
       const { data, error } = await supabase
         .from('ligne')
         .select(
-          'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, grammage_sachet, repartition, commande:cmd_id ( fournisseur:fournisseur_id ( nom ) )',
+          'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, grammage_sachet, pret_a_produire, repartition, commande:cmd_id ( fournisseur:fournisseur_id ( nom ) )',
         )
         .eq('id', ligneId as string)
         .maybeSingle();
@@ -467,6 +490,7 @@ export function useLigneBatch(ligneId: string | null) {
         batch: data.batch,
         categorie: data.categorie as Categorie | null,
         grammageSachet: data.grammage_sachet,
+        pretAProduire: data.pret_a_produire,
         repartition: data.repartition as { local?: number; box?: number; par?: string; quand?: string } | null,
         fournisseurNom: commande?.fournisseur?.nom ?? '',
       };
@@ -504,7 +528,76 @@ export function useListes() {
   return { aRamener, aRecommander, isPending: refs.isPending };
 }
 
+/** One row of L's "Fonds de sachet par variété" table (mockup line 2308, wave 4 L1). */
+export interface FondDeSachet {
+  ref: string;
+  sachetSmall: string | null;
+  smallG: number | null;
+  vendusOption: number;
+  stockOptionG: number;
+  sachetTrim: string | null;
+  trimG: number | null;
+  /** null, `demandée` or `créée`. */
+  option: string | null;
+}
+
+export function useFondsDeSachet() {
+  const sachets = useSachets();
+  const ventes = useVentes();
+  const references = useReferences();
+
+  return useMemo<FondDeSachet[]>(() => {
+    const speciaux = (sachets.data ?? []).filter((s) => s.special);
+    const refs = [...new Set(speciaux.map((s) => s.ref_cbdoo).filter((r): r is string => !!r))];
+    return refs.map((ref) => {
+      const sb = speciaux.find((s) => s.ref_cbdoo === ref && s.special === 'smallbud') ?? null;
+      const tr = speciaux.find((s) => s.ref_cbdoo === ref && s.special === 'trim') ?? null;
+      const refVentes = (ventes.data ?? []).filter((v) => v.ref_cbdoo === ref) as VenteStock[];
+      const vendusOption = ventesDepuisOui(refVentes, null, 'smallbud');
+      return {
+        ref,
+        sachetSmall: sb?.qr ?? null,
+        smallG: sb?.poids_g ?? null,
+        vendusOption,
+        // `stockOption(ref,'smallbud')` at mockup helper line 94.
+        stockOptionG: sb ? Math.max(0, sb.poids_g - vendusOption) : 0,
+        sachetTrim: tr?.qr ?? null,
+        trimG: tr?.poids_g ?? null,
+        option: (references.data ?? []).find((r) => r.ref_cbdoo === ref)?.option_small_bud ?? null,
+      };
+    });
+  }, [sachets.data, ventes.data, references.data]);
+}
+
+/** `aDeposer()`, mockup helper line 110: bags at the box that no printed plan covers yet. */
+export function useADeposer() {
+  const sachets = useSachets();
+  return useMemo(
+    () => (sachets.data ?? []).filter((s) => s.lieu === 'Au box' && !s.plan_id),
+    [sachets.data],
+  );
+}
+
+/** The last printed box plan, for the "Dernier plan imprimé le" line (wave 4 L3). */
+export function useDernierPlanBox() {
+  return useQuery({
+    queryKey: CLE_PLANS_BOX,
+    queryFn: async (): Promise<{ date: string | null } | null> => {
+      const { data, error } = await supabase
+        .from('plan_box')
+        .select('date')
+        .order('created_at', { ascending: false })
+        .limit(1);
+      if (error) throw new Error(error.message);
+      return data?.[0] ?? null;
+    },
+  });
+}
+
 /* ---------- M. Scan ---------- */
+
+/** One row of the scan candidate list, which is also what the result block reads back. */
+export type SachetCandidat = SachetRow;
 
 export function useSachetsCandidats(mode: 'local' | 'vide', batch: string | null) {
   const sachets = useSachets();
@@ -589,7 +682,6 @@ export function previsualiserFermeture(
   return fermetureGroupe(sachetsGroupe, ventesDepuisOuiG, small, trim);
 }
 
-export { alertesFinVariete };
 
 /* ---------- N. Mouvements ---------- */
 

@@ -6,8 +6,14 @@ import { estAdmin, useSession } from '@/lib/session';
  * Port of the mockup's `B(o)` helper, line 616.
  *
  * Four looks, all from `index.css`: default (pale yellow, "do this now"), `sec`, `big`
- * and `danger`. A disabled button keeps its reason: the mockup puts it in `title`, and the
- * stylesheet also carries a `.why` line under the button, so this renders both.
+ * and `danger`. A disabled button keeps its reason in `title` and nowhere else. The
+ * stylesheet carries a `.why` rule, but `class="why"` appears zero times in the mockup's
+ * own markup, so rendering it added a grey line under every disabled control that the
+ * mockup does not have (wave 4 finding X1).
+ *
+ * `qui` takes precedence over `actif` when both would disable, and the actor list is the
+ * reason shown. That is `B(o)`'s own `if / else if` at mockup line 618 to 619, kept on
+ * purpose: "réservé à" is the more useful of the two answers.
  *
  * `qui` is the step's own actor list. Checking membership in that list is how "is this
  * step mine" is answered, which is different from gating a screen on a person's name:
@@ -49,9 +55,15 @@ export function Btn({
   let inactif = Boolean(disabled);
   let pourquoi = '';
 
-  if (qui && qui.length > 0 && role && !qui.includes(role) && !estAdmin(role)) {
+  const restreint = Boolean(qui && qui.length > 0);
+  // Until the session resolves there is no role to test the actor list against. Staying
+  // enabled through that window let anyone press a restricted button on first paint, so a
+  // button with a `qui` list starts disabled and is released once the role is known.
+  if (restreint && !role) {
     inactif = true;
-    pourquoi = 'Réservé à : ' + qui.join(' ou ');
+  } else if (restreint && role && !qui!.includes(role) && !estAdmin(role)) {
+    inactif = true;
+    pourquoi = 'Réservé à : ' + qui!.join(' ou ');
   } else if (actif === false) {
     inactif = true;
     pourquoi = raison ?? '';
@@ -72,12 +84,11 @@ export function Btn({
         {children}
         {col === undefined ? null : <span className="col">{col}</span>}
       </button>
-      {inactif && pourquoi ? <span className="why">{pourquoi}</span> : null}
     </div>
   );
 }
 
-/** `.actions`: the row a screen's buttons sit in, one column per button so `.why` fits. */
+/** `.actions`: the row a screen's buttons sit in, one column per button. */
 export function Actions({ children }: { children?: ReactNode }) {
   return <div className="actions">{children}</div>;
 }

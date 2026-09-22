@@ -1,15 +1,14 @@
 import { NavLink, useLocation, matchPath } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ECRANS_ACCES } from '@/domain/constants';
+import { ECRANS_NAV } from '@/domain/constants';
 import { useAcces } from '@/lib/acces';
 import { useSession } from '@/lib/session';
-import { supabase } from '@/lib/supabase';
+import { useCompteursTaches, useParcoursListe } from '@/hooks/transverse';
 import { ECRANS, cheminDe } from './ecrans';
 
 /**
- * The left nav. Port of the mockup's `renderNav()`, line 1621.
+ * The left nav. Port of the mockup's `renderNav()`, line 1612.
  *
- * It walks `ECRANS_ACCES` in the mockup's order and keeps only the screens `peutVoir`
+ * It walks `ECRANS_NAV`, the mockup's own `NAV` list, and keeps only the screens `peutVoir`
  * allows, so the menu each person gets falls out of the access matrix and never out of a
  * role name. Decision C2.
  *
@@ -45,41 +44,56 @@ function lettreCourante(pathname: string): string | null {
   return null;
 }
 
-function useNombreTaches() {
-  const session = useSession();
-  const role = session.data?.role;
-
-  return useQuery({
-    queryKey: ['taches-ouvertes', role],
-    queryFn: async () => {
-      if (!role) return 0;
-      const { count, error } = await supabase
-        .from('tache')
-        .select('id', { count: 'exact', head: true })
-        .eq('ouverte', true)
-        .eq('pour', role);
-      if (error) throw error;
-      return count ?? 0;
-    },
-    enabled: Boolean(role),
-  });
-}
-
 export function Nav() {
-  const { peutVoir } = useAcces();
+  const { peutVoir, peutModifier, entreeParLesColis } = useAcces();
   const { pathname } = useLocation();
-  const taches = useNombreTaches();
+  const role = useSession().data?.role;
+
+  // `aFaire(k)`, mockup line 1597. Its Q, L, M and N branches count the person's own open
+  // tasks by the screen their `lien` points at; its A and U branches count blocked orders
+  // and parcels still to handle, which are derived from the Parcours, so they come off the
+  // same list screen U lands on. Six of the seven badges never appeared before (wave 4 NAV3).
+  const taches = useCompteursTaches(role);
+  const parcours = useParcoursListe(peutVoir('U') || peutVoir('A') ? role : undefined);
+
+  const parEcran = taches.data?.parEcran ?? {};
+  const liste = parcours.data;
+
+  function aFaire(lettre: string): number {
+    switch (lettre) {
+      case 'Q':
+        return taches.data?.total ?? 0;
+      case 'L':
+        return (parEcran.L ?? 0) + (parEcran.P ?? 0);
+      case 'M':
+        return parEcran.M ?? 0;
+      case 'N':
+        return parEcran.N ?? 0;
+      case 'A':
+        return peutModifier('A') ? (liste?.commandes.filter((c) => c.bloque).length ?? 0) : 0;
+      case 'U':
+        return entreeParLesColis || peutModifier('F')
+          ? (liste?.colis.length ?? 0) + (liste?.commandes.filter((c) => c.courantLumecav).length ?? 0)
+          : 0;
+      default:
+        return 0;
+    }
+  }
 
   const courante = lettreCourante(pathname);
   const actif = courante ? (GROUPE[courante] ?? courante) : null;
 
   return (
     <nav id="nav">
-      {ECRANS_ACCES.map(([lettre, label]) => {
+      {ECRANS_NAV.map(([lettre, label]) => {
         if (!peutVoir(lettre)) return null;
         if (lettre === 'U' && peutVoir('A')) return null;
 
-        const compte = lettre === 'Q' ? (taches.data ?? 0) : 0;
+        // Mockup line 1616 relabels U to "Parcours" for Gauthier, who works on the product
+        // sheets and never on a parcel. Among the people who reach this line at all,
+        // "handles parcels" is what `entreeParLesColis` says (wave 4 NAV2).
+        const texte = lettre === 'U' && !entreeParLesColis ? 'Parcours' : label;
+        const compte = aFaire(lettre);
 
         return (
           <NavLink
@@ -87,7 +101,7 @@ export function Nav() {
             to={cheminDe(lettre)}
             className={actif === lettre ? 'cur' : undefined}
           >
-            {label}
+            {texte}
             {compte > 0 ? <span className="nbadge">{compte}</span> : null}
           </NavLink>
         );

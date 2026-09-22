@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Actions, Block, Btn, EnAttenteDeLukasz, Hdr, Table, TitreEcran, Tr } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, EnAttenteDeLukasz, Hdr, Table, TitreEcran, Tr } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { toast } from '@/components/toastStore';
 import { TYPES_MVT } from '@/domain/constants';
+import { signeMouvement } from '@/domain/stock';
 import { useAjouterMouvement, useMouvementsFiltres, useSav, useStockRefs } from '@/hooks/stock';
 import type { FiltresMouvements } from '@/hooks/stock';
 
@@ -32,12 +33,6 @@ function fmtDate(iso: string | null | undefined): string {
   return `${d}/${m}/${y}`;
 }
 
-function signe(type: string): -1 | 1 | 0 {
-  if (['entrée local', 'entrée box', 'retour client'].includes(type)) return 1;
-  if (['sortie vide', 'sortie box', 'sortie échantillon', 'perte', 'remplacement'].includes(type)) return -1;
-  return 0;
-}
-
 export default function Mouvements({ embedded }: ScreenProps) {
   const { peutVoir, peutModifier } = useAcces();
   const { data: refs } = useStockRefs();
@@ -46,6 +41,7 @@ export default function Mouvements({ embedded }: ScreenProps) {
   const mouvements = useMouvementsFiltres(filtres);
 
   const [ajout, setAjout] = useState(false);
+  const [note, setNote] = useState(false);
   const [type, setType] = useState<string>(TYPES_MANUELS[0]);
   const [ref, setRef] = useState('');
   const [g, setG] = useState('');
@@ -62,10 +58,7 @@ export default function Mouvements({ embedded }: ScreenProps) {
   if (!peutVoir('N')) {
     return (
       <>
-        <TitreEcran lettre="N" embedded={embedded} />
-        <div className="block">
-          <p className="empty">Écran N · Mouvements non accessible.</p>
-        </div>
+        <EcranNonVisible nom="Mouvements" />
       </>
     );
   }
@@ -73,9 +66,10 @@ export default function Mouvements({ embedded }: ScreenProps) {
   async function ajouterMouvement() {
     const grammes = type === 'reconditionnement small bud / trim' ? null : Number(g);
     if (!type || !ref || (!grammes && type !== 'reconditionnement small bud / trim') || !commentaire.trim()) {
-      toast('Type, Réf. CBDOO, grammes et commentaire obligatoires');
+      setNote(true);
       return;
     }
+    setNote(false);
     try {
       await ajouter.mutateAsync({ ref, type, grammes, commentaire: commentaire.trim() });
       setAjout(false);
@@ -105,9 +99,7 @@ export default function Mouvements({ embedded }: ScreenProps) {
     <>
       <Hdr>
         <div>
-          <h2>
-            <span className="let">N · </span>Mouvements
-          </h2>
+          <TitreEcran lettre="N" nom="Mouvements" embedded={embedded} />
         </div>
         {peutModifier('N') ? (
           <Actions>
@@ -143,6 +135,8 @@ export default function Mouvements({ embedded }: ScreenProps) {
             <label htmlFor="nCom">Commentaire (obligatoire)</label>
             <input id="nCom" type="text" className="next" value={commentaire} onChange={(e) => setCommentaire(e.target.value)} />
           </div>
+          {/* Mockup line 2383 renders this inline, not as a toast (wave 4 N1). */}
+          {note ? <div className="note">Type, Réf. CBDOO, grammes et commentaire obligatoires.</div> : null}
           <Actions>
             <Btn col={104} qui={['Karol', 'Lukasz']} onClick={() => void ajouterMouvement()}>
               Ajouter
@@ -225,7 +219,7 @@ export default function Mouvements({ embedded }: ScreenProps) {
             <th>Commentaire</th>
           </Tr>
           {mouvements.map((m, i) => {
-            const s = signe(m.type);
+            const s = signeMouvement(m.type);
             const auSav = m.qui === 'Jay' && (m.col === '103' || m.col === '104');
             return (
               <Tr key={i}>

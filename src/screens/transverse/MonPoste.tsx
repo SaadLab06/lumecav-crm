@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Btn, cheminDe, Empty, TitreEcran, toast } from '@/components';
+import { Btn, EcranNonVisible, Empty, TitreEcran, cheminDe, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { PERSONNES } from '@/domain/constants';
 import type { Personne, Role } from '@/domain/constants';
@@ -58,8 +58,7 @@ export default function MonPoste({ embedded }: ScreenProps) {
   if (!peutVoir('Q')) {
     return (
       <>
-        <TitreEcran lettre="Q" embedded={embedded} />
-        <Empty>Écran Q &middot; Mon poste non accessible.</Empty>
+        <EcranNonVisible nom="Mon poste" />
       </>
     );
   }

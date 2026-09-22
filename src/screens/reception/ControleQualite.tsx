@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Actions, Block, Btn, Empty, FileField, Hdr, Kv, KvLigne, Row, TitreEcran, toast } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, FileField, Hdr, Kv, KvLigne, Row, TitreEcran, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { CARACS } from '@/domain/constants';
 import { etapeH, grammageTxt, questionsPour, sachetsTxt } from '@/domain/verdict';
@@ -47,8 +47,7 @@ export default function ControleQualite({ embedded }: ScreenProps) {
   if (!peutVoir('H')) {
     return (
       <>
-        <TitreEcran lettre="H" embedded={embedded} />
-        <p className="empty">Écran H &middot; Contrôle qualité non accessible.</p>
+        <EcranNonVisible nom="Contrôle qualité" />
       </>
     );
   }
@@ -615,6 +614,7 @@ function PhotoBlock({ l, actif, peut, nouveau }: { l: Ligne; actif: boolean; peu
 
   return (
     <Block ro={!actif} titre="Photo">
+      <EnAttenteDeLukasz code="LU-20" />
       <FileField
         entity="ligne"
         id={l.id}

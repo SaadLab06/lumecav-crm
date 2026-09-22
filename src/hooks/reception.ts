@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import type { Tables } from '@/lib/types.generated';
 import { attendueParE } from '@/screens/reception/regles';
+import { controlable } from '@/domain/parcours';
+import { invaliderParcours } from './transverse';
 
 /**
  * TanStack Query hooks for phase B1/B2 (screens E, F, G, H, I, J, O), spec steps 26 to 80.
@@ -59,8 +61,11 @@ function invaliderTout(qc: ReturnType<typeof useQueryClient>) {
   void qc.invalidateQueries({ queryKey: ['reception'] });
   void qc.invalidateQueries({ queryKey: ['commandes'] });
   void qc.invalidateQueries({ queryKey: ['commande'] });
-  void qc.invalidateQueries({ queryKey: ['taches-ouvertes'] });
   void qc.invalidateQueries({ queryKey: ['produits'] });
+  // Wave 4 finding 8: this used to invalidate `taches-ouvertes`, which was the Nav badge
+  // only, so a reception write refreshed the badge and not Mon poste. Both now read the
+  // same `taches` prefix, and the Parcours refreshes with them.
+  invaliderParcours(qc);
 }
 
 /* ---------------------------------------------------------------------------
@@ -291,20 +296,30 @@ export function useLigneControle(ligneId: string | undefined) {
   });
 }
 
-/** H's own list: every present, not-yet-settled line of an order currently receiving. */
+/**
+ * H's own list: every present, not-yet-settled line of an order currently receiving.
+ *
+ * `controlable` is the same predicate `dispoDe` case `controle` reads and the same one
+ * screen G's Contrôler button reads, so the two entry points to screen H are gated
+ * identically. It used to filter on presence alone, which listed lines whose supplier
+ * analysis was still missing and lines already settled (wave 4 drift 3).
+ */
 export function useLignesAControler() {
   return useQuery({
     queryKey: ['reception', 'a-controler'],
     queryFn: async (): Promise<{ ligne: Ligne; commande: Commande }[]> => {
       const { data: lignes, error } = await supabase.from('ligne').select('*').eq('presence', 'présent');
       if (error) throw error;
-      const ids = [...new Set(lignes.map((l) => l.cmd_id))];
+      const controlables = lignes.filter(controlable);
+      const ids = [...new Set(controlables.map((l) => l.cmd_id))];
       const { data: commandes, error: eC } = ids.length
         ? await supabase.from('commande').select('*').in('id', ids).eq('statut', 'Réception en cours')
         : { data: [] as Commande[], error: null };
       if (eC) throw eC;
       const cmdParId = new Map(commandes.map((c) => [c.id, c]));
-      return lignes.filter((l) => cmdParId.has(l.cmd_id)).map((l) => ({ ligne: l, commande: cmdParId.get(l.cmd_id)! }));
+      return controlables
+        .filter((l) => cmdParId.has(l.cmd_id))
+        .map((l) => ({ ligne: l, commande: cmdParId.get(l.cmd_id)! }));
     },
   });
 }
@@ -437,8 +452,16 @@ function useM<TArgs>(fn: string, mapArgs: (a: TArgs) => Record<string, unknown>)
   });
 }
 
+/**
+ * Step 26, "+ Réception". `f_nouvelle()` returns the new parcel id, so the caller can open
+ * its Parcours straight away, which is what the mockup's `fNouvelle` does.
+ */
 export function useNouvelleReception() {
-  return useM<void>('f_nouvelle', () => ({}));
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => rpc<string>('f_nouvelle', {}),
+    onSuccess: () => invaliderTout(qc),
+  });
 }
 
 export function usePhotoEtiquette() {

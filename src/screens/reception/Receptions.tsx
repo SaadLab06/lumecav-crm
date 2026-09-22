@@ -1,23 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Actions,
-  Block,
-  Btn,
-  Check,
-  Empty,
-  FileField,
-  Hdr,
-  Kv,
-  KvLigne,
-  Row,
-  TitreEcran,
-  toast,
-} from '@/components';
+import { Actions, Block, Btn, Check, EcranNonVisible, Empty, FileField, Hdr, Kv, KvLigne, Row, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { PHOTOS_ETIQ } from '@/domain/constants';
 import { ai } from '@/adapters';
 import { useAcces } from '@/lib/acces';
+import { BoutonNouvelleReception } from './BoutonNouvelleReception';
 import {
   useAucuneCommande,
   useColisAbime,
@@ -52,8 +40,7 @@ export default function Receptions({ embedded }: ScreenProps) {
   if (!peutVoir('F')) {
     return (
       <>
-        <TitreEcran lettre="F" embedded={embedded} />
-        <p className="empty">Écran F &middot; Réceptions non accessible.</p>
+        <EcranNonVisible nom="Réceptions" />
       </>
     );
   }
@@ -69,6 +56,9 @@ export default function Receptions({ embedded }: ScreenProps) {
             <h2>
               <span className="let">F &middot; </span>Réceptions
             </h2>
+          </div>
+          <div className="actions" style={{ margin: 0 }}>
+            <BoutonNouvelleReception />
           </div>
         </Hdr>
       ) : null}

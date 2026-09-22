@@ -23,10 +23,13 @@ import {
 import type { ScreenProps } from '@/components';
 import { CASES, MOTIFS_AVOIR } from '@/domain/constants';
 import type { MotifAvoir } from '@/domain/constants';
+import { storage } from '@/adapters';
 import { useAcces } from '@/lib/acces';
+import { colisAttendu } from '@/screens/reception/regles';
+import { factureAttendue } from '@/domain/parcours';
+import { useAujourdhui } from '@/hooks/horloge';
 import { toast } from '@/components/toastStore';
 import {
-  aujourdhui,
   useAjouterAvoir,
   useAjouterLigneBrouillon,
   useAnnulerCommande,
@@ -118,6 +121,12 @@ interface EcartDoubleCheck {
   facture: number;
 }
 
+/** The mockup's `ouvrir` link on a stored file, outside a `FileField`. */
+async function ouvrirFichier(chemin: string | null): Promise<void> {
+  if (!chemin) return;
+  window.open(await storage.url(chemin), '_blank', 'noopener');
+}
+
 function lireDoubleCheck(brut: string | null): 'OK' | EcartDoubleCheck | null {
   if (!brut) return null;
   if (brut === 'OK' || brut === 'illisible' || brut === 'sans devis') return brut === 'OK' ? 'OK' : null;
@@ -134,6 +143,8 @@ export default function FicheCommande({ embedded }: ScreenProps) {
   const { peutModifier } = useAcces();
   const fiche = useFicheCommande(cmdId);
   const receptionLiee = useReceptionLiee(cmdId);
+  // One clock, and it is the database's (wave 4 finding 7).
+  const aujourdhui = useAujourdhui().data ?? '';
 
   const cocherCase = useCocherCase();
   const verifier = useVerifier();
@@ -155,7 +166,7 @@ export default function FicheCommande({ embedded }: ScreenProps) {
   const ajouterLigne = useAjouterLigneBrouillon();
 
   const [preuveVirement, setPreuveVirement] = useState<string | null>(null);
-  const [datePaiement, setDatePaiement] = useState(aujourdhui);
+  const [datePaiementSaisie, setDatePaiement] = useState<string | null>(null);
   const [tracking, setTracking] = useState('');
   const [trackingCapture, setTrackingCapture] = useState<string | null>(null);
   const [factureVariante, setFactureVariante] = useState<'conforme' | 'ecart' | 'illisible' | null>(null);
@@ -164,7 +175,12 @@ export default function FicheCommande({ embedded }: ScreenProps) {
   const [avoirFichier, setAvoirFichier] = useState<string | null>(null);
   const [avoirMontant, setAvoirMontant] = useState('');
   const [avoirMotif, setAvoirMotif] = useState<MotifAvoir>('écart facture');
-  const [avoirDate, setAvoirDate] = useState(aujourdhui);
+  const [avoirDateSaisie, setAvoirDate] = useState<string | null>(null);
+  const [pickerFacture, setPickerFacture] = useState(false);
+  // Mockup lines 1780 and 1867 render these two as an inline `.note`, not as a toast
+  // (wave 4 C2). The trailing period is the mockup's own.
+  const [noteSignal, setNoteSignal] = useState(false);
+  const [noteAvoir, setNoteAvoir] = useState(false);
   const [signalOuvert, setSignalOuvert] = useState(false);
   const [signalCase, setSignalCase] = useState('prix');
   const [signalCommentaire, setSignalCommentaire] = useState('');
@@ -179,6 +195,9 @@ export default function FicheCommande({ embedded }: ScreenProps) {
   const problemeEnCours = Boolean(probleme?.enCours);
   const casesOk = casesToutesCochees(c.cases as CasesVerification);
   const retard = enRetard(c.statut, c.livraison_attendue, aujourdhui);
+  // The two date fields default to the simulated today and are overridden by hand.
+  const datePaiement = datePaiementSaisie ?? aujourdhui;
+  const avoirDate = avoirDateSaisie ?? aujourdhui;
   const netAvoirs = avoirs.map((a) => a.montant ?? 0);
   const fournNom = f?.nom ?? c.fournisseur_lu ?? '';
   const recLiee = receptionLiee.data ?? false;
@@ -194,7 +213,7 @@ export default function FicheCommande({ embedded }: ScreenProps) {
 
   async function envoyerSignal() {
     if (!signalCommentaire.trim()) {
-      toast('Commentaire obligatoire');
+      setNoteSignal(true);
       return;
     }
     try {
@@ -261,7 +280,7 @@ export default function FicheCommande({ embedded }: ScreenProps) {
   async function ajouterAvoirAction() {
     const montant = Number(avoirMontant);
     if (!avoirFichier || !montant) {
-      toast('Fichier et montant obligatoires');
+      setNoteAvoir(true);
       return;
     }
     try {
@@ -316,7 +335,14 @@ export default function FicheCommande({ embedded }: ScreenProps) {
             <div className="small">
               {c.devis_fichier ? (
                 <>
-                  Devis (fichier) <span className="file">{c.devis_fichier}</span>
+                  {/* Mockup line 1734 puts an "ouvrir" link after the filename (wave 4 C4). */}
+                  Devis (fichier){' '}
+                  <span className="file">
+                    {c.devis_fichier}
+                    <button type="button" className="op" onClick={() => void ouvrirFichier(c.devis_fichier)}>
+                      ouvrir
+                    </button>
+                  </span>
                 </>
               ) : (
                 <span className="muted">Pas de Devis (fichier) (commande créée avec la facture)</span>
@@ -464,6 +490,7 @@ export default function FicheCommande({ embedded }: ScreenProps) {
                         <Zone next value={signalCommentaire} onChange={(e) => setSignalCommentaire(e.target.value)} />
                       </Field>
                     </Form>
+                    {noteSignal ? <div className="note">Commentaire obligatoire.</div> : null}
                     <Actions>
                       <Btn qui={['Lukasz', 'Karol']} col={9} onClick={() => void envoyerSignal()}>
                         Envoyer
@@ -509,7 +536,6 @@ export default function FicheCommande({ embedded }: ScreenProps) {
                     qui={['Lukasz']}
                     col={10}
                     actif={peutAnnuler(c.statut)}
-                    raison="Impossible une fois la commande payée"
                     onClick={() => void annulerCommande()}
                   >
                     Annuler la commande
@@ -528,7 +554,6 @@ export default function FicheCommande({ embedded }: ScreenProps) {
                   qui={['Lukasz']}
                   col={10}
                   actif={peutAnnuler(c.statut)}
-                  raison="Impossible une fois la commande payée"
                   onClick={() => void annulerCommande()}
                 >
                   Annuler la commande
@@ -625,7 +650,7 @@ export default function FicheCommande({ embedded }: ScreenProps) {
 
       {/* C4 Facture, avant C3 comme dans le mockup */}
       <Block ro={!(peutUploaderFacture(c.statut) && !ro)} titre="Facture">
-        {c.statut === 'Clôturée' && c.mode !== 'Facture' && !c.facture_fichier ? (
+        {factureAttendue(c) ? (
           <div className="note">
             <b>Commande clôturée, facture manquante.</b> La facture peut arriver jusqu&apos;à deux semaines après la
             réception : à déposer ici dès qu&apos;elle est là.
@@ -677,16 +702,40 @@ export default function FicheCommande({ embedded }: ScreenProps) {
 
             {peutUploaderFacture(c.statut) && !ro ? (
               <>
+                {/* Mockup line 1845 calls `upload()`: one `.drop` button, and the `.picker`
+                    only opens when it is clicked (wave 4 C5). */}
                 <div style={{ marginTop: 10 }}>
-                  <p className="small muted">Déposer la facture (PDF ou photo)</p>
-                  <div className="picker">
-                    {(['conforme', 'ecart', 'illisible'] as const).map((v) => (
-                      <button key={v} type="button" className="pf" onClick={() => setFactureVariante(v)}>
-                        {nomsFacture[v]}
+                  <div className="up">
+                    {factureVariante ? (
+                      <>
+                        <span className="file">{nomsFacture[factureVariante]}</span>{' '}
+                        <button type="button" className="lnk" onClick={() => setPickerFacture(true)}>
+                          changer
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" className="drop" onClick={() => setPickerFacture(true)}>
+                        Déposer la facture (PDF ou photo)
                       </button>
-                    ))}
+                    )}
+                    {pickerFacture ? (
+                      <div className="picker">
+                        {(['conforme', 'ecart', 'illisible'] as const).map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            className="pf"
+                            onClick={() => {
+                              setFactureVariante(v);
+                              setPickerFacture(false);
+                            }}
+                          >
+                            {nomsFacture[v]}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
-                  {factureVariante ? <span className="file">{nomsFacture[factureVariante]}</span> : null}
                 </div>
                 <Actions>
                   <Btn
@@ -700,6 +749,19 @@ export default function FicheCommande({ embedded }: ScreenProps) {
                   </Btn>
                 </Actions>
               </>
+            ) : c.statut !== 'Clôturée' && c.statut !== 'Annulée' ? (
+              // Mockup line 1848: the button stays, disabled, carrying its reason. Removing
+              // it removed the explanation with it (wave 4 C1).
+              <Actions>
+                <Btn
+                  qui={['Lukasz', 'Karol']}
+                  col={20}
+                  actif={false}
+                  raison="Actif dès Statut commande = Payé, jusqu'à Clôturée"
+                >
+                  Uploader la facture
+                </Btn>
+              </Actions>
             ) : null}
 
             {c.facture_fichier && c.double_check && c.double_check !== 'illisible' && c.double_check !== 'sans devis' ? (
@@ -812,6 +874,7 @@ export default function FicheCommande({ embedded }: ScreenProps) {
                 <input type="date" value={avoirDate} onChange={(e) => setAvoirDate(e.target.value)} />
               </Field>
             </Form>
+            {noteAvoir ? <div className="note">Fichier et montant obligatoires.</div> : null}
             <Actions>
               <Btn qui={['Lukasz', 'Karol']} col={23} onClick={() => void ajouterAvoirAction()}>
                 Ajouter
@@ -1002,7 +1065,7 @@ function TableLignesRecap({
         ) : null}
       </Tr>
       {lignes.map((l) => {
-        const colisAttendu = l.presence === 'absent' && !l.pret_a_produire;
+        const attendu = colisAttendu(l);
         return (
           <Tr key={l.id}>
             <td>{l.ref_fournisseur}</td>
@@ -1044,7 +1107,7 @@ function TableLignesRecap({
             {recap ? (
               <>
                 <td>
-                  {colisAttendu ? (
+                  {attendu ? (
                     <span className="orange">colis attendu</span>
                   ) : l.presence === 'présent' ? (
                     'présent'

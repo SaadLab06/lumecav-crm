@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Actions, Block, Btn, Empty, Hdr, Table, Texte, TitreEcran, Tr } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, Empty, Hdr, Table, Texte, Tr } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { toast } from '@/components/toastStore';
@@ -41,10 +41,7 @@ export default function BoxProduits({ embedded }: ScreenProps) {
   if (!peutVoir('P')) {
     return (
       <>
-        <TitreEcran lettre="P" embedded={embedded} />
-        <div className="block">
-          <p className="empty">Écran P · Box produit non accessible.</p>
-        </div>
+        <EcranNonVisible nom="Box produit" />
       </>
     );
   }

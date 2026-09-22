@@ -41,6 +41,17 @@ export interface Acces {
   peutModifier: (ecran: string) => boolean;
   /** The mockup's `ecranParDefaut()`: first of Q, A, U, R, S the person can see. */
   ecranParDefaut: () => string;
+  /**
+   * The person whose entry point is the parcels rather than the order kanban: they work on
+   * M (Scan) and have no access to A (Commandes) at all.
+   *
+   * The mockup tests `S.role==='LUMECAV'` in three places (the nav label at line 1616, the
+   * U list title at 2580 and the "Litige en cours" panel at 2609). Decision C2 forbids a
+   * role literal outside this file and `session.ts`, so the same distinction is derived
+   * from the matrix: with the seeded matrix "sees M and not A" is LUMECAV and nobody else,
+   * Admin included, which is exactly what those three tests mean.
+   */
+  entreeParLesColis: boolean;
   matrice: MatriceAcces;
   chargement: boolean;
 }
@@ -76,6 +87,7 @@ export function useAcces(): Acces {
     peutVoir,
     peutModifier,
     ecranParDefaut,
+    entreeParLesColis: peutVoir('M') && !peutVoir('A'),
     matrice,
     chargement: session.isPending || (Boolean(role) && requete.isPending),
   };

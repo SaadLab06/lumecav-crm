@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Actions,
   Block,
@@ -12,6 +12,7 @@ import {
   TitreEcran,
 } from '@/components';
 import type { ScreenProps } from '@/components';
+import { EnteteNouvelleCommande } from '@/screens/transverse/EnteteNouvelleCommande';
 import { FICHIERS } from '@/domain/constants';
 import { ai } from '@/adapters/ai';
 import { toast } from '@/components/toastStore';
@@ -52,8 +53,10 @@ function eur(x: number | null): string {
 
 export default function NouvelleCommande({ embedded }: ScreenProps) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [params] = useSearchParams();
   const reprise = params.get('cmdId');
+  const dansU = !embedded && pathname === '/parcours/nouvelle';
 
   const [etape, setEtape] = useState<Etape>('B1');
   const [mode, setMode] = useState<'Devis' | 'Facture'>('Devis');
@@ -118,7 +121,10 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
   if (etape === 'B1') {
     return (
       <>
-        <TitreEcran lettre="B1" nom="Nouvelle commande" embedded={embedded} />
+        {/* Screen U wraps B1 in its own header and a frozen step bar while the order does
+            not exist yet (mockup lines 2568 to 2576, wave 4 U5). */}
+        {dansU ? <EnteteNouvelleCommande /> : null}
+        <TitreEcran lettre="B1" nom="Nouvelle commande" embedded={embedded || dansU} />
         <Block>
           <Kv>
             <KvLigne k="Fichier">
@@ -268,7 +274,16 @@ function EtapeB2({
 
   return (
     <>
-      <TitreEcran lettre="B2" nom={'Nouvelle commande ' + cmdId} embedded={embedded} />
+      {/* Mockup lines 1676 and 1686 print the order id in `muted small` (wave 4 B1). */}
+      <TitreEcran
+        lettre="B2"
+        nom={
+          <>
+            Nouvelle commande <span className="muted small">{cmdId}</span>
+          </>
+        }
+        embedded={embedded}
+      />
       <Block>
         <Kv>
           <KvLigne k="Fournisseur lu sur le devis">
@@ -387,7 +402,16 @@ function EtapeB3({
 
   return (
     <>
-      <TitreEcran lettre="B3" nom={'Nouvelle commande ' + cmdId} embedded={embedded} />
+      {/* Mockup lines 1676 and 1686 print the order id in `muted small` (wave 4 B1). */}
+      <TitreEcran
+        lettre="B3"
+        nom={
+          <>
+            Nouvelle commande <span className="muted small">{cmdId}</span>
+          </>
+        }
+        embedded={embedded}
+      />
       <Block>
         <Kv>
           <KvLigne k="Fournisseur">{(fournisseur?.nom ?? '').toUpperCase()}</KvLigne>
