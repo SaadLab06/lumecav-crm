@@ -1,8 +1,8 @@
 # Deploying LUMECAV CRM to the VPS
 
 Target: Hostinger KVM 4, Ubuntu 24.04. Everything runs in Docker: the self-hosted Supabase
-stack (upstream compose, Envoy gateway, every port bound to 127.0.0.1) and Caddy on port 80, which serves the app and proxies the API
-on the same origin.
+stack (upstream compose, Envoy gateway, every port bound to 127.0.0.1) and Caddy on ports
+80 and 443, which serves the app and proxies the API on the same origin.
 
 ## 0. Before anything: access and a clean box
 
@@ -34,34 +34,119 @@ ssh root@72.62.233.218 'bash -s' < deploy/inventory.sh
 
 ## 1. Deploy
 
+### Default (sslip.io, no custom domain needed)
+
 From the repo root, in Git Bash:
 
 ```bash
-bash deploy/deploy.sh root@72.62.233.218 http://72.62.233.218
+bash deploy/deploy.sh root@72.62.233.218
 ```
 
-It installs Docker, fetches the official Supabase compose files, generates every secret
-on the VPS (`/opt/lumecav/supabase/.env`, root only), applies `supabase/migrations/*` in
-order, loads the seed, then replaces the six demo passwords with random ones listed in
-`/root/lumecav-comptes.txt`. Re-running it applies only new migrations and republishes the
-app; the database and secrets are kept.
+This deploys to `https://72-62-233-218.sslip.io` (public wildcard DNS that resolves to
+the VPS IP, so Caddy gets a real Let's Encrypt certificate via HTTP-01 with no domain
+purchase required).
+
+### With a real domain
+
+Point the domain at 72.62.233.218, then:
+
+```bash
+LUMECAV_HOST=crm.example.com bash deploy/deploy.sh root@72.62.233.218
+```
+
+**Note:** changing the hostname logs every user out once (browser storage is per origin).
+Old `https://72-62-233-218.sslip.io` bookmarks must be replaced.
+
+---
+
+What deploy.sh does: installs Docker, fetches the official Supabase compose files,
+generates every secret on the VPS (`/opt/lumecav/supabase/.env`, root only), applies
+`supabase/migrations/*` in order, loads the seed, then replaces the six demo passwords
+with 18-character random ones listed in `/root/lumecav-comptes.txt`. Re-running it applies
+only new migrations and republishes the app; the database and secrets are kept.
 
 Get the accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt`
 
-## 2. Still to decide before real use
+## 2. TLS and security headers
 
-- **HTTPS.** Point a domain at the VPS, replace `:80` with the domain in
-  `/opt/lumecav/Caddyfile`, `docker restart lumecav-caddy`, and re-run deploy.sh with the
-  `https://` URL. Until then logins travel over plain HTTP.
-- **Demo data and the demo clock.** The seed is the mockup's demo (orders CMD-2026-009 to
-  013) and `app.horloge` is pinned to 2026-09-13 with the "jour suivant" simulation
-  button, exactly like the mockup. Going live means emptying the demo rows and switching
-  `app.aujourd_hui()` to the real date.
+Caddy obtains a Let's Encrypt certificate automatically once it starts. The app is served
+over HTTPS with:
+
+- **HSTS** (1 year, no preload because sslip.io is not our domain)
+- **X-Content-Type-Options: nosniff**
+- **X-Frame-Options: DENY**
+- **Referrer-Policy: strict-origin-when-cross-origin**
+- **Permissions-Policy** (camera, microphone, geolocation and payment all blocked)
+- **Content-Security-Policy** (see Caddyfile comments for rationale)
+- **Server header removed**
+
+## 3. MFA (TOTP) enrollment
+
+TOTP MFA is enabled on the VPS (`GOTRUE_MFA_TOTP_ENROLL_ENABLED=true`). After logging in,
+users with privileged roles (Admin, Lukasz) should enroll via the Auth MFA settings page.
+
+If TOTP does not appear as an option after deploy, the GoTrue env vars may not be forwarded
+by the upstream compose. In that case, add a `docker-compose.override.yml` in
+`/opt/lumecav/supabase/`:
+
+```yaml
+services:
+  auth:
+    environment:
+      GOTRUE_MFA_TOTP_ENROLL_ENABLED: "true"
+      GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
+      GOTRUE_PASSWORD_MIN_LENGTH: "12"
+```
+
+Then `cd /opt/lumecav/supabase && docker compose up -d auth`.
+
+## 4. Encrypted off-site backups
+
+Backups run nightly at 03:30 UTC. They are GPG-encrypted with the owner's public key so
+the VPS can encrypt but never decrypt them. The private key stays on the laptop only.
+
+### One-time setup (laptop, run once)
+
+```powershell
+# In an elevated PowerShell prompt:
+powershell -ExecutionPolicy Bypass -File deploy\backup\setup-laptop.ps1
+```
+
+This generates the GPG keypair, exports the public key to `~/.lumecav-backup/lumecav-backup-pub.asc`,
+and registers a daily pull task.
+
+### Deploy the public key to the VPS (Git Bash, run once)
+
+```bash
+ssh root@72.62.233.218 'mkdir -p /etc/lumecav && chmod 700 /etc/lumecav'
+scp -i ~/.ssh/lumecav_vps ~/.lumecav-backup/lumecav-backup-pub.asc \
+    root@72.62.233.218:/etc/lumecav/backup-pubkey.asc
+ssh root@72.62.233.218 'chmod 600 /etc/lumecav/backup-pubkey.asc'
+```
+
+The next cron run (03:30 UTC) produces `YYYY-MM-DD.dump.gpg` (database in pg_dump custom
+format) and `YYYY-MM-DD-storage.tar.gpg` (storage bucket files), kept for 14 days on the
+VPS.
+
+The laptop pull task downloads them daily to `%USERPROFILE%\LumecavBackups\`, keeping 60
+days locally.
+
+**Back up the private key.** Losing it makes every backup unreadable:
+
+```bash
+gpg --export-secret-keys --armor lumecav-backup@local > lumecav-backup-sec.asc
+# Store in password manager AND on an encrypted USB stick.
+```
+
+See `deploy/backup/restore.md` for decrypt and restore steps.
+
+## 5. Still to decide before real use
+
+- **Demo data and the demo clock.** The seed is the mockup's demo data and `app.horloge`
+  is pinned to 2026-09-13 with a simulation button. Going live means emptying the demo rows
+  and switching `app.aujourd_hui()` to the real date.
 - **Adapters.** Slack logs to the console, WordPress is a no-op, AI uses fixtures, files
-  stay in Supabase Storage (Drive is LU-20).
-- **Backups off the box.** A nightly dump already runs at 03:30 into
-  `/var/backups/lumecav` (14 days kept), on the same disk. Copy it elsewhere to survive
-  losing the VPS.
+  stay in Supabase Storage.
 
 ## n8n
 
@@ -81,9 +166,88 @@ version (edit `VERSION` in it; the runners image must match the n8n version).
 - **Secrets** in `/opt/lumecav/n8n/.env` (root only). `N8N_ENCRYPTION_KEY` encrypts every
   saved credential: losing it means re-entering them all. It is in the nightly backup.
 
-**When the domain exists:** add to the Caddyfile a site `n8n.<domain> { reverse_proxy
+**Workflow `LUMECAV · Lecture document (Mistral OCR)`** (`deploy/n8n/workflows/lecture-document.json`,
+imported with `n8n import:workflow` then `n8n publish:workflow --id=LumecavLectureOC` and a
+restart). POST `http://n8n:5678/webhook/lumecav/lecture` from inside the box, header
+`X-Lumecav-Secret` = `/opt/lumecav/n8n/lecture.secret`, body
+`{ type: devis | facture | etiquette, nom, mime, data: base64 }`. Answers in the CRM's own shapes
+(`FichierSimule`, `PhotoEtiquetteSimulee`). Uses the `mistral-key` credential; successful runs
+are not stored, so documents do not pile up in n8n. Tested 2026-09-23 on the files in
+`docs/test-files/`: all fields exact, blurred label answers `illisible`, missing or wrong
+secret answers 403. Not yet wired to the CRM (the AI driver still says `fixtures`).
+
+**When the domain exists:** add to the Caddyfile a site `n8n.{$LUMECAV_HOST} { reverse_proxy
 127.0.0.1:5678 }` (or expose only `/webhook/*` and keep the editor on the tunnel), then in
 `deploy/n8n/docker-compose.yml` set `N8N_HOST=n8n.<domain>`, `N8N_PROTOCOL=https`,
 `N8N_SECURE_COOKIE=true`, `N8N_PROXY_HOPS=1`, `WEBHOOK_URL=https://n8n.<domain>/`, and
 re-run the install script. WooCommerce and CRM SAV webhooks need that public HTTPS address.
 
+---
+
+## Runbook: applying all security changes to an existing VPS
+
+Run these steps in order. They assume the VPS is running the previous HTTP-only deployment.
+
+**Step 1: laptop key setup** (once, in elevated PowerShell)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\backup\setup-laptop.ps1
+```
+
+Follow the printed instructions to set a passphrase and back up the private key.
+
+**Step 2: copy the GPG public key to the VPS** (Git Bash)
+
+```bash
+ssh root@72.62.233.218 'mkdir -p /etc/lumecav && chmod 700 /etc/lumecav'
+scp -i ~/.ssh/lumecav_vps ~/.lumecav-backup/lumecav-backup-pub.asc \
+    root@72.62.233.218:/etc/lumecav/backup-pubkey.asc
+ssh root@72.62.233.218 'chmod 600 /etc/lumecav/backup-pubkey.asc'
+```
+
+**Step 3: redeploy** (Git Bash, from repo root)
+
+```bash
+bash deploy/deploy.sh root@72.62.233.218
+```
+
+This runs `remote-install.sh` which: updates the .env with TOTP and password settings,
+writes the backup script, updates the cron, and restarts Caddy with the HTTPS Caddyfile.
+
+**Step 4: verify TLS and headers**
+
+```bash
+# Certificate issued and valid:
+curl -I https://72-62-233-218.sslip.io/
+# Expected: HTTP/2 200, Strict-Transport-Security, X-Frame-Options, Content-Security-Policy headers.
+```
+
+**Step 5: verify the cron file**
+
+```bash
+ssh root@72.62.233.218 'cat /etc/cron.d/lumecav-backup'
+# Expected: 30 3 * * * root /opt/lumecav/bin/lumecav-backup.sh
+```
+
+**Step 6: trigger the first encrypted backup and verify**
+
+```bash
+ssh root@72.62.233.218 '/opt/lumecav/bin/lumecav-backup.sh && ls -lh /var/backups/lumecav/'
+# Expected: *.dump.gpg file (not *.sql.gz)
+```
+
+**Step 7: pull from the laptop and test-decrypt**
+
+```powershell
+Start-ScheduledTask -TaskName LumecavBackupPull
+# Wait a moment, then check %USERPROFILE%\LumecavBackups\ for *.gpg files.
+```
+
+```bash
+# In Git Bash: decrypt the database backup and check it is readable:
+gpg --decrypt ~/LumecavBackups/$(date +%F).dump.gpg | pg_restore --list | head -20
+```
+
+**Step 8: update bookmarks**
+
+Replace any saved `http://72.62.233.218` bookmarks with `https://72-62-233-218.sslip.io`.
