@@ -651,3 +651,78 @@ describe('ensemble modifiable, table par table', () => {
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Wave 6 NEW-10 and the 0707 C2 pass. Every call below fails before any write (a missing
+// grant, a guard, or an unknown line id), so this block changes nothing.
+// ---------------------------------------------------------------------------
+
+const LIGNE_ABSENTE = '00000000-0000-0000-0000-000000000000';
+
+async function appelRpc(jetonOuAnon: string, fn: string, args: Record<string, unknown>) {
+  const r = await fetch(`${API}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${jetonOuAnon}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const corps = (await r.json().catch(() => null)) as { code?: string; message?: string } | boolean | null;
+  return { ok: r.ok, corps };
+}
+
+describe('NEW-10 : aucune RPC exécutable par anon', () => {
+  // One RPC per migration family, each called with its real argument names so PostgREST
+  // resolves it and the refusal can only be the missing EXECUTE grant.
+  const RPCS: [string, Record<string, unknown>][] = [
+    ['aujourd_hui', {}],
+    ['c_annuler', { p_cmd_id: 'CMD-0000-000' }],
+    ['h_valider_controle', { p_ligne_id: LIGNE_ABSENTE }],
+    ['k_termine', { p_ligne_id: LIGNE_ABSENTE }],
+    ['m_scan_local', { p_sachet_id: 'X' }],
+    ['q_tache_fait', { p_tache_id: LIGNE_ABSENTE }],
+    ['retour', {}],
+    ['s_acces', { p_ecran: 'K', p_role: 'Jay', p_niveau: 'voir' }],
+    ['peut_voir_ecran', { p_ecran: 'U' }],
+  ];
+
+  for (const [fn, args] of RPCS) {
+    it(`anon reçoit 42501 sur ${fn}`, async () => {
+      const r = await appelRpc(ANON, fn, args);
+      expect(r.ok).toBe(false);
+      expect((r.corps as { code?: string }).code).toBe('42501');
+    });
+  }
+
+  it('un compte connecté atteint toujours la garde du corps de fonction', async () => {
+    const r = await appelRpc(jeton('Karol'), 'k_termine', { p_ligne_id: LIGNE_ABSENTE });
+    expect((r.corps as { message?: string }).message).toBe('Ligne introuvable');
+  });
+});
+
+describe('0707 : les gardes de K et de U lisent la matrice', () => {
+  it('peut_voir_ecran(U) suit la matrice semée, Admin compris', async () => {
+    const obtenu: Partial<Record<Role, unknown>> = {};
+    for (const role of ROLES) obtenu[role] = (await appelRpc(jeton(role), 'peut_voir_ecran', { p_ecran: 'U' })).corps;
+    expect(obtenu).toEqual({ Lukasz: true, Karol: true, LUMECAV: true, Gauthier: true, Jay: false, Admin: true });
+  });
+
+  // The same allow set as the role literals 0707 replaced, step by step: 'passe' means the
+  // guard let the caller through to the line lookup.
+  const ETAPES: [string, Record<string, unknown>, Role[]][] = [
+    ['k_nom_valide', { p_ligne_id: LIGNE_ABSENTE, p_ref_cbdoo: 'X' }, ['Lukasz', 'Gauthier', 'Admin']],
+    ['k_photos_ok', { p_ligne_id: LIGNE_ABSENTE }, ['Lukasz', 'Karol', 'Admin']],
+    ['k_proposer_prix', { p_ligne_id: LIGNE_ABSENTE, p_prix: {} }, ['Karol', 'Admin']],
+    ['k_valider_prix', { p_ligne_id: LIGNE_ABSENTE, p_prix: {} }, ['Lukasz', 'Admin']],
+    ['k_corriger_fiche', { p_ligne_id: LIGNE_ABSENTE, p_cible: 'Nom validé' }, ['Lukasz', 'Karol', 'Gauthier', 'Admin']],
+  ];
+
+  for (const [fn, args, passent] of ETAPES) {
+    it(`${fn} laisse passer ${passent.join(', ')}`, async () => {
+      const obtenu: Role[] = [];
+      for (const role of ROLES) {
+        const r = await appelRpc(jeton(role), fn, args);
+        if ((r.corps as { message?: string }).message === 'Ligne introuvable') obtenu.push(role);
+      }
+      expect(obtenu.sort()).toEqual([...passent].sort());
+    });
+  }
+});

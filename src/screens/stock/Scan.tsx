@@ -5,6 +5,7 @@ import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { toast } from '@/components/toastStore';
 import {
+  useAnnulerDernierScan,
   useCorrigerDernierOui,
   useListes,
   useRepondreNon,
@@ -15,6 +16,7 @@ import {
   useStockRefs,
 } from '@/hooks/stock';
 import type { LigneStockAffichee, SachetCandidat } from '@/hooks/stock';
+import { BandeauDerniers } from './Stock';
 
 /**
  * M. Scan. Port of `renderM`, mockup-v31-renders.js lines 732-758. Steps 95, 102, 105, 112.
@@ -58,6 +60,7 @@ export default function Scan({ embedded }: ScreenProps) {
   const repondreOui = useRepondreOui();
   const repondreNon = useRepondreNon();
   const corriger = useCorrigerDernierOui();
+  const annulerDernier = useAnnulerDernierScan();
 
   const [choix, setChoix] = useState('');
   const [resultat, setResultat] = useState<Resultat | null>(null);
@@ -66,6 +69,9 @@ export default function Scan({ embedded }: ScreenProps) {
   const [small, setSmall] = useState('');
   const [trim, setTrim] = useState('');
   const [dernierTraite, setDernierTraite] = useState<string | null>(null);
+  // Mockup `S.ui.mDernier`: the last bag scanned empty, overwritten by the next empty scan
+  // and cleared by a mode change. It is what "Annuler le dernier scan" acts on.
+  const [dernierScan, setDernierScan] = useState<string | null>(null);
 
   if (!peutVoir('M')) {
     return (
@@ -82,6 +88,7 @@ export default function Scan({ embedded }: ScreenProps) {
     setSachetResultat(null);
     setQuestion(null);
     setDernierTraite(null);
+    setDernierScan(null);
   }
 
   async function scanner() {
@@ -96,6 +103,7 @@ export default function Scan({ embedded }: ScreenProps) {
         setResultat(r);
         setSachetResultat(choix);
         setDernierTraite(null);
+        if (!r.refus) setDernierScan(choix);
         if (!r.refus && r.question) {
           setQuestion({ sachetId: choix, ref: r.ref ?? '', force: Boolean(r.force), reponse: null });
         } else {
@@ -151,6 +159,21 @@ export default function Scan({ embedded }: ScreenProps) {
     }
   }
 
+  async function annulerDernierScan() {
+    if (!dernierScan) return;
+    try {
+      await annulerDernier.mutateAsync(dernierScan);
+      setDernierScan(null);
+      setDernierTraite(null);
+      setResultat(null);
+      setSachetResultat(null);
+      setQuestion(null);
+      toast('Scan annulé');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Annulation impossible');
+    }
+  }
+
   const candidatsSansSachetResultat = candidats.filter((s) => !s.special);
 
   return (
@@ -164,6 +187,7 @@ export default function Scan({ embedded }: ScreenProps) {
           Sachet vide
         </button>
       </div>
+      <BandeauDerniers />
 
       {mode === 'local' ? (
         <>
@@ -198,6 +222,19 @@ export default function Scan({ embedded }: ScreenProps) {
             raison={question ? 'Réponds à la question du sachet précédent' : 'Aucun sachet'}
             onScanner={() => void scanner()}
           />
+          {/* Mockup renderM, Sachet vide mode, action A.mAnnulerDernier. */}
+          <Actions>
+            <Btn
+              kind="sec"
+              qui={['LUMECAV']}
+              col={102}
+              actif={Boolean(dernierScan)}
+              raison="Actif tant que rien d'autre n'a été scanné"
+              onClick={() => void annulerDernierScan()}
+            >
+              Annuler le dernier scan
+            </Btn>
+          </Actions>
         </Block>
       )}
 

@@ -10,6 +10,7 @@ import {
   suivi,
   suiviReception,
 } from '@/domain/parcours';
+import { transitionsFiche } from '@/domain/prix';
 import type {
   CommandeRow,
   Etape,
@@ -502,7 +503,7 @@ describe('correctionPour', () => {
     const c = correctionPour(parEtape(sv, 'Fournisseur validé'), sv.ctx);
     expect(c).toEqual({
       act: 'c_corriger_fournisseur',
-      args: { p_cmd_id: 'CMD-2026-014', p_aujourdhui: AUJOURDHUI },
+      args: { p_cmd_id: 'CMD-2026-014' },
       qui: ['Lukasz'],
     });
   });
@@ -722,6 +723,41 @@ describe('correctionPour', () => {
 
     expect(actions.size).toBe(13);
   });
+
+  // The actor lists on `transitionsFiche` (src/domain/prix.ts) drive the K nav badge. They
+  // must stay equal to the Parcours' own: each fiche step's `qui2` is the actor of the
+  // forward edge that completes it, each fiche correction's `qui` that of its backward edge.
+  it('fiche : qui2 et qui sont les acteurs de transitionsFiche', () => {
+    const acteurs = (id: string, a: string) => {
+      const arc = transitionsFiche.find((x) => x.id === id && x.a === a);
+      if (!arc) throw new Error('arc absent : ' + id + ' vers ' + a);
+      return [...arc.acteurs];
+    };
+
+    const sv = scenarioFiche({ statut: 'Caractéristiques remplies' });
+    const qui2 = (etape: string) => [...parEtape(sv, '[Lemon Haze] ' + etape).qui2];
+    expect(qui2('Nom validé')).toEqual(acteurs('k_nom_valide', 'Nom validé'));
+    expect(qui2('Fiche rédigée')).toEqual(acteurs('k_fiche_redigee', 'Fiche rédigée'));
+    expect(qui2('Photos OK')).toEqual(acteurs('k_photos_ok', 'Photos OK'));
+    expect(qui2('Prix proposés')).toEqual(acteurs('k_proposer_prix', 'proposé'));
+    expect(qui2('Prix validés')).toEqual(acteurs('k_valider_prix', 'validé'));
+    expect(qui2('En ligne')).toEqual(acteurs('k_en_ligne', 'En ligne'));
+    expect(qui2('Terminé')).toEqual(acteurs('k_termine', 'Terminé'));
+
+    const corrections: [Partial<FicheRow>, string, string, string][] = [
+      [{ statut: 'Nom validé' }, 'Nom validé', 'k_corriger_fiche', 'Caractéristiques remplies'],
+      [{ statut: 'Fiche rédigée' }, 'Fiche rédigée', 'k_corriger_fiche', 'Nom validé'],
+      [{ statut: 'Photos OK', prix_etat: 'à proposer' }, 'Photos OK', 'k_corriger_fiche', 'Fiche rédigée'],
+      [{ statut: 'Photos OK', prix_etat: 'proposé' }, 'Prix proposés', 'k_corriger_prix_proposes', 'à proposer'],
+      [{ statut: 'Photos OK', prix_etat: 'validé' }, 'Prix validés', 'k_corriger_prix_valides', 'proposé'],
+    ];
+    for (const [f, etape, id, a] of corrections) {
+      const s = scenarioFiche(f);
+      const c = correctionPour(parEtape(s, '[Lemon Haze] ' + etape), s.ctx);
+      expect(c?.act, etape).toBe(id);
+      expect([...(c?.qui ?? [])], etape).toEqual(acteurs(id, a));
+    }
+  });
 });
 
 /* =========================================================================
@@ -775,7 +811,7 @@ describe('les étapes sans correction', () => {
 describe('suiviReception', () => {
   it('émet la liste courte du colis et une seule étape actionnable', () => {
     const r = reception({ cmd_id: null, video: null });
-    const sv = suiviReception(r, SANS_JOURNAL);
+    const sv = suiviReception(r, SANS_JOURNAL, AUJOURDHUI);
     expect(sv.etapes.map((x) => x.etape)).toEqual([
       'Fiche colis REC-031',
       "Vidéo d'ouverture",
@@ -787,13 +823,13 @@ describe('suiviReception', () => {
 
   it('ajoute les photos et l évaluation quand le colis est un envoi d échantillons', () => {
     const r = reception({ cmd_id: null, echantillons: true, photos_echantillons: 'ech.jpg' });
-    const sv = suiviReception(r, SANS_JOURNAL);
+    const sv = suiviReception(r, SANS_JOURNAL, AUJOURDHUI);
     expect(sv.etapes.map((x) => x.kind)).toEqual(['fiche_colis', 'video', 'relier', 'photos_ech', 'ech_eval']);
   });
 
   it('exige la photo étiquette avant la vidéo', () => {
     const r = reception({ cmd_id: null, photo_etiquette: null, video: null });
-    const sv = suiviReception(r, SANS_JOURNAL);
+    const sv = suiviReception(r, SANS_JOURNAL, AUJOURDHUI);
     const video = parEtape(sv, "Vidéo d'ouverture");
     expect(prerequisU(video, sv.ctx)).toBe(false);
   });

@@ -12,7 +12,8 @@
  */
 
 import { STATUTS_FICHE, VARIATIONS } from './constants';
-import type { StatutFiche } from './constants';
+import type { Role, StatutFiche } from './constants';
+import { peutAgir } from './parcours';
 
 /** One of the six sale sizes in grams, from `VARIATIONS`. */
 export type TaillePrix = (typeof VARIATIONS)[number];
@@ -79,6 +80,13 @@ export type AxeArc = 'statut' | 'prix';
  * `k_corriger_fiche(ligne_id, cible)`, called with a different `cible` for each: PLAN.md
  * section 3, "write one generic k_corriger_fiche driven by a guard table, not five
  * hand-copied reversers." This array is that guard table.
+ *
+ * `acteurs` is whose step the edge is, as data rather than as a permission check. On an
+ * `avant` edge it is the Parcours' own `qui2` for the step that edge completes (the `QF`
+ * table in `parcours.ts`, plus `['Karol']` and `['Lukasz']` on the two price steps); on an
+ * `arriere` edge it is the `qui` `correctionPour` returns for that correction. Both twins
+ * are held equal by tests. What the server lets through is still the access matrix:
+ * migration 0707 maps each step to a screen of it.
  */
 export interface ArcFiche {
   id: string;
@@ -88,6 +96,8 @@ export interface ArcFiche {
   axe: AxeArc;
   de: StatutFiche | EtatPrix;
   a: StatutFiche | EtatPrix;
+  /** Whose step this is. See above: data, never a screen permission. */
+  acteurs: readonly Role[];
   /** Legal to fire from this state right now? */
   guard: (etat: EtatFiche) => boolean;
 }
@@ -100,6 +110,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'statut',
     de: 'Caractéristiques remplies',
     a: 'Nom validé',
+    acteurs: ['Gauthier'],
     guard: (e) => e.statut === 'Caractéristiques remplies',
   },
   {
@@ -109,6 +120,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'statut',
     de: 'Nom validé',
     a: 'Caractéristiques remplies',
+    acteurs: ['Gauthier', 'Lukasz'],
     // "sheet not yet written": the next step (Fiche rédigée) must not have started.
     guard: (e) => e.statut === 'Nom validé',
   },
@@ -119,6 +131,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'statut',
     de: 'Nom validé',
     a: 'Fiche rédigée',
+    acteurs: ['Gauthier'],
     guard: (e) => e.statut === 'Nom validé',
   },
   {
@@ -128,6 +141,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'statut',
     de: 'Fiche rédigée',
     a: 'Nom validé',
+    acteurs: ['Gauthier', 'Lukasz'],
     // "exact status match".
     guard: (e) => e.statut === 'Fiche rédigée',
   },
@@ -138,6 +152,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'statut',
     de: 'Fiche rédigée',
     a: 'Photos OK',
+    acteurs: ['Karol'],
     guard: (e) => e.statut === 'Fiche rédigée',
   },
   {
@@ -147,6 +162,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'statut',
     de: 'Photos OK',
     a: 'Fiche rédigée',
+    acteurs: ['Karol', 'Lukasz'],
     // Only while the price proposal has not started: prix_etat = 'à proposer'.
     guard: (e) => e.statut === 'Photos OK' && e.prixEtat === 'à proposer',
   },
@@ -157,6 +173,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'statut',
     de: 'Photos OK',
     a: 'En ligne',
+    acteurs: ['Karol'],
     guard: (e) => e.statut === 'Photos OK' && e.prixEtat === 'validé',
   },
   {
@@ -166,6 +183,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'statut',
     de: 'En ligne',
     a: 'Terminé',
+    acteurs: ['Karol'],
     guard: (e) => e.statut === 'En ligne',
   },
   {
@@ -175,7 +193,10 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'prix',
     de: 'à proposer',
     a: 'proposé',
-    guard: (e) => e.prixEtat === 'à proposer',
+    acteurs: ['Karol'],
+    // `prix_etat` is 'à proposer' from the sheet's creation, so the status is what says the
+    // price step has actually been reached. Same guard as k_proposer_prix since 0707.
+    guard: (e) => e.statut === 'Photos OK' && e.prixEtat === 'à proposer',
   },
   {
     id: 'k_corriger_prix_proposes',
@@ -184,6 +205,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'prix',
     de: 'proposé',
     a: 'à proposer',
+    acteurs: ['Karol', 'Lukasz'],
     guard: (e) => e.prixEtat === 'proposé',
   },
   {
@@ -193,6 +215,7 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'prix',
     de: 'proposé',
     a: 'validé',
+    acteurs: ['Lukasz'],
     guard: (e) => e.prixEtat === 'proposé',
   },
   {
@@ -202,10 +225,30 @@ export const transitionsFiche: readonly ArcFiche[] = [
     axe: 'prix',
     de: 'validé',
     a: 'proposé',
+    acteurs: ['Lukasz'],
     // "not yet live": statut has not reached En ligne or Terminé.
     guard: (e) => e.prixEtat === 'validé' && e.statut !== 'En ligne' && e.statut !== 'Terminé',
   },
 ];
+
+/* ---------- the K nav badge ---------- */
+
+/**
+ * Port of the mockup's `aFaire('K')` (line 1603), from `transitionsFiche` instead of from
+ * role names: a sheet counts for a person when a forward edge is legal from its state right
+ * now and the step is theirs. Against the mockup's three role branches this gives the same
+ * numbers: Gauthier on Caractéristiques remplies and Nom validé, Karol on Fiche rédigée,
+ * En ligne and Photos OK with prices not proposed, Lukasz on proposed prices, and Admin the
+ * sum (`peutAgir` lets Admin act on every step, and no state enables two forward edges).
+ *
+ * `fiches` should be the kanban's own list; a Terminé sheet counts for nobody, so the
+ * mockup's 30-day archive filter does not change the result.
+ */
+export function aFaireFiches(fiches: readonly EtatFiche[], role: string | null | undefined): number {
+  return fiches.filter((e) =>
+    transitionsFiche.some((arc) => arc.sens === 'avant' && arc.guard(e) && peutAgir(arc.acteurs, role)),
+  ).length;
+}
 
 /** Re-exported so a caller only needs this module to walk the ladder in order. */
 export { STATUTS_FICHE };

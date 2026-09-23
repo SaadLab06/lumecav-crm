@@ -172,6 +172,70 @@ export function useReceptionLiee(cmdId: string | undefined) {
   });
 }
 
+/**
+ * C3's "Réceptions" key, mockup line 1824: every parcel linked to the order, in creation
+ * order. Keyed under `reception` so every reception write refreshes it (wave 6 W6-3).
+ */
+export function useReceptionsCommande(cmdId: string | undefined) {
+  return useQuery({
+    queryKey: ['reception', 'de-commande-c3', cmdId ?? ''],
+    queryFn: async (): Promise<{ id: string; date_reception: string }[]> => {
+      const { data, error } = await supabase
+        .from('reception')
+        .select('id, date_reception')
+        .eq('cmd_id', cmdId!)
+        .order('id');
+      if (error) throw error;
+      return data;
+    },
+    enabled: Boolean(cmdId),
+  });
+}
+
+/**
+ * C1's "dernier Prix d'achat / g connu" column, mockup line 1760, keyed by Réf.
+ * Fournisseur. The mockup freezes `dernier` into `comparaisons` at the Valider des lignes
+ * click (`calcComparaisons`, helpers line 182); `b3_valider_lignes` stores only the result,
+ * so this re-derives it the way `dernierAchat` does: same supplier, same reference, a batch
+ * on record, another order, the most recent by creation. Orders created after this one are
+ * left out, since they did not exist at the click (wave 6 W6-1).
+ */
+export function useDerniersPrix(c: Commande | undefined) {
+  return useQuery({
+    queryKey: [...CLE_COMMANDE(c?.id ?? ''), 'derniers-prix'],
+    queryFn: async (): Promise<Record<string, number | null>> => {
+      const { data: cmds, error } = await supabase
+        .from('commande_lisible')
+        .select('id, date_creation')
+        .eq('fournisseur_id', c!.fournisseur_id!)
+        .neq('id', c!.id)
+        .returns<Pick<Commande, 'id' | 'date_creation'>[]>();
+      if (error) throw error;
+      const rang = new Map(
+        cmds
+          .filter((x) => x.date_creation < c!.date_creation || (x.date_creation === c!.date_creation && x.id < c!.id))
+          .map((x) => [x.id, x.date_creation + ' ' + x.id]),
+      );
+      if (!rang.size) return {};
+      const { data: lignes, error: eL } = await supabase
+        .from('ligne_lisible')
+        .select('cmd_id, ref_fournisseur, prix_achat_g')
+        .in('cmd_id', [...rang.keys()])
+        .not('batch', 'is', null)
+        .returns<Pick<Ligne, 'cmd_id' | 'ref_fournisseur' | 'prix_achat_g'>[]>();
+      if (eL) throw eL;
+      const meilleur = new Map<string, { cle: string; prix: number | null }>();
+      for (const l of lignes) {
+        const cle = rang.get(l.cmd_id)!;
+        const avant = meilleur.get(l.ref_fournisseur);
+        if (!avant || cle > avant.cle) meilleur.set(l.ref_fournisseur, { cle, prix: l.prix_achat_g });
+      }
+      return Object.fromEntries([...meilleur].map(([ref, m]) => [ref, m.prix]));
+    },
+    enabled: Boolean(c?.id && c.fournisseur_id),
+  });
+}
+
 /* ---------------------------------------------------------------------------
  * Mutations. Every one invalidates the lists and the one order it touched; a mutation
  * that also creates/edits a fournisseur invalidates that list too.

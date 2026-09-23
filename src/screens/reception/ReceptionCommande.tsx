@@ -10,6 +10,8 @@ import {
   useGEchNombre,
   useGEchPhoto,
   useGPresence,
+  useLigneControle,
+  useReception,
   useReceptionDeCommande,
   useReceptionsLiees,
   useVideo,
@@ -146,6 +148,64 @@ function ReceptionOuverte({ recId, embedded }: { recId: string } & ScreenProps) 
         </Kv>
       </Block>
     </>
+  );
+}
+
+/*
+ * Screen U's `renderEtapeU` (mockup lines 2650 to 2655) shows one of G's three blocks per
+ * step: `renderGVideo`, `renderGEch` or one `renderGLigne`. These wrappers take ids, read
+ * the row with the hooks F and H already use, and render the very components G stacks
+ * below, so there is one implementation of each block.
+ */
+
+/** Step 33, mockup line 2650. The parcel is filmed before it is linked, hence F's right
+ *  counts as well as G's, and "en cours" holds while there is no order yet. */
+export function BlocVideo({ recId, statutCommande }: { recId: string; statutCommande?: string }) {
+  const { peutModifier } = useAcces();
+  const { data } = useReception(recId);
+  if (!data) return null;
+  const r = data.reception;
+  return (
+    <Video
+      r={r}
+      peut={peutModifier('G') || peutModifier('F')}
+      enCours={!r.cmd_id || statutCommande === 'Réception en cours'}
+    />
+  );
+}
+
+/** Step 37, mockup line 2651: the samples question once the video exists. */
+export function BlocEchantillons({ recId }: { recId: string }) {
+  const { peutModifier } = useAcces();
+  const { data } = useReception(recId);
+  if (!data) return null;
+  const r = data.reception;
+  return r.video ? (
+    <Echantillons r={r} peut={peutModifier('G')} />
+  ) : (
+    <Block ro>
+      <Empty>Après la vidéo.</Empty>
+    </Block>
+  );
+}
+
+/** Steps 35 and 38, mockup line 2655: one product line, in its own block. */
+export function BlocLigneG({ ligneId, recId }: { ligneId: string; recId?: string }) {
+  const navigate = useNavigate();
+  const { peutModifier } = useAcces();
+  const { data } = useLigneControle(ligneId);
+  if (!data) return null;
+  const peut = peutModifier('G');
+  const l = data.ligne;
+  return (
+    <Block ro={!peut}>
+      <LigneG
+        l={l}
+        recId={recId ?? data.reception?.id ?? ''}
+        peut={peut}
+        onControler={() => navigate(`/controle/${l.id}`)}
+      />
+    </Block>
   );
 }
 

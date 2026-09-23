@@ -81,12 +81,16 @@ Deno.serve(async (req: Request) => {
   const role: string | null = profil?.role ?? null;
   if (!role) return reponse({ message: 'Profil introuvable' }, 403);
 
-  const { data: acces } = await db.from('acces').select('niveau').eq('ecran', 'U').eq('role', role).maybeSingle();
-  const voitU = role === 'Admin' || (acces?.niveau ?? 'rien') !== 'rien';
-  if (!voitU) return reponse({ message: 'Écran U · Parcours non accessible' }, 403);
+  // Asked of the matrix with the caller's own JWT: app.peut_voir('U'), Admin rule included,
+  // the same function every RLS policy reads. Never a role name (decision C2, NEW-9).
+  const { data: voitU } = await clientUtilisateur.rpc('peut_voir_ecran', { p_ecran: 'U' });
+  if (voitU !== true) return reponse({ message: 'Écran U · Parcours non accessible' }, 403);
 
+  // One clock, the database's. No fallback to the host clock: without the app date the
+  // step list would be computed against the wrong day, so refuse instead (NEW-5).
   const { data: dateDuJour } = await db.rpc('aujourd_hui');
-  const aujourdhui: string = (dateDuJour as string) ?? new Date().toISOString().slice(0, 10);
+  if (typeof dateDuJour !== 'string') return reponse({ message: 'Date du jour introuvable' }, 500);
+  const aujourdhui: string = dateDuJour;
 
   let corps: { id?: string; liste?: boolean } = {};
   try {
@@ -108,7 +112,7 @@ async function unParcours(db: Db, role: string, id: string, aujourdhui: string) 
     const { data: r } = await db.from('reception').select('*').eq('id', id).maybeSingle();
     if (!r) return { message: 'Réception introuvable' };
     const { data: journal } = await db.from('journal').select('*').eq('reception_id', id);
-    const sv = suiviReception(r as unknown as ReceptionRow, (journal ?? []) as unknown as JournalRow[]);
+    const sv = suiviReception(r as unknown as ReceptionRow, (journal ?? []) as unknown as JournalRow[], aujourdhui);
     return {
       id,
       type: 'reception',
@@ -192,7 +196,7 @@ async function liste(db: Db, role: string, aujourdhui: string) {
     .filter((r) => !r.cmd_id && (!r.echantillons || !r.photos_echantillons))
     .sort((a, b) => (a.id < b.id ? 1 : -1))
     .map((r) => {
-      const sv = suiviReception(r, toutJournal.filter((j) => j.objet === 'Réception ' + r.id));
+      const sv = suiviReception(r, toutJournal.filter((j) => j.objet === 'Réception ' + r.id), aujourdhui);
       return {
         id: r.id,
         type: 'reception' as const,

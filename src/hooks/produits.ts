@@ -62,34 +62,24 @@ export interface FicheProduit {
 
 const SELECT_FICHE = `
   ligne_id, statut, statut_depuis, thread, lien_wp, id_woo, prix, prix_etat,
-  prix_propose_par, prix_valide_par, prix_date, verif_ia, controle2, version,
-  ligne:ligne_id (
-    id, cmd_id, ref_fournisseur, batch, ref_cbdoo, categorie, caracteristiques,
-    photo_produit, prix_achat_g, nom_propose_id,
-    nom_propose:nom_propose_id ( nom, origine ),
-    commande:cmd_id ( id, fournisseur_id, fournisseur:fournisseur_id ( nom ) )
-  )
+  prix_propose_par, prix_valide_par, prix_date, verif_ia, controle2, version
 `;
 
-// The row shape PostgREST actually returns for SELECT_FICHE, before this module reshapes
-// it into FicheProduit. Kept local and cast at the boundary (`.returns<T>()`) rather than
-// fought out of supabase-js's generated-type inference for a three-level embed.
-interface LigneEmbarquee {
-  id: string;
-  cmd_id: string;
-  ref_fournisseur: string;
-  batch: string | null;
-  ref_cbdoo: string | null;
-  categorie: string | null;
-  caracteristiques: Record<string, string> | null;
-  photo_produit: string | null;
-  prix_achat_g: number | null;
-  nom_propose_id: string | null;
-  nom_propose: { nom: string; origine: string | null } | null;
-  commande: { id: string; fournisseur_id: string | null; fournisseur: { nom: string } | null } | null;
-}
+const SELECT_LIGNE = `
+  id, cmd_id, ref_fournisseur, batch, ref_cbdoo, categorie, caracteristiques,
+  photo_produit, prix_achat_g, nom_propose_id
+`;
 
-interface FicheEmbarquee {
+// The row shapes PostgREST returns for the three reads below, cast at the boundary with
+// `.returns<T>()`: the views carry no generated relationship types to infer from.
+//
+// Why three reads and not one embed (review-wave8 R8-2): an embed such as
+// `fiche_produit?select=*,ligne:ligne_id(...)` resolves through the foreign key against the
+// base `ligne` and `commande` tables, whose select policies need `peut_voir('A')`. Gauthier
+// reads `fiche_produit` (K) but not A, so the embed came back null and `aplatir` threw on
+// `f.ligne.id` the first time a sheet existed. `ligne_lisible` and `commande_lisible` are
+// readable by everyone signed in and redact the sensitive columns themselves.
+interface FicheLue {
   ligne_id: string;
   statut: StatutFiche;
   statut_depuis: string | null;
@@ -104,10 +94,73 @@ interface FicheEmbarquee {
   verif_ia: { points: string[]; date: string; relance?: boolean } | null;
   controle2: { points: string[]; date: string; relance?: boolean } | null;
   version: number;
-  ligne: LigneEmbarquee;
 }
 
-function aplatir(f: FicheEmbarquee): FicheProduit {
+interface LigneLue {
+  id: string;
+  cmd_id: string | null;
+  ref_fournisseur: string | null;
+  batch: string | null;
+  ref_cbdoo: string | null;
+  categorie: string | null;
+  caracteristiques: Record<string, string> | null;
+  photo_produit: string | null;
+  prix_achat_g: number | null;
+  nom_propose_id: string | null;
+}
+
+interface NomLu {
+  id: string;
+  nom: string;
+  origine: string | null;
+}
+
+interface CommandeLue {
+  id: string;
+  fournisseur: { nom: string } | null;
+}
+
+/**
+ * Reads the given sheets' lines, proposed names and orders, and flattens each sheet. Every
+ * lookup is null-safe: a row the caller cannot read (a name without O, a supplier without
+ * C or D) leaves its field empty instead of dropping the sheet or throwing.
+ */
+async function completer(fiches: readonly FicheLue[]): Promise<FicheProduit[]> {
+  if (fiches.length === 0) return [];
+
+  const { data: lignes, error: eLignes } = await supabase
+    .from('ligne_lisible')
+    .select(SELECT_LIGNE)
+    .in('id', fiches.map((f) => f.ligne_id))
+    .returns<LigneLue[]>();
+  if (eLignes) throw new Error(eLignes.message);
+  const parLigne = new Map((lignes ?? []).map((l) => [l.id, l]));
+
+  const idsNoms = [...new Set((lignes ?? []).map((l) => l.nom_propose_id).filter((x): x is string => !!x))];
+  const idsCmd = [...new Set((lignes ?? []).map((l) => l.cmd_id).filter((x): x is string => !!x))];
+
+  const [noms, commandes] = await Promise.all([
+    idsNoms.length
+      ? supabase.from('nom_propose').select('id, nom, origine').in('id', idsNoms).returns<NomLu[]>()
+      : Promise.resolve({ data: [] as NomLu[], error: null }),
+    idsCmd.length
+      ? supabase.from('commande_lisible').select('id, fournisseur(nom)').in('id', idsCmd).returns<CommandeLue[]>()
+      : Promise.resolve({ data: [] as CommandeLue[], error: null }),
+  ]);
+  if (noms.error) throw new Error(noms.error.message);
+  if (commandes.error) throw new Error(commandes.error.message);
+  const parNom = new Map((noms.data ?? []).map((n) => [n.id, n]));
+  const parCmd = new Map((commandes.data ?? []).map((c) => [c.id, c]));
+
+  return fiches.map((f) => {
+    const l = parLigne.get(f.ligne_id);
+    const nom = l?.nom_propose_id ? parNom.get(l.nom_propose_id) : undefined;
+    const cmd = l?.cmd_id ? parCmd.get(l.cmd_id) : undefined;
+    return aplatir(f, l, nom, cmd);
+  });
+}
+
+function aplatir(f: FicheLue, l: LigneLue | undefined, nom: NomLu | undefined, cmd: CommandeLue | undefined): FicheProduit {
   return {
     ligneId: f.ligne_id,
     statut: f.statut,
@@ -124,35 +177,37 @@ function aplatir(f: FicheEmbarquee): FicheProduit {
     controle2: f.controle2,
     version: f.version,
     ligne: {
-      id: f.ligne.id,
-      cmdId: f.ligne.cmd_id,
-      refFournisseur: f.ligne.ref_fournisseur,
-      batch: f.ligne.batch,
-      refCbdoo: f.ligne.ref_cbdoo,
-      categorie: f.ligne.categorie,
-      caracteristiques: f.ligne.caracteristiques,
-      photoProduit: f.ligne.photo_produit,
-      prixAchatG: f.ligne.prix_achat_g,
-      nomPropose: f.ligne.nom_propose,
-      commandeId: f.ligne.commande?.id ?? f.ligne.cmd_id,
-      fournisseurNom: f.ligne.commande?.fournisseur?.nom ?? '',
+      id: l?.id ?? f.ligne_id,
+      cmdId: l?.cmd_id ?? '',
+      refFournisseur: l?.ref_fournisseur ?? '',
+      batch: l?.batch ?? null,
+      refCbdoo: l?.ref_cbdoo ?? null,
+      categorie: l?.categorie ?? null,
+      caracteristiques: l?.caracteristiques ?? null,
+      photoProduit: l?.photo_produit ?? null,
+      prixAchatG: l?.prix_achat_g ?? null,
+      nomPropose: nom ? { nom: nom.nom, origine: nom.origine } : null,
+      commandeId: cmd?.id ?? l?.cmd_id ?? '',
+      fournisseurNom: cmd?.fournisseur?.nom ?? '',
     },
   };
 }
 
 export const CLE_FICHES_PRODUIT = ['fiches-produit'] as const;
 
-/** The whole kanban: every `fiche_produit` row, across every `statut_fiche`. */
-export function useFichesProduit() {
+/**
+ * The whole kanban: every `fiche_produit` row, across every `statut_fiche`. `actif` lets
+ * the nav badge share this query (and its cache) without firing it for someone who cannot
+ * see K.
+ */
+export function useFichesProduit(actif = true) {
   return useQuery({
     queryKey: CLE_FICHES_PRODUIT,
+    enabled: actif,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('fiche_produit')
-        .select(SELECT_FICHE)
-        .returns<FicheEmbarquee[]>();
+      const { data, error } = await supabase.from('fiche_produit').select(SELECT_FICHE).returns<FicheLue[]>();
       if (error) throw new Error(error.message);
-      return (data ?? []).map(aplatir);
+      return completer(data ?? []);
     },
   });
 }
@@ -168,9 +223,11 @@ export function useFicheProduit(ligneId: string | null | undefined) {
         .select(SELECT_FICHE)
         .eq('ligne_id', ligneId as string)
         .maybeSingle()
-        .returns<FicheEmbarquee>();
+        .returns<FicheLue>();
       if (error) throw new Error(error.message);
-      return data ? aplatir(data) : null;
+      if (!data) return null;
+      const [fiche] = await completer([data]);
+      return fiche ?? null;
     },
   });
 }

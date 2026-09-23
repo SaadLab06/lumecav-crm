@@ -512,6 +512,18 @@ export function usePhotosEch() {
   }));
 }
 
+/**
+ * Step 32, the "Nombre d'échantillons" of a samples-only parcel (mockup `A.fEchNombre`,
+ * actions line 429), which `ech_evaluer` reads as `reception.ech_nombre`. No migration
+ * writes that column yet: `f_ech_nombre` is requested in docs/fix-laneA-wave8.md.
+ */
+export function useFEchNombre() {
+  return useM<{ receptionId: string; nombre: number }>('f_ech_nombre', (a) => ({
+    p_reception_id: a.receptionId,
+    p_nombre: a.nombre,
+  }));
+}
+
 export function useRelier() {
   return useM<{ receptionId: string; cmdId: string }>('relier', (a) => ({
     p_reception_id: a.receptionId,
@@ -564,6 +576,16 @@ export function useGAnalyseFichier() {
     p_ligne_id: a.ligneId,
     p_fichier: a.fichier,
   }));
+}
+
+/**
+ * Step 35, "Pas reçu" on a line whose parcel never came (mockup `A.cPasRecu`, actions line
+ * 582): sets `Prêt à produire ?` to `Pas reçu`, retires the `absent` task and runs the
+ * closing check. No migration carries it yet: `c_pas_recu` is requested in
+ * docs/fix-laneA-wave8.md.
+ */
+export function usePasRecu() {
+  return useM<{ ligneId: string }>('c_pas_recu', (a) => ({ p_ligne_id: a.ligneId }));
 }
 
 /* ---------------------------------------------------------------------------

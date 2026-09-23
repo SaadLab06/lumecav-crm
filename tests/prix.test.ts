@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ETATS_PRIX,
   SEUIL_STATUT_ORANGE,
+  aFaireFiches,
   joursDepuisStatut,
   peutMettreEnLigne,
   prixComplets,
@@ -8,7 +10,7 @@ import {
   transitionsFiche,
 } from '@/domain/prix';
 import type { EtatFiche, Prix } from '@/domain/prix';
-import { VARIATIONS } from '@/domain/constants';
+import { STATUTS_FICHE, VARIATIONS } from '@/domain/constants';
 
 /**
  * Pure functions only, no DB and no React: reads `src/domain/prix.ts` in isolation, the
@@ -137,10 +139,14 @@ describe('transitionsFiche', () => {
     expect(a.guard(etat({ statut: 'Photos OK' }))).toBe(false);
   });
 
-  it('k_proposer_prix fires only from à proposer', () => {
+  it('k_proposer_prix fires only from à proposer, and only once the sheet is at Photos OK', () => {
     const a = arc('k_proposer_prix', 'avant');
-    expect(a.guard(etat({ prixEtat: 'à proposer' }))).toBe(true);
-    expect(a.guard(etat({ prixEtat: 'proposé' }))).toBe(false);
+    expect(a.guard(etat({ statut: 'Photos OK', prixEtat: 'à proposer' }))).toBe(true);
+    expect(a.guard(etat({ statut: 'Photos OK', prixEtat: 'proposé' }))).toBe(false);
+    // prix_etat defaults to 'à proposer' from the sheet's creation (0005): the status is
+    // what says the price step has been reached. Same guard as k_proposer_prix in 0707.
+    expect(a.guard(etat({ statut: 'Caractéristiques remplies', prixEtat: 'à proposer' }))).toBe(false);
+    expect(a.guard(etat({ statut: 'Fiche rédigée', prixEtat: 'à proposer' }))).toBe(false);
   });
 
   it('k_corriger_prix_proposes fires only from proposé', () => {
@@ -161,6 +167,59 @@ describe('transitionsFiche', () => {
     expect(a.guard(etat({ statut: 'En ligne', prixEtat: 'validé' }))).toBe(false);
     expect(a.guard(etat({ statut: 'Terminé', prixEtat: 'validé' }))).toBe(false);
     expect(a.guard(etat({ statut: 'Photos OK', prixEtat: 'proposé' }))).toBe(false);
+  });
+});
+
+describe('aFaireFiches, the K nav badge', () => {
+  /** The mockup's `aFaire('K')`, line 1603, transcribed with its role branches. */
+  function aFaireMaquette(fiches: EtatFiche[], r: string): number {
+    let n = 0;
+    if (r === 'Gauthier' || r === 'Admin')
+      n += fiches.filter((x) => ['Caractéristiques remplies', 'Nom validé'].includes(x.statut)).length;
+    if (r === 'Karol' || r === 'Admin')
+      n += fiches.filter(
+        (x) => ['Fiche rédigée', 'En ligne'].includes(x.statut) || (x.statut === 'Photos OK' && x.prixEtat !== 'proposé'),
+      ).length;
+    if (r === 'Lukasz' || r === 'Admin') n += fiches.filter((x) => x.prixEtat === 'proposé').length;
+    return n;
+  }
+
+  // Every state the product sheet ladder can actually reach: the price axis only moves once
+  // the sheet is at Photos OK, and a sheet only goes live with validated prices.
+  const atteignables: EtatFiche[] = [
+    { statut: 'Caractéristiques remplies', prixEtat: 'à proposer' },
+    { statut: 'Nom validé', prixEtat: 'à proposer' },
+    { statut: 'Fiche rédigée', prixEtat: 'à proposer' },
+    { statut: 'Photos OK', prixEtat: 'à proposer' },
+    { statut: 'Photos OK', prixEtat: 'proposé' },
+    { statut: 'Photos OK', prixEtat: 'validé' },
+    { statut: 'En ligne', prixEtat: 'validé' },
+    { statut: 'Terminé', prixEtat: 'validé' },
+  ];
+
+  for (const role of ['Lukasz', 'Karol', 'LUMECAV', 'Gauthier', 'Jay', 'Admin']) {
+    it(`gives ${role} the mockup's count, state by state and in total`, () => {
+      for (const e of atteignables) expect(aFaireFiches([e], role), `${e.statut} / ${e.prixEtat}`).toBe(aFaireMaquette([e], role));
+      expect(aFaireFiches(atteignables, role)).toBe(aFaireMaquette(atteignables, role));
+    });
+  }
+
+  it('counts nothing without a role', () => {
+    expect(aFaireFiches(atteignables, null)).toBe(0);
+  });
+
+  it('never enables two forward edges in a reachable state, so Admin is a plain count', () => {
+    for (const e of atteignables) {
+      const avant = transitionsFiche.filter((a) => a.sens === 'avant' && a.guard(e));
+      expect(avant.length, `${e.statut} / ${e.prixEtat}`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('lists every reachable state', () => {
+    // A new status or price state must be added to `atteignables` above, or the parity
+    // tests stop covering it.
+    expect(new Set(atteignables.map((e) => e.statut))).toEqual(new Set(STATUTS_FICHE));
+    expect(new Set(atteignables.map((e) => e.prixEtat))).toEqual(new Set(ETATS_PRIX));
   });
 });
 

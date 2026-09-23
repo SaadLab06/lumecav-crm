@@ -73,7 +73,7 @@ export function useJourSuivant() {
 
 /* ---------- raw rows, fetched in bulk and combined client side ---------- */
 
-interface MouvementRow {
+export interface MouvementRow {
   ref_cbdoo: string;
   batch: string | null;
   sachet_id: string | null;
@@ -102,6 +102,8 @@ interface SachetRow {
   vide_le: string | null;
   ferme_oui: string | null;
   special: string | null;
+  /** Set once the last bag's remainder was weighed (step 115): mockup `x.restePese`. */
+  reste_pese: unknown;
 }
 
 interface VenteRow {
@@ -141,6 +143,8 @@ interface LigneStockRow {
   grammage_sachet: number | null;
   repartition: { local?: number; box?: number; par?: string; quand?: string } | null;
   etiquettes_imprimees: string | null;
+  date_creation_ligne: string | null;
+  created_at: string;
   fournisseur_nom: string | null;
 }
 
@@ -173,7 +177,7 @@ function useSachets() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('sachet')
-        .select('id, ligne_id, batch, n, total, poids_g, ref_cbdoo, qr, lieu, emplacement, plan_id, vide_le, ferme_oui, special');
+        .select('id, ligne_id, batch, n, total, poids_g, ref_cbdoo, qr, lieu, emplacement, plan_id, vide_le, ferme_oui, special, reste_pese');
       if (error) throw new Error(error.message);
       return (data ?? []) as SachetRow[];
     },
@@ -209,7 +213,7 @@ function useReferences() {
 }
 
 /**
- * The projected row `useLignesStock` reads, before the fournisseur join is flattened.
+ * The projected row `useLignesStock` reads, before the fournisseur name is merged in.
  *
  * Typed explicitly because the read goes through `ligne_lisible` (migration 0704), and a
  * view column is always nullable to the type generator: Postgres cannot prove NOT NULL
@@ -219,7 +223,37 @@ function useReferences() {
  */
 interface LigneStockSelect extends Omit<LigneStockRow, 'fournisseur_nom' | 'repartition'> {
   repartition: unknown;
-  commande: { fournisseur: { nom: string } | null } | null;
+}
+
+/**
+ * Supplier name per order id, for the lines read from `ligne_lisible`.
+ *
+ * Two plain reads merged here, the way `src/hooks/reception.ts` does it, rather than a
+ * `commande:cmd_id ( fournisseur:fournisseur_id ( nom ) )` embed: PostgREST resolves an
+ * embed through the FK, so from `ligne_lisible` it joins the base `commande` table, whose
+ * SELECT policy needs screen A, and LUMECAV got an empty supplier name (wave 8 R8-1).
+ * `commande_lisible` has no row filter and `fournisseur` is readable with screen C, which
+ * LUMECAV, Karol and Lukasz all have.
+ */
+async function fournisseursParCommande(cmdIds: readonly string[]): Promise<Map<string, string>> {
+  if (!cmdIds.length) return new Map();
+  const [{ data: commandes, error: eC }, { data: fournisseurs, error: eF }] = await Promise.all([
+    supabase
+      .from('commande_lisible')
+      .select('id, fournisseur_id')
+      .in('id', [...new Set(cmdIds)])
+      .returns<{ id: string; fournisseur_id: string | null }[]>(),
+    supabase.from('fournisseur').select('id, nom'),
+  ]);
+  if (eC) throw new Error(eC.message);
+  if (eF) throw new Error(eF.message);
+  const nomParId = new Map((fournisseurs ?? []).map((f) => [f.id, f.nom]));
+  const resultat = new Map<string, string>();
+  for (const c of commandes ?? []) {
+    const nom = c.fournisseur_id ? nomParId.get(c.fournisseur_id) : undefined;
+    if (nom) resultat.set(c.id, nom);
+  }
+  return resultat;
 }
 
 function useLignesStock() {
@@ -229,29 +263,50 @@ function useLignesStock() {
       const { data, error } = await supabase
         .from('ligne_lisible')
         .select(
-          'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, prix_achat_g, grammage_sachet, repartition, etiquettes_imprimees, commande:cmd_id ( fournisseur:fournisseur_id ( nom ) )',
+          'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, prix_achat_g, grammage_sachet, repartition, etiquettes_imprimees, date_creation_ligne, created_at',
         )
         .not('batch', 'is', null)
         .returns<LigneStockSelect[]>();
       if (error) throw new Error(error.message);
-      return (data ?? []).map((l) => {
-        const commande = l.commande as { fournisseur: { nom: string } | null } | null;
-        return {
-          id: l.id,
-          cmd_id: l.cmd_id,
-          ref_fournisseur: l.ref_fournisseur,
-          ref_cbdoo: l.ref_cbdoo,
-          batch: l.batch,
-          categorie: l.categorie,
-          prix_achat_g: l.prix_achat_g,
-          grammage_sachet: l.grammage_sachet,
-          repartition: l.repartition as LigneStockRow['repartition'],
-          etiquettes_imprimees: l.etiquettes_imprimees,
-          fournisseur_nom: commande?.fournisseur?.nom ?? null,
-        } satisfies LigneStockRow;
-      });
+      const lignes = data ?? [];
+      const fournisseurs = await fournisseursParCommande(lignes.map((l) => l.cmd_id));
+      return lignes.map(
+        (l) =>
+          ({
+            id: l.id,
+            cmd_id: l.cmd_id,
+            ref_fournisseur: l.ref_fournisseur,
+            ref_cbdoo: l.ref_cbdoo,
+            batch: l.batch,
+            categorie: l.categorie,
+            prix_achat_g: l.prix_achat_g,
+            grammage_sachet: l.grammage_sachet,
+            repartition: l.repartition as LigneStockRow['repartition'],
+            etiquettes_imprimees: l.etiquettes_imprimees,
+            date_creation_ligne: l.date_creation_ligne,
+            created_at: l.created_at,
+            fournisseur_nom: fournisseurs.get(l.cmd_id) ?? null,
+          }) satisfies LigneStockRow,
+      );
     },
   });
+}
+
+/**
+ * The reference's last lot: mockup `dernierBatchRef(ref)`, lines carrying a batch sorted by
+ * `etiquettesImprimees || dateCreationLigne` descending. `app.verifier_fin_variete` picks
+ * the same line with the same ordering (0706), `created_at` breaking ties on both sides,
+ * so the 10 % threshold computed here and the one the server fires on agree (NEW-8).
+ */
+function dernierLigneRef(lignes: readonly LigneStockRow[], ref: string): LigneStockRow | null {
+  const cle = (l: LigneStockRow) => l.etiquettes_imprimees ?? l.date_creation_ligne ?? '';
+  const triees = lignes
+    .filter((l) => l.ref_cbdoo === ref && l.batch)
+    .sort((a, b) => {
+      if (cle(a) !== cle(b)) return cle(a) < cle(b) ? 1 : -1;
+      return a.created_at < b.created_at ? 1 : -1;
+    });
+  return triees[0] ?? null;
 }
 
 export interface BatchAffiche {
@@ -412,18 +467,16 @@ export function useStockRefs() {
         dernierOui,
       );
       const rupture = ruptureEstimee(stock.total, refVentes, today);
-      const refLignes = (lignes.data ?? [])
-        .filter((l) => l.ref_cbdoo === ref)
-        .sort((a, b) => (a.etiquettes_imprimees ?? '') < (b.etiquettes_imprimees ?? '') ? 1 : -1);
-      const dernierLigne = refLignes[0] ?? null;
+      const dernierLigne = dernierLigneRef(lignes.data ?? [], ref);
       const categorie = (dernierLigne?.categorie as Categorie | null) ?? null;
       const smallBud = (sachets.data ?? []).find((s) => s.ref_cbdoo === ref && s.special === 'smallbud') ?? null;
 
       // Step 113. The last lot's bagged weight is the printed weight of its own bags, which
-      // is what `alertesFinVariete` compares the sellable grams against.
-      const poidsLotG = refSachets
-        .filter((s) => s.batch === (dernierLigne?.batch ?? null))
-        .reduce((total, s) => total + s.poids_g, 0);
+      // is what `alertesFinVariete` compares the sellable grams against. No batched line
+      // means no lot, 0 g, as in the SQL twin, where a null batch matches nothing.
+      const poidsLotG = dernierLigne
+        ? refSachets.filter((s) => s.batch === dernierLigne.batch).reduce((total, s) => total + s.poids_g, 0)
+        : 0;
 
       return {
         ref,
@@ -483,6 +536,19 @@ export function useMouvementsRef(ref: string | null) {
   return useMemo(() => (mouvements.data ?? []).filter((m) => m.ref_cbdoo === ref), [mouvements.data, ref]);
 }
 
+/** `ligne_lisible` columns `useLigneBatch` reads, typed for the same reason as `LigneStockSelect`. */
+interface LigneBatchSelect {
+  id: string;
+  cmd_id: string;
+  ref_fournisseur: string;
+  ref_cbdoo: string | null;
+  batch: string | null;
+  categorie: string | null;
+  grammage_sachet: number | null;
+  pret_a_produire: string | null;
+  repartition: unknown;
+}
+
 export function useLigneBatch(ligneId: string | null) {
   return useQuery({
     queryKey: [...CLE_LIGNES, 'batch', ligneId],
@@ -491,13 +557,15 @@ export function useLigneBatch(ligneId: string | null) {
       const { data, error } = await supabase
         .from('ligne_lisible')
         .select(
-          'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, grammage_sachet, pret_a_produire, repartition, commande:cmd_id ( fournisseur:fournisseur_id ( nom ) )',
+          'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, grammage_sachet, pret_a_produire, repartition',
         )
         .eq('id', ligneId as string)
+        .returns<LigneBatchSelect[]>()
         .maybeSingle();
       if (error) throw new Error(error.message);
       if (!data) return null;
-      const commande = data.commande as { fournisseur: { nom: string } | null } | null;
+      // A separate read, not an embed: see `fournisseursParCommande` (R8-1).
+      const fournisseurs = await fournisseursParCommande([data.cmd_id]);
       // The batch fiche prints the reference's emplacement (mockup 2336, wave 6 W6-10).
       // `ligne` carries no FK to `reference`, the two are joined on the CBDOO reference.
       const { data: reference } = data.ref_cbdoo
@@ -514,7 +582,7 @@ export function useLigneBatch(ligneId: string | null) {
         grammageSachet: data.grammage_sachet,
         pretAProduire: data.pret_a_produire,
         repartition: data.repartition as { local?: number; box?: number; par?: string; quand?: string } | null,
-        fournisseurNom: commande?.fournisseur?.nom ?? '',
+        fournisseurNom: fournisseurs.get(data.cmd_id) ?? '',
       };
     },
   });
@@ -548,6 +616,33 @@ export function useListes() {
   const aRamener = useMemo(() => refs.data.filter((r) => r.aRamener), [refs.data]);
   const aRecommander = useMemo(() => refs.data.filter((r) => r.aRecommander), [refs.data]);
   return { aRamener, aRecommander, isPending: refs.isPending };
+}
+
+/**
+ * `bandeauDerniers()`, mockup line 2277, shown on L and M: every reference in the
+ * "derniers sachets" state with its count of non-empty bags (`nonVides(ref)`).
+ *
+ * The mockup keeps `S.derniersSachets` apart from `S.alertes10`, and only the 2-bag trigger
+ * fills it. `app.verifier_fin_variete` records both triggers in one column,
+ * `reference.derniers_sachets_le`, so the 2-bag condition is applied again here: the flag
+ * is set and at most two bags are left. That is the state a mockup entry describes, since
+ * it is only ever created at two bags or fewer and the count only falls until a new lot,
+ * scanned local, clears the flag (`m_scan_local`).
+ */
+export function useDerniersSachets() {
+  const references = useReferences();
+  const sachets = useSachets();
+  return useMemo(() => {
+    const flagges = (references.data ?? [])
+      .filter((r) => r.derniers_sachets_le)
+      .sort((a, b) => ((a.derniers_sachets_le ?? '') < (b.derniers_sachets_le ?? '') ? -1 : 1));
+    return flagges
+      .map((r) => ({
+        ref: r.ref_cbdoo,
+        restants: (sachets.data ?? []).filter((s) => s.ref_cbdoo === r.ref_cbdoo && !s.special && s.lieu !== 'Vide').length,
+      }))
+      .filter((d) => d.restants <= 2);
+  }, [references.data, sachets.data]);
 }
 
 /** One row of L's "Fonds de sachet par variété" table (mockup line 2308, wave 4 L1). */
@@ -696,6 +791,17 @@ export function useCorrigerDernierOui() {
   });
 }
 
+/** "Annuler le dernier scan", mockup A.mAnnulerDernier: puts the last bag scanned empty
+ * back to local. The server refuses once anything else was scanned or the bag was closed
+ * by a Oui (0706). */
+export function useAnnulerDernierScan() {
+  const invalider = useInvalidateStock();
+  return useMutation({
+    mutationFn: (sachetId: string) => appeler('m_annuler_dernier', { p_sachet_id: sachetId }),
+    onSuccess: invalider,
+  });
+}
+
 /** Pure preview of `fermer_groupe`'s arithmetic, so the Scan screen can show the exit
  * movement and the écart before the person clicks Valider. Server side, `m_repondre_oui`
  * recomputes the same thing from the same rows: this is a preview, never the source of truth. */
@@ -832,6 +938,15 @@ export function useVenteWebhook() {
         p_option_vente: option ?? null,
         p_box_produit_id: boxProduitId ?? null,
       }),
+    onSuccess: invalider,
+  });
+}
+
+/** "Annulée sur le site" (dev simulation, step 100), mockup A.lVenteAnnuler. */
+export function useVenteAnnuler() {
+  const invalider = useInvalidateStock();
+  return useMutation({
+    mutationFn: (venteId: string) => appeler('l_vente_annuler', { p_vente_id: venteId }),
     onSuccess: invalider,
   });
 }

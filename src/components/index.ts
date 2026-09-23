@@ -11,6 +11,7 @@ export { ECRANS, ecran, cheminDe } from './ecrans';
 
 export { Btn, Actions } from './Btn';
 export type { BtnProps, BtnKind } from './Btn';
+export { SimBtn } from './SimBtn';
 export { Block, Kv, KvLigne } from './Block';
 export { Hdr, TitreEcran } from './Hdr';
 export { Pill, Badge } from './Pill';

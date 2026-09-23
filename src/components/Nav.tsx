@@ -3,6 +3,8 @@ import { ECRANS_NAV } from '@/domain/constants';
 import { useAcces } from '@/lib/acces';
 import { useSession } from '@/lib/session';
 import { useCompteursTaches, useParcoursListe } from '@/hooks/transverse';
+import { useFichesProduit } from '@/hooks/produits';
+import { aFaireFiches } from '@/domain/prix';
 import { ECRANS, cheminDe } from './ecrans';
 
 /**
@@ -55,6 +57,9 @@ export function Nav() {
   // same list screen U lands on. Six of the seven badges never appeared before (wave 4 NAV3).
   const taches = useCompteursTaches(role);
   const parcours = useParcoursListe(peutVoir('U') || peutVoir('A') ? role : undefined);
+  // K counts the sheets whose next forward step is the person's own, read off the actor
+  // lists on `transitionsFiche`: the same data the Parcours uses, never a role branch.
+  const fiches = useFichesProduit(peutVoir('K'));
 
   const parEcran = taches.data?.parEcran ?? {};
   const liste = parcours.data;
@@ -69,6 +74,11 @@ export function Nav() {
         return parEcran.M ?? 0;
       case 'N':
         return parEcran.N ?? 0;
+      case 'K':
+        return aFaireFiches(
+          (fiches.data ?? []).map((f) => ({ statut: f.statut, prixEtat: f.prixEtat })),
+          role,
+        );
       case 'A':
         return peutModifier('A') ? (liste?.commandes.filter((c) => c.bloque).length ?? 0) : 0;
       case 'U':

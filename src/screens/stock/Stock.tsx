@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Actions, Badge, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, Hdr, Kv, KvLigne, Pill, Table, Texte, TitreEcran, Tr } from '@/components';
+import { Actions, Badge, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, Hdr, Kv, KvLigne, Pill, SimBtn, Table, Texte, TitreEcran, Tr, Who } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { MAX_LOCAL } from '@/domain/constants';
@@ -26,11 +26,15 @@ import {
   useFondsDeSachet,
   useADeposer,
   useDernierPlanBox,
+  useDerniersSachets,
   useStockRefs,
+  useVenteAnnuler,
   useVenteWebhook,
   useVentes,
 } from '@/hooks/stock';
+import { toast } from '@/components/toastStore';
 import BoxProduits from './BoxProduits';
+import { TableMouvements } from './Mouvements';
 
 /**
  * L. Stock. Port of `renderL` / `renderLRef` / `renderLBatch`, mockup-v31-renders.js lines
@@ -95,6 +99,10 @@ export default function Stock({ embedded }: ScreenProps) {
         ))}
       </div>
 
+      {/* Mockup renderL draws the banner under the tabs on every tab except Box produit,
+          which returns before it (wave 6 W6-4). */}
+      {onglet === 'box' ? null : <BandeauDerniers />}
+
       {onglet === 'box' ? (
         <BoxProduits embedded />
       ) : onglet === 'stock' ? (
@@ -109,6 +117,20 @@ export default function Stock({ embedded }: ScreenProps) {
         <OngletPlan />
       )}
     </>
+  );
+}
+
+/* ---------- the "Derniers sachets" banner, L and M ---------- */
+
+/** `bandeauDerniers()`, mockup line 2277: the only visible surface of step 113's 2-bag
+ * trigger (wave 6 W6-4). Nothing when no reference is in that state. */
+export function BandeauDerniers() {
+  const derniers = useDerniersSachets();
+  if (!derniers.length) return null;
+  return (
+    <div className="note" style={{ borderLeftColor: 'var(--auto)' }}>
+      <b>Derniers sachets</b> : {derniers.map((d) => `${d.ref} : ${d.restants} sachet(s) restant(s)`).join(' · ')}
+    </div>
   );
 }
 
@@ -168,17 +190,11 @@ function OngletStock({
                 </Badge>,
               );
             }
-            // Step 113. `alertesFinVariete` is the tested predicate; before wave 4 nothing
-            // called it, so neither trigger was visible anywhere (finding 14).
-            if (r.finVariete.declenchee) {
-              marques.push(
-                <Pill key="fin-variete">
-                  fin de variété proche{r.finVariete.motif === 'deux_sachets' ? ' (2 sachets)' : ' (10 %)'}
-                </Pill>,
-              );
-            }
-            if (r.aRamener) marques.push(<Pill key="ramener">à ramener du box</Pill>);
-            if (r.aRecommander) marques.push(<Pill key="recommander">à recommander</Pill>);
+            // Mockup line 2294: no fin-de-variété marker on the row (step 113 is a Slack and
+            // the Derniers sachets banner, wave 6 W6-5), and both list markers are `.badge`
+            // (W6-6).
+            if (r.aRamener) marques.push(<Badge key="ramener">à ramener du box</Badge>);
+            if (r.aRecommander) marques.push(<Badge key="recommander">à recommander</Badge>);
             if (r.promo) marques.push(<Pill key="promo">promo</Pill>);
 
             return (
@@ -293,6 +309,7 @@ function OngletVentes() {
   const { data: refs } = useStockRefs();
   const { data: boxes } = useBoxProduits();
   const venteWebhook = useVenteWebhook();
+  const venteAnnuler = useVenteAnnuler();
   const [prod, setProd] = useState('');
   const [g, setG] = useState(1);
   const [opt, setOpt] = useState<'big' | 'smallbud'>('big');
@@ -337,9 +354,7 @@ function OngletVentes() {
             <option value="big">big bud</option>
             <option value="smallbud">option small bud</option>
           </select>
-          <Btn kind="sec" onClick={() => void simuler()}>
-            Vente site (WooCommerce)
-          </Btn>
+          <SimBtn onClick={() => void simuler()}>Vente site (WooCommerce)</SimBtn>
         </div>
       ) : null}
       <Table className="small">
@@ -349,6 +364,7 @@ function OngletVentes() {
           <th>Réf. CBDOO</th>
           <th>Grammes</th>
           <th>État</th>
+          <th></th>
         </Tr>
         {vs.map((v) => (
           <Tr key={v.id}>
@@ -360,7 +376,20 @@ function OngletVentes() {
               {v.option_vente ? <span className="small muted"> (option small bud)</span> : null}
             </td>
             <td>{v.grammes} g</td>
-            <td className={v.etat !== 'enregistrée' ? 'muted' : undefined}>{v.etat}</td>
+            <td className={v.etat === 'annulée' ? 'muted' : undefined}>{v.etat}</td>
+            {/* Mockup line 2304 (wave 6 W6-7). Gated like the "Vente site" row above; the
+                RPC checks the same right. */}
+            <td>
+              {v.etat === 'enregistrée' && peutModifier('L') ? (
+                <SimBtn
+                  onClick={() => {
+                    venteAnnuler.mutateAsync(v.id).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Annulation impossible'));
+                  }}
+                >
+                  Annulée sur le site
+                </SimBtn>
+              ) : null}
+            </td>
           </Tr>
         ))}
       </Table>
@@ -456,7 +485,7 @@ function OngletSmallBud() {
                 <td>{f.reponse === 'Oui' ? f.trim_g : ''}</td>
                 <td>{f.reponse === 'Oui' ? f.attendu_g : ''}</td>
                 <td>{f.reponse === 'Oui' ? f.ecart_g : ''}</td>
-                <td>{f.qui}</td>
+                <td>{f.qui ? <Who role={f.qui} /> : null}</td>
               </Tr>
             ))
           )}
@@ -714,7 +743,9 @@ function VueReference({ ref, onRetour }: { ref: string; embedded?: boolean; onRe
             <Tr key={s.id}>
               <td>{s.id}</td>
               <td>{s.batch}</td>
-              <td>{s.poids_g} g</td>
+              <td>
+                {s.poids_g} g{s.reste_pese ? <span className="small muted"> (reste pesé)</span> : null}
+              </td>
               <td>{s.lieu}</td>
               <td>{s.emplacement ?? ''}</td>
             </Tr>
@@ -722,31 +753,10 @@ function VueReference({ ref, onRetour }: { ref: string; embedded?: boolean; onRe
         </Table>
       </Block>
 
+      {/* Mockup renderLRef calls the shared tableMouvements(ms), the same table as N
+          (wave 6 W6-13). */}
       <Block ro titre="Mouvements">
-        {mouvements.length === 0 ? (
-          <Empty>Aucun mouvement.</Empty>
-        ) : (
-          <Table>
-            <Tr>
-              <th>Date</th>
-              <th>Batch / Sachet</th>
-              <th>Type</th>
-              <th>Grammes</th>
-              <th>Qui</th>
-              <th>Commentaire</th>
-            </Tr>
-            {mouvements.map((m, i) => (
-              <Tr key={i}>
-                <td className="small">{fmtDate(m.date)}</td>
-                <td className="small">{m.sachet_id ?? m.batch}</td>
-                <td>{m.type}</td>
-                <td>{m.grammes}</td>
-                <td>{m.qui}</td>
-                <td className="small">{m.commentaire}</td>
-              </Tr>
-            ))}
-          </Table>
-        )}
+        <TableMouvements mouvements={mouvements} />
       </Block>
     </>
   );
@@ -795,7 +805,7 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
 
       <Block ro>
         <Kv>
-          <KvLigne k="Réf. CBDOO">{ligne.refCbdoo ? <b>{ligne.refCbdoo}</b> : <span className="orange">en attente</span>}</KvLigne>
+          <KvLigne k="Réf. CBDOO">{ligne.refCbdoo ? <b>{ligne.refCbdoo}</b> : <span className="orange">en attente de la Réf. CBDOO</span>}</KvLigne>
           <KvLigne k="Fournisseur">
             {ligne.fournisseurNom} · {ligne.cmdId}
           </KvLigne>

@@ -408,10 +408,6 @@ export interface Suivi {
   ctx: ContexteParcours;
 }
 
-function aujourdhuiParDefaut(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 /**
  * A reception that is not attached to an order has no order at all, yet its Parcours still
  * runs through the same `dispoDe` / `correctionPour` machinery. This stands in for the
@@ -459,7 +455,8 @@ export function suivi(
   receptions: readonly ReceptionRow[],
   fiches: Readonly<Record<string, FicheRow>>,
   journal: readonly JournalRow[],
-  aujourdhui: string = aujourdhuiParDefaut(),
+  // "Today" from app.aujourd_hui(), always passed in: this module never reads a clock.
+  aujourdhui: string,
 ): Suivi {
   const c = commande;
   const ctx: ContexteParcours = { commande: c, lignes, receptions, fiches, aujourdhui };
@@ -917,8 +914,11 @@ export function dispoDe(x: Etape, ctx: ContexteParcours): boolean {
  * The parcel's own shorter step list, for a reception that is not attached to an order
  * yet. Port of `suiviReception(r)`. Only one step is ever actionable here, so `dispo` is
  * set directly rather than through `dispoDe`.
+ *
+ * `aujourdhui` is required, as it is for `suivi`: it feeds the context `correctionPour`
+ * reads, and this module never falls back to the host clock.
  */
-export function suiviReception(r: ReceptionRow, journal: readonly JournalRow[]): Suivi {
+export function suiviReception(r: ReceptionRow, journal: readonly JournalRow[], aujourdhui: string): Suivi {
   const J = journal.filter((j) => j.objet === 'Réception ' + r.id);
   const jf = (q: string) => dernier(J.filter((j) => (j.quoi ?? '').includes(q)));
 
@@ -999,7 +999,7 @@ export function suiviReception(r: ReceptionRow, journal: readonly JournalRow[]):
     bloque: false,
     faites: st.filter((x) => x.fait).length,
     factureManquante: false,
-    ctx: { commande: commandePlaceholder(r.id), lignes: [], receptions: [r], fiches: {}, aujourdhui: aujourdhuiParDefaut() },
+    ctx: { commande: commandePlaceholder(r.id), lignes: [], receptions: [r], fiches: {}, aujourdhui },
   };
 }
 
@@ -1152,7 +1152,8 @@ export function correctionPour(x: Etape, ctx: ContexteParcours): Correction | nu
   const recu = ctx.receptions.some((r) => r.cmd_id === c.id);
   const l = x.l;
   const f = x.f;
-  const surCommande = { p_cmd_id: c.id, p_aujourdhui: ctx.aujourdhui };
+  // No p_aujourdhui: since 0707 the order RPCs stamp app.aujourd_hui() themselves.
+  const surCommande = { p_cmd_id: c.id };
 
   switch (x.kind) {
     case 'fournisseur':

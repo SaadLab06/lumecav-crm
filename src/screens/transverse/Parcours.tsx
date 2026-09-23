@@ -79,9 +79,11 @@ export default function Parcours({ embedded }: ScreenProps) {
           </div>
         </Hdr>
 
-        {/* Mockup line 2583 gates this on `lum || S.role==='Lukasz'`: the people who handle
-            parcels, plus the owner. Driven off the matrix, that is whoever may act on F. */}
-        {d && d.colis.length && (peutModifier('F') || peutVoir('R')) ? (
+        {/* Mockup line 2584 gates this on `lum || S.role==='Lukasz'`, with `lum` being LUMECAV
+            or Admin: the people who handle parcels, plus the owner. From the matrix that is
+            `entreeParLesColis` (LUMECAV) or whoever sees R, the Journal (Lukasz and Admin).
+            `peutModifier('F')` also let Karol in, which the mockup does not (NEW-7). */}
+        {d && d.colis.length && (entreeParLesColis || peutVoir('R')) ? (
           <Block titre="Colis à traiter">
             {d.colis.map((c) => (
               <Row key={c.id} onClick={() => navigate('/parcours/' + c.id)}>

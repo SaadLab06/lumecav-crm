@@ -119,7 +119,7 @@ async function parcoursLocal(id: string, role: Role | undefined): Promise<VuePar
     const { data: r, error } = await supabase.from('reception').select('*').eq('id', id).single();
     if (error) throw error;
     const { data: journal } = await supabase.from('journal').select('*').eq('reception_id', id);
-    const sv = suiviReception(r as unknown as ReceptionRow, (journal ?? []) as unknown as JournalRow[]);
+    const sv = suiviReception(r as unknown as ReceptionRow, (journal ?? []) as unknown as JournalRow[], await dateDuJour());
     return vueDepuisSuivi(id, 'reception', id, '', r.echantillons, sv, role, true);
   }
 
@@ -318,7 +318,7 @@ export function useParcoursListe(role: Role | undefined) {
             .filter((r) => !r.cmd_id && (!r.echantillons || !r.photos_echantillons))
             .sort((a, b) => (a.id < b.id ? 1 : -1))
             .map((r) => {
-              const sv = suiviReception(r, toutJournal.filter((j) => j.objet === 'Réception ' + r.id));
+              const sv = suiviReception(r, toutJournal.filter((j) => j.objet === 'Réception ' + r.id), aujourdhui);
               return {
                 id: r.id,
                 type: 'reception' as const,

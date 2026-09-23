@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { storage } from '@/adapters/storage';
+import type { Role } from '@/domain/constants';
+import { Btn } from './Btn';
 
 /**
  * A file, a photo or a video, always through the storage adapter and never uploaded by
@@ -25,6 +27,15 @@ export interface FileFieldProps {
   /** Why it is disabled, shown in `title` exactly as `Btn` does (wave 4 G2). */
   raison?: string;
   next?: boolean;
+  /**
+   * Label of the mockup `camera()` helper's `reprendre` button (line 1021): once a file is
+   * attached, a `sec` button that picks a replacement, in place of the `retirer` link.
+   * `Reprendre la photo` on F and H, `Remplacer` on G (wave 6 W6-14).
+   */
+  reprendre?: string;
+  /** Spec step number and actor list of that button, as `camera()` passes `o.col` / `o.qui`. */
+  reprendreCol?: number;
+  reprendreQui?: readonly Role[];
 }
 
 export function FileField({
@@ -38,6 +49,9 @@ export function FileField({
   disabled,
   raison,
   next,
+  reprendre,
+  reprendreCol,
+  reprendreQui,
 }: FileFieldProps) {
   const input = useRef<HTMLInputElement>(null);
   const [enCours, setEnCours] = useState(false);
@@ -75,21 +89,52 @@ export function FileField({
     }
   }
 
+  const selecteur = (
+    <input
+      ref={input}
+      type="file"
+      accept={accept}
+      style={{ display: 'none' }}
+      onChange={(e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (f) void envoyer(f);
+      }}
+    />
+  );
+
   if (value) {
     const nom = value.split('/').pop() ?? value;
-    return (
+    const chip = (
       <span className="file">
         {nom}
         <button type="button" className="op" onClick={() => void ouvrir()}>
           ouvrir
         </button>
-        {disabled ? null : (
+        {disabled || reprendre ? null : (
           <button type="button" className="op" onClick={() => void retirer()} disabled={enCours}>
             retirer
           </button>
         )}
         {erreur ? <span className="why">{erreur}</span> : null}
       </span>
+    );
+    if (!reprendre) return chip;
+    return (
+      <div className="up">
+        {chip}{' '}
+        <Btn
+          kind="sec"
+          col={reprendreCol}
+          qui={reprendreQui}
+          actif={!disabled && !enCours}
+          raison={raison}
+          onClick={() => input.current?.click()}
+        >
+          {enCours ? 'Envoi en cours...' : reprendre}
+        </Btn>
+        {selecteur}
+      </div>
     );
   }
 
@@ -104,17 +149,7 @@ export function FileField({
       >
         {enCours ? 'Envoi en cours...' : label}
       </button>
-      <input
-        ref={input}
-        type="file"
-        accept={accept}
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = '';
-          if (f) void envoyer(f);
-        }}
-      />
+      {selecteur}
       {erreur ? <span className="why">{erreur}</span> : null}
     </div>
   );

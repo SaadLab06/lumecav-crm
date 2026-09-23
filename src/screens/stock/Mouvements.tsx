@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Actions, Block, Btn, EcranNonVisible, EnAttenteDeLukasz, Hdr, Table, TitreEcran, Tr } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, EnAttenteDeLukasz, Hdr, SimBtn, Table, TitreEcran, Tr, Who } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { toast } from '@/components/toastStore';
 import { TYPES_MVT } from '@/domain/constants';
 import { signeMouvement } from '@/domain/stock';
 import { useAjouterMouvement, useMouvementsFiltres, useSav, useStockRefs } from '@/hooks/stock';
-import type { FiltresMouvements } from '@/hooks/stock';
+import type { FiltresMouvements, MouvementRow } from '@/hooks/stock';
 
 /**
  * N. Mouvements. Port of `renderN` and `tableMouvements`, mockup-v31-renders.js lines
@@ -169,9 +169,7 @@ export default function Mouvements({ embedded }: ScreenProps) {
             </select>
             <input type="number" placeholder="g" style={{ maxWidth: 80 }} value={savG} onChange={(e) => setSavG(e.target.value)} />
             <input type="text" placeholder="réf. client" style={{ maxWidth: 120 }} value={savClient} onChange={(e) => setSavClient(e.target.value)} />
-            <Btn kind="sec" onClick={() => void saisirSav()}>
-              Saisie CRM SAV (webhook)
-            </Btn>
+            <SimBtn onClick={() => void saisirSav()}>Saisie CRM SAV (webhook)</SimBtn>
           </div>
         </Block>
       ) : null}
@@ -205,42 +203,50 @@ export default function Mouvements({ embedded }: ScreenProps) {
         />
       </div>
 
-      {mouvements.length === 0 ? (
-        <p className="empty">Aucun mouvement.</p>
-      ) : (
-        <Table>
-          <Tr>
-            <th>Date</th>
-            <th>Réf. CBDOO</th>
-            <th>Batch / Sachet</th>
-            <th>Type</th>
-            <th>Grammes</th>
-            <th>Qui</th>
-            <th>Commentaire</th>
-          </Tr>
-          {mouvements.map((m, i) => {
-            const s = signeMouvement(m.type);
-            const auSav = m.qui === 'Jay' && (m.col === '103' || m.col === '104');
-            return (
-              <Tr key={i}>
-                <td className="small">{fmtDate(m.date)}</td>
-                <td>{m.ref_cbdoo}</td>
-                <td className="small">{m.sachet_id ?? m.batch}</td>
-                <td>{m.type}</td>
-                <td>
-                  {s < 0 ? '-' : s > 0 ? '+' : ''}
-                  {m.grammes}
-                </td>
-                <td>
-                  {m.qui}
-                  {auSav ? <span className="small muted"> CRM SAV</span> : null}
-                </td>
-                <td className="small">{m.commentaire}</td>
-              </Tr>
-            );
-          })}
-        </Table>
-      )}
+      <TableMouvements mouvements={mouvements} />
     </>
+  );
+}
+
+/**
+ * `tableMouvements(ms)`, mockup line 2374: the one movements table, shared by N and by the
+ * reference fiche on L (`renderLRef` calls the same helper, wave 6 W6-13). Seven columns,
+ * signed grammes, the `who()` chip and the "CRM SAV" suffix.
+ */
+export function TableMouvements({ mouvements }: { mouvements: readonly MouvementRow[] }) {
+  if (mouvements.length === 0) return <p className="empty">Aucun mouvement.</p>;
+  return (
+    <Table>
+      <Tr>
+        <th>Date</th>
+        <th>Réf. CBDOO</th>
+        <th>Batch / Sachet</th>
+        <th>Type</th>
+        <th>Grammes</th>
+        <th>Qui</th>
+        <th>Commentaire</th>
+      </Tr>
+      {mouvements.map((m, i) => {
+        const s = signeMouvement(m.type);
+        const auSav = m.qui === 'Jay' && (m.col === '103' || m.col === '104');
+        return (
+          <Tr key={i}>
+            <td className="small">{fmtDate(m.date)}</td>
+            <td>{m.ref_cbdoo}</td>
+            <td className="small">{m.sachet_id ?? m.batch ?? ''}</td>
+            <td>{m.type}</td>
+            <td>
+              {s < 0 ? '-' : s > 0 ? '+' : ''}
+              {m.grammes}
+            </td>
+            <td>
+              {m.qui ? <Who role={m.qui} /> : null}
+              {auSav ? <span className="small muted"> CRM SAV</span> : null}
+            </td>
+            <td className="small">{m.commentaire}</td>
+          </Tr>
+        );
+      })}
+    </Table>
   );
 }

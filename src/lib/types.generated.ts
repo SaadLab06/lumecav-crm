@@ -1687,7 +1687,7 @@ export type Database = {
           p_date_facture: string
           p_illisible: boolean
           p_lignes: Json
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: string
       }
@@ -1710,21 +1710,21 @@ export type Database = {
         Args: {
           p_cmd_id: string
           p_fournisseur_id: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
       b3_valider_lignes: {
         Args: {
           p_cmd_id: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
       c_annuler: {
         Args: {
           p_cmd_id: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1735,7 +1735,7 @@ export type Database = {
           p_montant: number
           p_motif: string
           p_date: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1744,42 +1744,42 @@ export type Database = {
           p_cmd_id: string
           p_cle: string
           p_val: boolean
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
       c_corriger_expedition: {
         Args: {
           p_cmd_id: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
       c_corriger_fournisseur: {
         Args: {
           p_cmd_id: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
       c_corriger_lignes: {
         Args: {
           p_cmd_id: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
       c_corriger_paiement: {
         Args: {
           p_cmd_id: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
       c_corriger_verif: {
         Args: {
           p_cmd_id: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1787,7 +1787,7 @@ export type Database = {
         Args: {
           p_cmd_id: string
           p_date: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1795,7 +1795,7 @@ export type Database = {
         Args: {
           p_cmd_id: string
           p_corrige: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1804,7 +1804,7 @@ export type Database = {
           p_cmd_id: string
           p_tracking: string
           p_tracking_capture: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1812,7 +1812,7 @@ export type Database = {
         Args: {
           p_cmd_id: string
           p_variante: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1821,7 +1821,7 @@ export type Database = {
           p_ligne_id: string
           p_champ: string
           p_valeur: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1830,7 +1830,7 @@ export type Database = {
           p_cmd_id: string
           p_date_paiement: string
           p_preuve_virement: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1839,14 +1839,14 @@ export type Database = {
           p_cmd_id: string
           p_case_en_cause: string
           p_commentaire: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
       c_verifie: {
         Args: {
           p_cmd_id: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -1856,7 +1856,7 @@ export type Database = {
           p_iban: string
           p_tel: string
           p_commentaire: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: string
       }
@@ -1867,7 +1867,7 @@ export type Database = {
           p_iban: string
           p_tel: string
           p_commentaire: string
-          p_aujourdhui: string
+          p_aujourdhui?: string
         }
         Returns: undefined
       }
@@ -2241,6 +2241,18 @@ export type Database = {
         }
         Returns: undefined
       }
+      l_vente_annuler: {
+        Args: {
+          p_vente_id: string
+        }
+        Returns: undefined
+      }
+      m_annuler_dernier: {
+        Args: {
+          p_sachet_id: string
+        }
+        Returns: undefined
+      }
       m_corriger_dernier_oui: {
         Args: {
           p_sachet_id: string
@@ -2374,6 +2386,12 @@ export type Database = {
           p_nom: string
         }
         Returns: string
+      }
+      peut_voir_ecran: {
+        Args: {
+          p_ecran: string
+        }
+        Returns: boolean
       }
       q_tache_fait: {
         Args: {
