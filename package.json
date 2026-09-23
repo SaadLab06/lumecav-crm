@@ -14,6 +14,7 @@
     "db:types": "supabase gen types typescript --local > src/lib/types.generated.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:scenario": "vitest run --config vitest.scenario.config.ts",
     "test:watch": "vitest",
     "lint": "eslint .",
     "verify": "npm run typecheck && npm run test && npm run lint && vite build",

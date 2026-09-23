@@ -176,7 +176,8 @@ in every fidelity run from here on.
 ```
 npx tsc --noEmit              No errors
 npx eslint .                  No issues
-./node_modules/.bin/vitest run    10 files, 319 tests, all green
+./node_modules/.bin/vitest run    11 files, 321 tests, all green (files run one at a time)
+npm run test:scenario             steps 1-70 end to end, 50 tests; fresh db reset before and after
 ./node_modules/.bin/vite build    succeeds
 ```
 
