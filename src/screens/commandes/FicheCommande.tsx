@@ -1234,11 +1234,10 @@ function TableLignesRecap({
                   style={{ maxWidth: 140 }}
                 />
               ) : l.ref_cbdoo ? (
-                l.ref_cbdoo === 'Nom à proposer' ? (
-                  <span className="tagnew">Nom à proposer</span>
-                ) : (
-                  <b>{l.ref_cbdoo}</b>
-                )
+                <b>{l.ref_cbdoo}</b>
+              ) : l.nouveau === 'oui' && l.batch ? (
+                // 0711 stores the placeholder as null.
+                <span className="tagnew">Nom à proposer</span>
               ) : (
                 <span className="muted">vide</span>
               )}

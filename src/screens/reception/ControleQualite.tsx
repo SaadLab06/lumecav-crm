@@ -223,7 +223,7 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
 
       {/* étape nom (O) et 6 */}
       {nouveau && (et === 'O' || et === 6 || et === 'fin') && l.caracteristiques ? (
-        <NomProposeBlock l={l} embedded={!!embedded} et={et} navigate={navigate} />
+        <NomProposeBlock l={l} nom={data.nomPropose?.nom ?? null} embedded={!!embedded} et={et} navigate={navigate} />
       ) : null}
     </>
   );
@@ -707,11 +707,13 @@ function CaracteristiquesBlock({ l, actif }: { l: Ligne; actif: boolean }) {
 
 function NomProposeBlock({
   l,
+  nom,
   embedded,
   et,
   navigate,
 }: {
   l: Ligne;
+  nom: string | null;
   embedded: boolean;
   et: ReturnType<typeof etapeH>;
   navigate: ReturnType<typeof useNavigate>;
@@ -731,7 +733,7 @@ function NomProposeBlock({
       ) : (
         <Kv>
           <KvLigne k="Nom proposé">
-            <b>{l.nom_propose_id ?? ''}</b>
+            <b>{nom ?? ''}</b>
           </KvLigne>
           {l.nom_propose_date ? <KvLigne k="Contrôle validé">le {l.nom_propose_date}</KvLigne> : null}
         </Kv>
