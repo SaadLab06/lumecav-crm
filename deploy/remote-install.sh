@@ -76,9 +76,10 @@ if [ ! -f "$SB/docker-compose.yml" ]; then
   setenv ENABLE_EMAIL_AUTOCONFIRM true
 
   # Nothing from the stack listens on a public interface; Caddy is the only way in.
-  # Port lines look like `- ${KONG_HTTP_PORT}:8000/tcp` or `- 4000:4000`; the docker
+  # Port lines look like `- ${API_GW_HTTP_PORT:-${KONG_HTTP_PORT:-8000}}:8000/tcp` or
+  # `- 4000:4000`; the docker
   # socket volume (`- ${DOCKER_SOCKET_LOCATION}:/var/run/...`) must not match.
-  sed -i -E 's#^(\s*-\s*)"?(\$\{[A-Z_]+\}|[0-9]+):([0-9]+)(/tcp)?"?\s*$#\1"127.0.0.1:\2:\3\4"#' "$SB/docker-compose.yml"
+  sed -i -E 's#^(\s*-\s*)"?(\$\{.*\}|[0-9]+):([0-9]+)(/tcp)?"?\s*$#\1"127.0.0.1:\2:\3\4"#' "$SB/docker-compose.yml"
 fi
 
 # --------------------------------------------------------------- edge function
@@ -132,6 +133,13 @@ if [ "$premiere" = "t" ]; then
 fi
 
 docker compose -f "$SB/docker-compose.yml" restart functions >/dev/null
+
+# Nightly dump, 14 days kept. On the same disk, so it covers mistakes, not a lost VPS:
+# copy /var/backups/lumecav off the box for that.
+mkdir -p /var/backups/lumecav
+cat > /etc/cron.d/lumecav-backup <<'CRON'
+30 3 * * * root docker exec supabase-db pg_dump -U postgres postgres | gzip > /var/backups/lumecav/$(date +\%F).sql.gz && find /var/backups/lumecav -name '*.sql.gz' -mtime +14 -delete
+CRON
 
 # ----------------------------------------------------------------------- caddy
 if [ ! -d "$REL/dist" ]; then log "No dist yet, skipping Caddy (deploy.sh builds it next)"; exit 0; fi

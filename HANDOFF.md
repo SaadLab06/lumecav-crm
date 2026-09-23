@@ -34,7 +34,7 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 
 ---
 
-## Current state: wave 8 done, both approval lanes PASS, ready to deploy
+## Current state: wave 8 done, both approval lanes PASS, deployed at http://72.62.233.218
 
 | Wave | What | Status |
 |---|---|---|
@@ -48,7 +48,7 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 | 6 | Re-review and re-verify after wave 5 | done, **both FAIL** |
 | 7 | Fix the blocker and the functional slips | done, see below |
 | 8 | Fidelity backlog, U6, C2 pass, storage bucket, deploy kit | done, both lanes **PASS** |
-| **9** | **Deploy to the VPS** | **blocked on SSH key access, see `deploy/README.md`** |
+| 9 | Deploy to the VPS (Hostinger KVM 4, Ubuntu 24.04, fresh OS) | done 2026-09-23, verified end to end |
 
 ### Wave 8, 2026-09-23
 
@@ -351,8 +351,8 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 
 | # | Work | Blocked on |
 |---|---|---|
-| 1 | **Deploy**: `deploy/README.md`. Add the key `~/.ssh/lumecav_vps.pub` on the VPS (hPanel OS reinstall recommended, the box ran OpenClaw), then `bash deploy/deploy.sh root@72.62.233.218 http://72.62.233.218` | SSH key on the VPS |
-| 2 | **Go-live decisions**: a domain for HTTPS, empty the demo rows, switch `app.aujourd_hui()` from the demo clock to the real date, backups | the user |
+| 1 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218 http://72.62.233.218` (applies only new migrations, keeps data and secrets). Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` | nothing |
+| 2 | **Go-live decisions**: a domain for HTTPS (logins are plain HTTP until then), empty the demo rows, switch `app.aujourd_hui()` from the demo clock to the real date, copy `/var/backups/lumecav` off the box | the user |
 | 3 | The small wave 8 leftovers listed above | nothing |
 | 4 | The six LU-xx deferred decisions | Lukasz |
 | 5 | Re-diff when Lukasz ships the next spec version | Lukasz |

@@ -1,7 +1,7 @@
 # Deploying LUMECAV CRM to the VPS
 
-Target: Hostinger KVM 4, Ubuntu. Everything runs in Docker: the self-hosted Supabase stack
-(bound to 127.0.0.1 only) and Caddy on port 80, which serves the app and proxies the API
+Target: Hostinger KVM 4, Ubuntu 24.04. Everything runs in Docker: the self-hosted Supabase
+stack (upstream compose, Envoy gateway, every port bound to 127.0.0.1) and Caddy on port 80, which serves the app and proxies the API
 on the same origin.
 
 ## 0. Before anything: access and a clean box
@@ -59,5 +59,6 @@ Get the accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt`
   `app.aujourd_hui()` to the real date.
 - **Adapters.** Slack logs to the console, WordPress is a no-op, AI uses fixtures, files
   stay in Supabase Storage (Drive is LU-20).
-- **Backups.** `docker exec supabase-db pg_dump -U postgres postgres | gzip > backup.sql.gz`
-  on a cron, copied off the box.
+- **Backups off the box.** A nightly dump already runs at 03:30 into
+  `/var/backups/lumecav` (14 days kept), on the same disk. Copy it elsewhere to survive
+  losing the VPS.
