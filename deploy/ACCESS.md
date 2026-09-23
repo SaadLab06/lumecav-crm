@@ -10,15 +10,16 @@ commands below fetch it.
 | **CRM** (the app) | http://72.62.233.218 | the six accounts, see below |
 | **Supabase Studio** (tables, SQL editor, auth users, storage) | http://localhost:8000 through the tunnel | `lumecav` + dashboard password |
 | **Postgres** (psql, DBeaver, TablePlus) | `localhost:5433` through the tunnel | user `postgres.lumecav`, db `postgres` |
+| **n8n** (automations) | http://localhost:5678 through the tunnel | the owner account you create on first visit |
 | **Code** | https://github.com/SaadLab06/lumecav-crm (private) | your GitHub account |
 | **VPS** | `ssh root@72.62.233.218` | laptop key `~/.ssh/lumecav_vps` |
 | **Hostinger panel** (reboot, snapshots, OS) | https://hpanel.hostinger.com | your Hostinger account |
 
-Studio and Postgres are deliberately not on the internet: only ports 22 and 80 are open.
+Studio, Postgres and n8n are deliberately not on the internet: only ports 22 and 80 are open.
 Reach them through an SSH tunnel, left open in its own terminal while you work:
 
 ```bash
-ssh -N -L 8000:127.0.0.1:8000 -L 5433:127.0.0.1:5432 root@72.62.233.218
+ssh -N -L 8000:127.0.0.1:8000 -L 5433:127.0.0.1:5432 -L 5678:127.0.0.1:5678 root@72.62.233.218
 ```
 
 ## Passwords
@@ -56,13 +57,17 @@ ssh root@72.62.233.218 docker logs --tail 100 -f supabase-auth    # logins, sess
 | `supabase-storage` | file uploads and downloads |
 | `supabase-envoy` | the internal API gateway |
 | `realtime-dev.supabase-realtime` | live updates |
+| `n8n` | automations: workflow runs, errors |
+| `n8n-runners` | Code node execution |
 
 Studio also has a Logs page, but it needs the analytics stack, which is not installed (it
 adds two heavy containers for little gain at this size). `docker logs` covers the same.
 
 ## Backups
 
-Nightly at 03:30 into `/var/backups/lumecav/YYYY-MM-DD.sql.gz`, 14 days kept.
+Nightly into `/var/backups/lumecav/` (root only), 14 days kept: the CRM database at 03:30
+(`YYYY-MM-DD.sql.gz`), then n8n at 03:40 (`n8n-YYYY-MM-DD.tgz`: workflows, credentials, and the
+encryption key without which the credentials cannot be decrypted; n8n stops for a few seconds).
 
 ```bash
 scp root@72.62.233.218:/var/backups/lumecav/*.sql.gz .             # copy them off the box

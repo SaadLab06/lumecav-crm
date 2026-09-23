@@ -1,0 +1,74 @@
+# n8n for LUMECAV. Installed by deploy/n8n-install.sh into /opt/lumecav/n8n.
+# Secrets live in the .env next to this file (root only): N8N_VERSION, N8N_ENCRYPTION_KEY,
+# N8N_RUNNERS_AUTH_TOKEN.
+#
+# Not on the internet: the editor listens on 127.0.0.1 only and is reached through an SSH
+# tunnel. When the domain exists, Caddy exposes it over HTTPS (see deploy/README.md).
+
+services:
+  n8n:
+    image: n8nio/n8n:${N8N_VERSION}
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      GENERIC_TIMEZONE: Europe/Paris
+      TZ: Europe/Paris
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      # Plain HTTP is only ever seen inside the SSH tunnel. Set back to true, with
+      # N8N_PROTOCOL=https, once Caddy serves n8n on the domain.
+      N8N_SECURE_COOKIE: "false"
+      # Hardening (docs.n8n.io, security environment variables).
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+      N8N_RESTRICT_FILE_ACCESS_TO: /home/node/files
+      N8N_PUBLIC_API_DISABLED: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_HIRING_BANNER_ENABLED: "false"
+      # Code nodes run in the separate `runners` container, never inside n8n itself.
+      N8N_RUNNERS_MODE: external
+      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./files:/home/node/files
+    networks:
+      - default
+      # To reach the CRM API as http://kong:8000 without it ever leaving the box.
+      - supabase_default
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+
+  runners:
+    image: n8nio/runners:${N8N_VERSION}-distroless
+    container_name: n8n-runners
+    restart: unless-stopped
+    environment:
+      N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN}
+    depends_on:
+      - n8n
+    # Only the n8n network: workflow code cannot reach the database or the CRM API.
+    networks:
+      - default
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+
+volumes:
+  n8n_data:
+
+networks:
+  supabase_default:
+    external: true

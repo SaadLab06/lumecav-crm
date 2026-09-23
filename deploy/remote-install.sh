@@ -136,7 +136,7 @@ docker compose -f "$SB/docker-compose.yml" restart functions >/dev/null
 
 # Nightly dump, 14 days kept. On the same disk, so it covers mistakes, not a lost VPS:
 # copy /var/backups/lumecav off the box for that.
-mkdir -p /var/backups/lumecav
+mkdir -p /var/backups/lumecav && chmod 700 /var/backups/lumecav
 cat > /etc/cron.d/lumecav-backup <<'CRON'
 30 3 * * * root docker exec supabase-db pg_dump -U postgres postgres | gzip > /var/backups/lumecav/$(date +\%F).sql.gz && find /var/backups/lumecav -name '*.sql.gz' -mtime +14 -delete
 CRON
