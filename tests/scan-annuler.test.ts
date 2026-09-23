@@ -3,7 +3,11 @@
  *
  * Migration 0706: screen M's "Annuler le dernier scan" (public.m_annuler_dernier, mockup
  * A.mAnnulerDernier) and screen L's "Annulée sur le site" (public.l_vente_annuler, mockup
- * A.lVenteAnnuler).
+ * A.lVenteAnnuler). Migration 0708: "Corriger la réponse Oui / Non"
+ * (public.m_corriger_dernier_oui, mockup A.mCorrigerFin) keeps the bag empty and asks
+ * the question again. That block lives here, not in its own file, because both RPCs
+ * check "nothing else scanned since" against the whole table, and vitest runs files in
+ * parallel: in one file the tests run one after the other.
  *
  * Like tests/inverses.test.ts this is an integration test against the local stack, and it
  * fails loudly in beforeAll when the stack is down. It never answers Oui: a Oui moves grams
@@ -56,6 +60,18 @@ async function rpc(qui: string, nom: string, args: Rangee = {}): Promise<string 
   });
   if (r.ok) return null;
   return ((await r.json()) as { message?: string }).message ?? String(r.status);
+}
+
+/** Same call, resolving to the JSON the RPC returned; throws on a refusal. */
+async function rpcJson(qui: string, nom: string, args: Rangee = {}): Promise<unknown> {
+  const r = await fetch(`${API}/rest/v1/rpc/${nom}`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${jetons[qui]}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const corps = (await r.json()) as unknown;
+  if (!r.ok) throw new Error((corps as { message?: string }).message ?? String(r.status));
+  return corps;
 }
 
 async function lire(chemin: string): Promise<Rangee[]> {
@@ -120,7 +136,9 @@ describe('m_annuler_dernier', () => {
     expect(s).toEqual({ lieu: 'En stock local', vide_le: null });
     expect(await lire(`fin_de_sachet?select=id&sachet_id=eq.${id(0)}`)).toEqual([]);
 
-    const [j] = await lire(`journal?select=quoi,ancienne,nouvelle,col&id=gt.${journalAvant}&order=id.desc&limit=1`);
+    const [j] = await lire(
+      `journal?select=quoi,ancienne,nouvelle,col&id=gt.${journalAvant}&objet=eq.${encodeURIComponent('Sachet ' + id(0))}&order=id.desc&limit=1`,
+    );
     expect(j).toEqual({ quoi: 'Dernier scan vide annulé', ancienne: 'Vide', nouvelle: 'En stock local', col: '102' });
   });
 
@@ -141,6 +159,32 @@ describe('m_annuler_dernier', () => {
 
   it('refuses a role without the right to modify screen M', async () => {
     expect(await rpc('Karol', 'm_annuler_dernier', { p_sachet_id: id(2) })).toMatch(/Réservé à Scan/);
+  });
+});
+
+describe('m_corriger_dernier_oui', () => {
+  // After the block above, id(2) is the last bag scanned empty and still waits for its answer.
+  it('takes the answer back, keeps the bag empty and asks the question again', async () => {
+    expect(await rpc('LUMECAV', 'm_repondre_non', { p_sachet_id: id(2) })).toBeNull();
+    const question = await rpcJson('LUMECAV', 'm_corriger_dernier_oui', { p_sachet_id: id(2) });
+    expect(question).toMatchObject({ question: true, force: false });
+
+    const [s] = await lire(`sachet?select=lieu,ferme_oui&id=eq.${id(2)}`);
+    expect(s).toEqual({ lieu: 'Vide', ferme_oui: null });
+    expect(await lire(`fin_de_sachet?select=id&sachet_id=eq.${id(2)}`)).toEqual([]);
+
+    // Filtered on the bag: another test file may journal in parallel.
+    const [j] = await lire(
+      `journal?select=quoi,ancienne,nouvelle,col&id=gt.${journalAvant}&objet=eq.${encodeURIComponent('Sachet ' + id(2))}&order=id.desc&limit=1`,
+    );
+    expect(j).toEqual({ quoi: 'Fin de sachet corrigée', ancienne: 'Non', nouvelle: 'question posée de nouveau', col: '102' });
+  });
+
+  it('lets the question be answered again, and Annuler le dernier scan still works after it', async () => {
+    expect(await rpc('LUMECAV', 'm_repondre_non', { p_sachet_id: id(2) })).toBeNull();
+    expect(await rpc('LUMECAV', 'm_annuler_dernier', { p_sachet_id: id(2) })).toBeNull();
+    const [s] = await lire(`sachet?select=lieu&id=eq.${id(2)}`);
+    expect(s).toEqual({ lieu: 'En stock local' });
   });
 });
 

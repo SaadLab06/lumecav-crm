@@ -29,6 +29,7 @@ import { colisAttendu } from '@/screens/reception/regles';
 import { factureAttendue } from '@/domain/parcours';
 import { useAujourdhui } from '@/hooks/horloge';
 import { toast } from '@/components/toastStore';
+import { usePasRecu } from '@/hooks/reception';
 import {
   useAjouterAvoir,
   useAjouterLigneBrouillon,
@@ -287,6 +288,7 @@ export function BlocLignes({ cmdId }: { cmdId: string }) {
   const fiche = useFicheCommande(cmdId);
   const corrigerLigneBatch = useCorrigerLigneBatch();
   const modifierLigne = useModifierLigneBrouillon();
+  const pasRecu = usePasRecu();
 
   if (!fiche.data) return null;
   const { commande: c, lignes } = fiche.data;
@@ -306,6 +308,12 @@ export function BlocLignes({ cmdId }: { cmdId: string }) {
           ro={ro}
           onCorriger={(l, champ, valeur) =>
             void corrigerLigneBatch.mutateAsync({ ligneId: l.id, cmdId: c.id, champ, valeur })
+          }
+          onPasRecu={(l) =>
+            void pasRecu
+              .mutateAsync({ ligneId: l.id })
+              .then((statut) => toast(l.ref_fournisseur + ' : Pas reçu' + (statut === 'Clôturée' ? '. Commande Clôturée' : '')))
+              .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Impossible'))
           }
         />
       )}
@@ -1159,17 +1167,19 @@ function ComparaisonsIA({
 /** Read-only recap table once the lines are no longer directly editable. Batch and Réf.
  *  CBDOO are hand-correctable on a Payé/Expédié order (step 16, `c_ligne_corriger`).
  *  `présence` / `quantité reçue` / `prêt à produire` are Reception's own columns: displayed
- *  here, never written from this screen. */
+ *  here, and written from this screen only by the step 35 "Pas reçu" button. */
 function TableLignesRecap({
   lignes,
   statut,
   ro,
   onCorriger,
+  onPasRecu,
 }: {
   lignes: readonly Ligne[];
   statut: string;
   ro: boolean;
   onCorriger: (l: Ligne, champ: 'batch' | 'ref_cbdoo', valeur: string) => void;
+  onPasRecu: (l: Ligne) => void;
 }) {
   const corrOk = (statut === 'Payé' || statut === 'Expédié') && !ro;
   const recap = statut === 'Réception en cours' || statut === 'Clôturée';
@@ -1245,6 +1255,15 @@ function TableLignesRecap({
                   ) : (
                     ''
                   )}
+                  {/* Mockup renderCLignes (1716): a sec "Pas reçu" next to "colis attendu". */}
+                  {attendu && !ro ? (
+                    <>
+                      {' '}
+                      <Btn kind="sec" col={35} qui={['Lukasz']} onClick={() => onPasRecu(l)}>
+                        Pas reçu
+                      </Btn>
+                    </>
+                  ) : null}
                 </td>
                 <td>{l.quantite_recue_kg !== null ? kg(l.quantite_recue_kg) : ''}</td>
                 <td>{l.pret_a_produire ?? ''}</td>

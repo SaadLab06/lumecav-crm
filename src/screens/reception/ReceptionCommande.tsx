@@ -20,7 +20,7 @@ import type { Ligne, Reception } from '@/hooks/reception';
 import { etapeH, sachetsTxt } from '@/domain/verdict';
 import type { LigneEtape } from '@/domain/verdict';
 import { analyseFaite, colisAttendu, comparerLignesG, echOK } from './regles';
-import { FicheColis } from './Receptions';
+import { AideVideo, FicheColis, VideoFichier } from './Receptions';
 
 /**
  * G. Réception de commande. Port of `renderGVideo` / `renderGEch` / `renderGLigne` /
@@ -236,7 +236,7 @@ function Video({ r, peut, enCours }: { r: Reception; peut: boolean; enCours: boo
   return (
     <Block ro={!(peut && enCours) || !!r.video} titre="Vidéo d'ouverture">
       {r.video ? (
-        <span className="file">{r.video}</span>
+        <VideoFichier video={r.video} />
       ) : enregistrement || r.enregistrement ? (
         <>
           <span className="rec-video">&#9679; Enregistrement en cours</span>
@@ -247,17 +247,20 @@ function Video({ r, peut, enCours }: { r: Reception; peut: boolean; enCours: boo
           </Actions>
         </>
       ) : (
-        <Actions>
-          <Btn
-            col={33}
-            qui={['LUMECAV']}
-            actif={enCours}
-            raison="Actif tant que Statut commande = Réception en cours"
-            onClick={() => void demarrer()}
-          >
-            Enregistrer la Vidéo
-          </Btn>
-        </Actions>
+        <>
+          <Actions>
+            <Btn
+              col={33}
+              qui={['LUMECAV']}
+              actif={enCours}
+              raison="Actif tant que Statut commande = Réception en cours"
+              onClick={() => void demarrer()}
+            >
+              Enregistrer la Vidéo
+            </Btn>
+          </Actions>
+          <AideVideo />
+        </>
       )}
     </Block>
   );
@@ -477,8 +480,11 @@ function LigneG({
             field="analyse_fichier"
             value={l.analyse_fichier}
             disabled={l.analyse !== 'Reçue OK' || clos}
-                raison="Actif si Analyse Fournisseur OK ? = Reçue OK"
+            raison="Actif si Analyse Fournisseur OK ? = Reçue OK"
             label="Uploader l'analyse"
+            reprendre="Remplacer"
+            reprendreCol={39}
+            reprendreQui={['LUMECAV', 'Karol']}
             onChange={(chemin) => {
               if (!chemin) return;
               void gAnalyseFichier.mutateAsync({ ligneId: l.id, fichier: chemin });

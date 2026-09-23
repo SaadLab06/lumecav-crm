@@ -381,7 +381,7 @@ function EtapePresence({ ligneId, recId }: { ligneId: string; recId?: string }) 
           onClick={() =>
             void pasRecu
               .mutateAsync({ ligneId: l.id })
-              .then(() => toast(l.ref_fournisseur + ' : Pas reçu'))
+              .then((statut) => toast(l.ref_fournisseur + ' : Pas reçu' + (statut === 'Clôturée' ? '. Commande Clôturée' : '')))
               .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Impossible'))
           }
         >

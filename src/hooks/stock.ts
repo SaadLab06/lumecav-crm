@@ -783,10 +783,13 @@ export function useRepondreNon() {
   });
 }
 
+/** "Corriger la réponse Oui / Non", mockup A.mCorrigerFin: takes the last answer back and
+ * asks the question again; the bag stays Vide (0708). Resolves to the question to ask, in
+ * m_scan_vide's shape. */
 export function useCorrigerDernierOui() {
   const invalider = useInvalidateStock();
   return useMutation({
-    mutationFn: (sachetId: string) => appeler('m_corriger_dernier_oui', { p_sachet_id: sachetId }),
+    mutationFn: (sachetId: string) => appeler<ScanResultat>('m_corriger_dernier_oui', { p_sachet_id: sachetId }),
     onSuccess: invalider,
   });
 }

@@ -1825,6 +1825,12 @@ export type Database = {
         }
         Returns: undefined
       }
+      c_pas_recu: {
+        Args: {
+          p_ligne_id: string
+        }
+        Returns: string
+      }
       c_payer: {
         Args: {
           p_cmd_id: string
@@ -1895,6 +1901,13 @@ export type Database = {
           p_reception_id: string
           p_abime: boolean
           p_photo_carton?: string
+        }
+        Returns: undefined
+      }
+      f_ech_nombre: {
+        Args: {
+          p_reception_id: string
+          p_nombre: number
         }
         Returns: undefined
       }
@@ -2257,7 +2270,7 @@ export type Database = {
         Args: {
           p_sachet_id: string
         }
-        Returns: undefined
+        Returns: Json
       }
       m_corriger_dernier_oui_impl: {
         Args: {

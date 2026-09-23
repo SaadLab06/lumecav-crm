@@ -146,14 +146,17 @@ export default function Scan({ embedded }: ScreenProps) {
     }
   }
 
+  // Mockup A.mCorrigerFin: the answer is taken back, the bag stays Vide and the question
+  // is asked again. "Annuler le dernier scan" stays active (S.ui.mDernier is kept).
   async function corrigerReponse() {
     if (!dernierTraite) return;
     try {
-      await corriger.mutateAsync(dernierTraite);
-      toast('Scan annulé');
+      const r = await corriger.mutateAsync(dernierTraite);
+      setQuestion({ sachetId: dernierTraite, ref: r.ref ?? '', force: Boolean(r.force), reponse: null });
       setDernierTraite(null);
-      setResultat(null);
-      setSachetResultat(null);
+      setSmall('');
+      setTrim('');
+      toast('Réponse annulée, réponds de nouveau');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Correction impossible');
     }
@@ -208,6 +211,7 @@ export default function Scan({ embedded }: ScreenProps) {
               onChoisir={setChoix}
               actif={candidatsSansSachetResultat.length > 0}
               raison="Aucun sachet"
+              col={95}
               onScanner={() => void scanner()}
             />
           </Block>
@@ -220,6 +224,7 @@ export default function Scan({ embedded }: ScreenProps) {
             onChoisir={setChoix}
             actif={candidatsSansSachetResultat.length > 0 && !question}
             raison={question ? 'Réponds à la question du sachet précédent' : 'Aucun sachet'}
+            col={102}
             onScanner={() => void scanner()}
           />
           {/* Mockup renderM, Sachet vide mode, action A.mAnnulerDernier. */}
@@ -272,6 +277,7 @@ function SelecteurCandidats({
   onChoisir,
   actif,
   raison,
+  col,
   onScanner,
 }: {
   candidats: readonly { id: string; qr: string | null; ref_cbdoo: string | null; batch: string | null; n: number | null; total: number | null; lieu: string }[];
@@ -279,6 +285,8 @@ function SelecteurCandidats({
   onChoisir: (id: string) => void;
   actif: boolean;
   raison: string;
+  /** Mockup camera(): 95 in the Au local mode, 102 in the Sachet vide mode. */
+  col: number;
   onScanner: () => void;
 }) {
   return (
@@ -292,7 +300,7 @@ function SelecteurCandidats({
             </option>
           ))}
         </select>
-        <Btn qui={['LUMECAV']} col={95} actif={actif && Boolean(choix)} raison={raison} onClick={onScanner}>
+        <Btn qui={['LUMECAV']} col={col} actif={actif && Boolean(choix)} raison={raison} onClick={onScanner}>
           Scanner
         </Btn>
       </div>

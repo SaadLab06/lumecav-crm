@@ -1,0 +1,17 @@
+# One origin for the app and the API, so the browser never needs CORS and the Supabase
+# ports stay on 127.0.0.1. With a domain, replace `:80` by `crm.example.com` and Caddy
+# fetches and renews the HTTPS certificate by itself.
+:80 {
+	encode gzip
+
+	@api path /auth/v1/* /rest/v1/* /storage/v1/* /functions/v1/* /realtime/v1/*
+	handle @api {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		root * /srv/lumecav
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -622,6 +622,9 @@ function PhotoBlock({ l, actif, peut, nouveau }: { l: Ligne; actif: boolean; peu
         value={l.photo_produit}
         disabled={!peut || (!actif && !!l.pret_a_produire)}
         label="Prendre la Photo produit ouvert"
+        reprendre={l.pret_a_produire ? undefined : 'Reprendre la photo'}
+        reprendreCol={nouveau ? 58 : 45}
+        reprendreQui={['LUMECAV']}
         onChange={(chemin) => {
           if (!chemin) return;
           void hPhoto.mutateAsync({ ligneId: l.id, photo: chemin });

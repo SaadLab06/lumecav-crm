@@ -514,8 +514,7 @@ export function usePhotosEch() {
 
 /**
  * Step 32, the "Nombre d'échantillons" of a samples-only parcel (mockup `A.fEchNombre`,
- * actions line 429), which `ech_evaluer` reads as `reception.ech_nombre`. No migration
- * writes that column yet: `f_ech_nombre` is requested in docs/fix-laneA-wave8.md.
+ * actions line 429), which `ech_evaluer` reads as `reception.ech_nombre` (0708).
  */
 export function useFEchNombre() {
   return useM<{ receptionId: string; nombre: number }>('f_ech_nombre', (a) => ({
@@ -581,11 +580,15 @@ export function useGAnalyseFichier() {
 /**
  * Step 35, "Pas reçu" on a line whose parcel never came (mockup `A.cPasRecu`, actions line
  * 582): sets `Prêt à produire ?` to `Pas reçu`, retires the `absent` task and runs the
- * closing check. No migration carries it yet: `c_pas_recu` is requested in
- * docs/fix-laneA-wave8.md.
+ * closing check (0708). Resolves to the order's status after the call, so the caller can
+ * append the mockup's `. Commande Clôturée` to its toast.
  */
 export function usePasRecu() {
-  return useM<{ ligneId: string }>('c_pas_recu', (a) => ({ p_ligne_id: a.ligneId }));
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: { ligneId: string }) => rpc<string>('c_pas_recu', { p_ligne_id: a.ligneId }),
+    onSuccess: () => invaliderTout(qc),
+  });
 }
 
 /* ---------------------------------------------------------------------------

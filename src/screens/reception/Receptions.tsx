@@ -184,10 +184,23 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
 
       {/* colonne 27 */}
       <Block ro={ro} titre="Photo étiquette d'expédition">
-        {r.photo_etiquette ? (
-          <span className="file">{r.photo_etiquette}</span>
-        ) : (
-          <div>
+        {/* Mockup camera() with reprendre 'Reprendre la photo' (W6-14): once a photo is
+            taken, a sec button reopens the same picker. */}
+        <div className="up">
+          {r.photo_etiquette ? (
+            <>
+              <span className="file">{r.photo_etiquette}</span>{' '}
+              <Btn
+                kind="sec"
+                col={27}
+                qui={['LUMECAV']}
+                actif={!r.cmd_id && !r.echantillons}
+                onClick={() => setPickerOuvert((v) => !v)}
+              >
+                Reprendre la photo
+              </Btn>
+            </>
+          ) : (
             <Btn
               col={27}
               qui={['LUMECAV']}
@@ -197,17 +210,17 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
             >
               Prendre la Photo étiquette d&apos;expédition
             </Btn>
-            {pickerOuvert ? (
-              <div className="picker">
-                {Object.entries(PHOTOS_ETIQ).map(([cle, photo]) => (
-                  <button key={cle} type="button" className="pf" onClick={() => void choisirEtiquette(cle)}>
-                    {photo.nom}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        )}
+          )}
+          {pickerOuvert ? (
+            <div className="picker">
+              {Object.entries(PHOTOS_ETIQ).map(([cle, photo]) => (
+                <button key={cle} type="button" className="pf" onClick={() => void choisirEtiquette(cle)}>
+                  {photo.nom}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
         {r.photo_etiquette ? (
           <Kv>
             <KvLigne k="Expéditeur">
@@ -260,7 +273,7 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
       {!r.cmd_id && r.photo_etiquette ? (
         <Block ro={!(!ro && !r.video)} titre="Vidéo d'ouverture">
           {r.video ? (
-            <span className="file">{r.video}</span>
+            <VideoFichier video={r.video} />
           ) : enregistrement || r.enregistrement ? (
             <>
               <span className="rec-video">&#9679; Enregistrement en cours</span>
@@ -277,10 +290,7 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
                   Enregistrer la Vidéo
                 </Btn>
               </Actions>
-              <p className="small muted" style={{ margin: '8px 0 0' }}>
-                Ouvre le colis en filmant, avant de le relier à une commande : c&apos;est le contenu qui dit de quelle
-                commande il s&apos;agit.
-              </p>
+              <AideVideo />
             </>
           )}
         </Block>
@@ -359,3 +369,28 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
 }
 
 export type { Reception };
+
+/* Mockup `renderGVideo` (renders 372-380) is one block that F's fiche colis and G both
+ * render; these are the two pieces of it both screens share. */
+
+/** The stored video with its `lire` op, which the mockup only simulates. */
+export function VideoFichier({ video }: { video: string }) {
+  return (
+    <span className="file">
+      {video}{' '}
+      <button type="button" className="op" onClick={() => toast('Lecture de la vidéo : simulation')}>
+        lire
+      </button>
+    </span>
+  );
+}
+
+/** The paragraph under "Enregistrer la Vidéo". */
+export function AideVideo() {
+  return (
+    <p className="small muted" style={{ margin: '8px 0 0' }}>
+      Ouvre le colis en filmant, avant de le relier à une commande : c&apos;est le contenu qui dit de quelle commande
+      il s&apos;agit.
+    </p>
+  );
+}
