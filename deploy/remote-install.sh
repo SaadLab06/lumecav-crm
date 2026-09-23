@@ -125,7 +125,8 @@ if [ "$premiere" = "t" ]; then
   : > "$out"; chmod 600 "$out"
   for email in $(psqlx -tAc "select email from auth.users order by email"); do
     pw=$(openssl rand -base64 12 | tr -d '/+=')
-    psqlx -qc "update auth.users set encrypted_password = extensions.crypt('$pw', extensions.gen_salt('bf')) where email = '$email'"
+    # Through stdin, so the password never shows in `ps`.
+    echo "update auth.users set encrypted_password = extensions.crypt('$pw', extensions.gen_salt('bf')) where email = '$email';" | psqlx -q
     echo "$email  $pw" >> "$out"
   done
 fi

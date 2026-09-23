@@ -1,6 +1,7 @@
 # HANDOFF: LUMECAV CRM, resume here
 
-Last updated 2026-09-22 after wave 7, on branch `master`.
+Last updated 2026-09-23 after wave 8, on branch `master` (pushed to the private repo
+SaadLab06/lumecav-crm, branch `main`).
 
 Read this first, then `PLAN.md`. This file is the live status; `PLAN.md` is the contract
 and does not change much. If the two disagree, this file is newer.
@@ -33,7 +34,7 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 
 ---
 
-## Current state: built, reviewed twice, blocker fixed, fidelity backlog open
+## Current state: wave 8 done, both approval lanes PASS, ready to deploy
 
 | Wave | What | Status |
 |---|---|---|
@@ -46,7 +47,42 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 | 5b | Edge Function 503 fixed, `.env.local`, local dashboard | done |
 | 6 | Re-review and re-verify after wave 5 | done, **both FAIL** |
 | 7 | Fix the blocker and the functional slips | done, see below |
-| **8** | **The fidelity backlog, then U6** | **not started, this is next** |
+| 8 | Fidelity backlog, U6, C2 pass, storage bucket, deploy kit | done, both lanes **PASS** |
+| **9** | **Deploy to the VPS** | **blocked on SSH key access, see `deploy/README.md`** |
+
+### Wave 8, 2026-09-23
+
+Started by re-running both review lanes on wave 7: **both PASS** (`docs/review-wave8.md`,
+`docs/verification-wave8.md`), with two new embedded-join findings R8-1 and R8-2. Then four
+fix lanes, reports in `docs/fix-lane{A,B,C,D}-wave8.md`:
+
+- **A, U6 and screen C.** Screen U now embeds the one block each step is about, like the
+  mockup's `renderEtapeU`, instead of whole screens (the `verif` step used to expose live
+  payment controls). The blocks were extracted from their parent screens and fetch their
+  own data through the existing hooks; `EtapeRedigee`, the redaction and the Edge Function
+  were deliberately left untouched. W6-1, W6-2, W6-3.
+- **B, screens L, M, N.** W6-4 to W6-15, `m_annuler_dernier` plus "Annuler le dernier
+  scan", `l_vente_annuler`, R8-1, NEW-8. Migration 0706.
+- **C, C2 and quality.** NEW-5, 6, 7, 9, 10 (every RPC revoked from PUBLIC and anon), the
+  0401 role literals onto the acces matrix, the K nav badge from `transitionsFiche` actors,
+  R8-2, `p_aujourdhui` accepted and ignored. Migration 0707.
+- **D, leftovers.** `c_pas_recu` (an order with an absent line could never close before)
+  and `f_ech_nombre`, the scan corrections per the mockup, the 0200 role literals, the
+  client stops sending `p_aujourdhui`. Migration 0708.
+- **Orchestrator.** 0709: the `fichiers` bucket was never created, so every upload failed.
+  0710: files under `commande/` follow `app.peut_voir('A')` like the redacting views
+  (review F-2), proved red under 0709 and green under 0710 by `tests/storage.test.ts`.
+  Also renumbered wave 7's migration from 0704 to 0705: it collided with
+  `0704_search_path.sql` and only a clean replay showed it.
+
+Final approval: `docs/review-wave8-final.md` **PASS** (F-1, F-2, F-4 fixed; F-3 is the
+HTTPS step in the deploy README; F-5, F-6 accepted) and `docs/verification-wave8-final.md`
+**PASS** (all 13 W6 items closed, U6 faithful, no new divergence, matrix still one cell).
+
+Small leftovers, none blocking: `dernier` in C's price table is derived client side rather
+than frozen by `b3_valider_lignes` (laneA item 2); `m_scan_local` clears
+`derniers_sachets_le` on any lot because the column stores no batch (laneD); the `Btn qui`
+lists in `FichesProduit.tsx` are still hand written (laneC).
 
 ### Wave 7, 2026-09-22: NEW-1, NEW-2, NEW-3, NEW-4, W6-9, W6-10
 
@@ -135,12 +171,12 @@ The fidelity lane also added a **table-header pass** to its method, which is wha
 `W6-1` and `W6-7`. A label pass cannot see a column that is not there. Keep the header pass
 in every fidelity run from here on.
 
-### Gates, all green after wave 7
+### Gates, all green after wave 8
 
 ```
 npx tsc --noEmit              No errors
 npx eslint .                  No issues
-./node_modules/.bin/vitest run    7 files, 273 tests, all green
+./node_modules/.bin/vitest run    10 files, 319 tests, all green
 ./node_modules/.bin/vite build    succeeds
 ```
 
@@ -197,6 +233,12 @@ All four are in `CLAUDE.md` too.
 
 Also: `supabase start` applies migrations and tears the whole stack down if one fails, so
 iterate with the stack up and `db reset`.
+
+5. **After `db reset`, storage answers 502** through Kong even though the storage
+   container is healthy: Kong keeps the old container address. `docker restart
+   supabase_kong_Lumecav` fixes it. The reset itself also ends with a harmless 502 line.
+6. **Check the migration number is free** before adding one, and do one clean `db reset`.
+   Two files shared `0704` for a day because every apply had been incremental.
 
 ---
 
@@ -307,98 +349,17 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 
 ## The plan: what is left, in order
 
-Wave 8 is the fidelity backlog. Nothing in it is blocked except item 7, which is your
-decision, and item 8, which is Lukasz's.
+| # | Work | Blocked on |
+|---|---|---|
+| 1 | **Deploy**: `deploy/README.md`. Add the key `~/.ssh/lumecav_vps.pub` on the VPS (hPanel OS reinstall recommended, the box ran OpenClaw), then `bash deploy/deploy.sh root@72.62.233.218 http://72.62.233.218` | SSH key on the VPS |
+| 2 | **Go-live decisions**: a domain for HTTPS, empty the demo rows, switch `app.aujourd_hui()` from the demo clock to the real date, backups | the user |
+| 3 | The small wave 8 leftovers listed above | nothing |
+| 4 | The six LU-xx deferred decisions | Lukasz |
+| 5 | Re-diff when Lukasz ships the next spec version | Lukasz |
 
-Sources: `docs/verification-wave6.md` section 6 for the `W6-n` items,
-`docs/review-wave6.md` for the `NEW-n` items.
-
-| # | Work | Size | Blocked on |
-|---|---|---|---|
-| 1 | **W6-1** and **W6-7**, the two dropped table columns (C prices, L ventes) | 2 tables + the `Annulée sur le site` control | nothing |
-| 2 | **W6-4** and **W6-5** together: `bandeauDerniers()` is the mockup's surface for step 113, the invented `fin de variété proche` pill is not | medium, L and M | nothing |
-| 3 | **W6-13**, the second lossy copy of `tableMouvements` on L; **W6-15**, the `who()` chip in three columns | medium, share the N version | nothing |
-| 4 | **W6-2, W6-3, W6-8**, then the lows **W6-6, W6-11, W6-12, W6-14** | each small and independent | nothing |
-| 5 | **M1**, `m_annuler_dernier` RPC plus "Annuler le dernier scan" | 1 RPC + 1 button | nothing |
-| 6 | **NEW-5 to NEW-10** as one C2 and quality pass, with the K nav badge (item below) and the eleven role literals in `0401_rpc_produits.sql` | medium, mostly SQL | nothing |
-| 7 | **U6**, the screen U embedded dispatch | ~700-1000 lines, 6 files, 14 step kinds | **your decision** |
-| 8 | The six LU-xx deferred decisions | already seamed | Lukasz |
-| 9 | Re-diff when Lukasz ships the next spec version | unknown | Lukasz |
-
-Also carried, not yet scheduled: **drop `p_aujourdhui` from the 0200 RPC signatures.** The
-client now always fills it from `app.aujourd_hui()` (wave 5), so this is tidying a
-signature rather than closing a hole, but the parameter is still there and an arbitrary
-date still reaches `journal.quand`, `commande.date_paiement` and `livraison_attendue` if
-anything ever calls those RPCs without going through `rpcDate()`.
-
-**Before wave 8 starts, re-run both review lanes against wave 7.** Thirteen files changed,
-including three hook files and a migration, and neither lane has seen any of it. That is
-the same gap that let wave 5 ship a spec-breaking regression.
-
-### 1. Re-run both review lanes against wave 7 (do this first)
-
-Same shape as wave 6, which is how wave 5's regression was caught. Spawn both in separate
-lanes, neither having written the code:
-
-- `oh-my-claudecode:code-reviewer` against `docs/review-wave6.md`: confirm NEW-1 to NEW-4
-  are closed and that the three views, the 28 `.returns<T>()` annotations and the
-  `verifier_cloture` rename introduced nothing new. Pay particular attention to whether any
-  read site was missed and still points at a base table, and to whether any **write** was
-  wrongly repointed at a view.
-- `oh-my-claudecode:verifier` against `docs/verification-wave6.md`: W6-9 and W6-10 only,
-  then straight on to the wave 8 items above.
-
-**Constraints for both**, which are not optional and come from real incidents: no
-`supabase db reset`, `start` or `stop`; **no `vitest`**, because `inverses.test.ts` and
-`rls.test.ts` mutate rows and the fidelity comparison depends on the baseline; SELECT only
-through `docker exec -i supabase_db_Lumecav psql`; no browser rendering and no screenshots;
-no em dash in the reports.
-
-**Have them write to files and reply with only the word `written`.** Agent reports in this
-project keep arriving truncated to a single word in transit; the file is the deliverable.
-
-### 2. The K nav badge
-
-Part of wave 8 item 6, kept here because it is a design decision rather than a fix.
-
-The mockup's `aFaire('K')` is defined purely by role name:
-Gauthier counts sheets at `Caractéristiques remplies` and `Nom validé`, Karol counts
-`Fiche rédigée`, `En ligne` and `Photos OK` with prices unproposed, Lukasz counts
-`prix_etat = 'proposé'`. Decision C2 forbids that shape. Unlike the U and litige cases
-there is no step-level `qui2` to read instead, because `transitionsFiche` in
-`src/domain/prix.ts` carries no actor list. The clean fix is to add one to
-`transitionsFiche`, which makes the badge fall out of the same data the Parcours already
-uses. That is a small design change, not a workaround, and it is worth doing properly.
-
-### 3. U6, the screen U embedded dispatch. A real decision, deferred for the user.
-
-The fidelity verifier found a systemic divergence. The mockup's `renderEtapeU` embeds, per
-step, **the one block that step is about**: the `paiement` step shows `renderC2` alone, the
-`video` step shows `renderGVideo` alone. Our `EcranEtape.tsx` embeds **the whole underlying
-screen** on 15 of 19 step kinds.
-
-Estimated in `docs/fix-client-wave5.md` under "U6: how big is it". It means extracting
-twelve blocks into exported components with narrow props, out of `FicheCommande.tsx`
-(~1050 lines), `ReceptionCommande.tsx` (~500), `NouvelleCommande.tsx` (~445), `Litiges.tsx`
-and `CommandesAttendues.tsx`, plus two blocks that do not exist as components at all, plus
-five missing French strings and a `Pas reçu` button.
-
-Two things make it more than a mechanical extraction: each block needs the rows it renders
-while `VueParcours` carries only a redacted step list, and the blocks currently get their
-data by being whole screens. **This is the largest single piece of remaining work and the
-user has not yet decided whether to take it.** Ask before starting it.
-
-### 4. Then the fidelity backlog
-
-Items 1 to 6 of the plan table above. `docs/verification-wave6.md` section 6 ranks all
-fifteen `W6-n` divergences and quotes both the mockup line and ours for each, so that file
-is the working list; this one does not repeat it.
-
-One method note from that lane, worth keeping: it added a **table-header pass** (extract
-every `<tr>` of pure `<th>` from a mockup range, compare column counts against the React
-module). That is what found W6-1 and W6-7, two dropped columns in screens wave 4 had
-already cleared as faithful. A label pass is structurally blind to a column that was never
-written, because there is no string to compare. Keep the header pass in every fidelity run.
+Every fix wave so far has been followed by two independent read-only lanes (code review
+and fidelity) before being called done. Keep doing that: it is what caught wave 5's
+regression and wave 7's migration collision.
 
 ---
 
@@ -533,11 +494,14 @@ docs/fix-sql-wave5.md       what the SQL fix lane changed
 docs/fix-client-wave5.md    what the client fix lane changed, plus U6 estimate
 docs/review-wave6.md        NEW-1 to NEW-10, and the 16 wave 4 findings re-checked
 docs/verification-wave6.md  W6-1 to W6-15 ranked, the wave 8 working list
+docs/*-wave8*.md            wave 8: the two wave 7 reviews, four lane reports, two approvals
+deploy/                     VPS kit: README, deploy.sh, remote-install.sh, Caddyfile
 src/domain/                 pure, dependency-free: parcours, verdict, stock, prix, constants
 src/screens/                commandes/ reception/ produits/ stock/ transverse/
 supabase/migrations/        0001-0010 schema, 02xx-06xx RPCs by slice, 07xx fix waves
-                            0705 is wave 7: the closure gate and the three redacting views
-tests/                      7 files, 273 tests
+                            0705 wave 7 (closure gate, redacting views), 0706-0708 wave 8,
+                            0709-0710 the storage bucket and its redaction
+tests/                      10 files, 319 tests
 ```
 
 Routes are generated from one `ECRANS` table in `src/components/ecrans.ts` via
