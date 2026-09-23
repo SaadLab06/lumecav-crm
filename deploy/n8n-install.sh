@@ -34,4 +34,4 @@ cat > /etc/cron.d/lumecav-n8n-backup <<'CRON'
 40 3 * * * root cd /opt/lumecav/n8n && docker compose stop -t 20 n8n >/dev/null 2>&1 && docker run --rm -v n8n_n8n_data:/data:ro -v /opt/lumecav/n8n:/cfg:ro -v /var/backups/lumecav:/out alpine tar czf /out/n8n-$(date +\%F).tgz -C / data cfg/.env && chmod 600 /var/backups/lumecav/n8n-$(date +\%F).tgz ; docker compose start n8n >/dev/null 2>&1 ; find /var/backups/lumecav -name 'n8n-*.tgz' -mtime +14 -delete
 CRON
 
-echo "n8n $VERSION up. Editor: ssh -N -L 5678:127.0.0.1:5678 root@<vps>  then http://localhost:5678"
+echo "n8n $VERSION up. Editor: ssh -N -L 15678:127.0.0.1:5678 root@<vps>  then http://localhost:15678"

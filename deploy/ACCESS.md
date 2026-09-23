@@ -10,16 +10,17 @@ commands below fetch it.
 | **CRM** (the app) | http://72.62.233.218 | the six accounts, see below |
 | **Supabase Studio** (tables, SQL editor, auth users, storage) | http://localhost:8000 through the tunnel | `lumecav` + dashboard password |
 | **Postgres** (psql, DBeaver, TablePlus) | `localhost:5433` through the tunnel | user `postgres.lumecav`, db `postgres` |
-| **n8n** (automations) | http://localhost:5678 through the tunnel | the owner account you create on first visit |
+| **n8n** (automations) | http://localhost:15678 through the tunnel | the owner account you create on first visit |
 | **Code** | https://github.com/SaadLab06/lumecav-crm (private) | your GitHub account |
 | **VPS** | `ssh root@72.62.233.218` | laptop key `~/.ssh/lumecav_vps` |
 | **Hostinger panel** (reboot, snapshots, OS) | https://hpanel.hostinger.com | your Hostinger account |
 
 Studio, Postgres and n8n are deliberately not on the internet: only ports 22 and 80 are open.
-Reach them through an SSH tunnel, left open in its own terminal while you work:
+Reach them through an SSH tunnel, left open in its own terminal while you work. n8n uses local port 15678, not 5678, because
+5678 is usually taken on this laptop by the local n8n from another project:
 
 ```bash
-ssh -N -L 8000:127.0.0.1:8000 -L 5433:127.0.0.1:5432 -L 5678:127.0.0.1:5678 root@72.62.233.218
+ssh -N -L 8000:127.0.0.1:8000 -L 5433:127.0.0.1:5432 -L 15678:127.0.0.1:5678 root@72.62.233.218
 ```
 
 ## Passwords
