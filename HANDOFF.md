@@ -50,7 +50,7 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 
 ### Wave 7, 2026-09-22: NEW-1, NEW-2, NEW-3, NEW-4, W6-9, W6-10
 
-All six closed. `supabase/migrations/0704_cloture_et_lecture.sql`, plus client changes in
+All six closed. `supabase/migrations/0705_cloture_et_lecture.sql`, plus client changes in
 `src/hooks/{stock,reception,commandes}.ts` and `src/screens/stock/Stock.tsx`, plus five new
 tests in `tests/rls.test.ts`.
 
@@ -60,7 +60,7 @@ tests in `tests/rls.test.ts`.
 "LUMECAV's Parcours, Colis, Scan and Stock screens are unaffected". They were not: every
 phase B screen reads `commande` and `ligne` through plain PostgREST.
 
-0704 adds three security definer views, `commande_lisible`, `ligne_lisible` and
+0705 adds three security definer views, `commande_lisible`, `ligne_lisible` and
 `avoir_lisible`, which redact per column at runtime through `app.peut_voir('A')` and leave
 the rows visible. The 28 read sites moved onto them; every write still goes to the base
 table under its own policy, and the base table policies stay exactly as `0703` left them.
@@ -86,7 +86,7 @@ path the four internal callers already resolve to, and the tracing moved down in
 closure is recorded however it was triggered. `verifier_cloture` is revoked from
 `authenticated` outright, which is stronger than the assertion it replaces.
 
-**0704 is idempotent** and can be re-applied against a live stack, which matters because it
+**0705 is idempotent** and can be re-applied against a live stack, which matters because it
 contains two `alter function ... rename`. They sit inside a `do` block guarded on
 `verifier_cloture_impl` still existing.
 
@@ -101,7 +101,7 @@ Each of these was verified, not assumed:
 - NEW-1 at the screen: signed in as LUMECAV, screen E went from "Aucune commande attendue"
   to listing Alpine Hemp / CMD-2026-013 with its tracking and its line.
 - **The new guard was proved to fail.** Re-introducing the row denial behind a wrapper view
-  made three of the five new tests go red; restoring 0704 made them green again. A test
+  made three of the five new tests go red; restoring 0705 made them green again. A test
   that has never been seen to fail is not a regression guard, and wave 5 shipped this exact
   bug behind 268 green tests because `rls.test.ts` recorded the zero-row result as the
   expectation.
@@ -536,7 +536,7 @@ docs/verification-wave6.md  W6-1 to W6-15 ranked, the wave 8 working list
 src/domain/                 pure, dependency-free: parcours, verdict, stock, prix, constants
 src/screens/                commandes/ reception/ produits/ stock/ transverse/
 supabase/migrations/        0001-0010 schema, 02xx-06xx RPCs by slice, 07xx fix waves
-                            0704 is wave 7: the closure gate and the three redacting views
+                            0705 is wave 7: the closure gate and the three redacting views
 tests/                      7 files, 273 tests
 ```
 

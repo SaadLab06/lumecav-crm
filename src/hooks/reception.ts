@@ -729,7 +729,7 @@ export function useEchEvaluer() {
  * automatically from inside every RPC above that could settle an order's last line).
  *
  * It calls `verifier_cloture_client`, the asserting front door, not the shared
- * `verifier_cloture` the four internal callers use. Migration 0704 separated the
+ * `verifier_cloture` the four internal callers use. Migration 0705 separated the
  * two: the assertion belongs on a direct client call and must not become a second
  * permission gate on h_valider_controle, h_proposer_nom, i_trancher and ech_evaluer
  * (wave 6 NEW-4). `verifier_cloture` itself is revoked from authenticated.
