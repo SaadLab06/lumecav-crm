@@ -380,7 +380,7 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 | # | Work | Blocked on |
 |---|---|---|
 | 1 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `72-62-233-218.sslip.io`). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` | nothing |
-| 2 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real). Admin and Lukasz enrol TOTP on first sensitive action. Still open: a real domain (sslip.io until then), the encrypted off-box backup (`deploy/backup/setup-laptop.ps1`), the n8n non-200 fix above | the user |
+| 2 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real). Admin and Lukasz enrol TOTP on first sensitive action. Encrypted off-box backups live since 2026-09-25: GPG key `lumecav-backup@local` on the laptop (`~/.lumecav-backup`, private key exported to `lumecav-backup-sec.asc` there, no passphrase yet), public key at `/etc/lumecav/backup-pubkey.asc`, task `LumecavBackupPull` pulls `*.gpg` daily 06:00 and at logon into `~/LumecavBackups`. Restore with the VPS pg_restore (the dump is PG 17 format; the local stack is older). Still open: a real domain (later, owner decision), the n8n non-200 fix above | the user |
 | 3 | The small wave 8 leftovers listed above | nothing |
 | 4 | The six LU-xx deferred decisions | Lukasz |
 | 5 | Re-diff when Lukasz ships the next spec version | Lukasz |

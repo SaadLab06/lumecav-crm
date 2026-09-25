@@ -206,7 +206,7 @@ encryption on the VPS, private key and nightly pull on the owner's laptop.
 | M-2 | fixed | `0714`: 50 MiB, 9 MIME types; `adapters/storage.ts` extension fallback | pgTAP `05`; vitest "une page HTML est refusée" |
 | M-3 | fixed | `parcours/index.ts` origin allowlist, preflight, `Vary: Origin` | typecheck, review |
 | M-4 | fixed | `0715` `app.exiger_aal2()` on `s_acces_impl` and `c_annuler` for any caller; `MfaPortail.tsx`, `hooks/mfa.ts`; GoTrue override on the VPS | pgTAP `04` (28 checks, fails closed without claim) |
-| M-5 | ready | `remote-install.sh` encrypted backup script, `deploy/backup/*` | `bash -n`, PS parser, `setup-laptop.ps1 -DryRun`; real run pending approval |
+| M-5 | fixed | GPG public key on the VPS, CRM dump, storage and n8n archives encrypted; daily pull to the laptop (task LumecavBackupPull) | 2026-09-25: three .gpg files pulled, dump decrypts to PGDMP and lists 24 public tables via pg_restore |
 | H-4, L-3 | ready | Caddyfile TLS host + headers/CSP; URL settings now applied on every deploy | `caddy validate`; live check pending deploy |
 | L-1 | fixed | `0716`: anon executes nothing in `app`; authenticated 8 functions | pgTAP `02`, `05` |
 | L-2 | fixed | `0717`: anon has no grant; default privileges closed for anon and for writes by authenticated | pgTAP `02`, `05` |
