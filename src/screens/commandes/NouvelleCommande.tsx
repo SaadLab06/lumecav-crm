@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Actions,
@@ -14,7 +14,9 @@ import {
 import type { ScreenProps } from '@/components';
 import { EnteteNouvelleCommande } from '@/screens/transverse/EnteteNouvelleCommande';
 import { FICHIERS } from '@/domain/constants';
-import { ai } from '@/adapters/ai';
+import type { FichierSimule } from '@/domain/constants';
+import { ai, mimeDocument } from '@/adapters/ai';
+import { storage } from '@/adapters/storage';
 import { toast } from '@/components/toastStore';
 import {
   useAjouterLigneBrouillon,
@@ -37,6 +39,11 @@ import { TableLignesEdit } from './TableLignesEdit';
  * screen offers the same small picker the mockup does instead of a free file upload, for
  * the devis/facture file specifically. Everything B3 attaches after that (Preuve de
  * virement, tracking, invoice at C4, avoirs) goes through the real `FileField` on screen C.
+ *
+ * With `VITE_AI_DRIVER=n8n` (`ai.reel`) the picker is replaced by a real file input: the
+ * file goes to storage under a draft id (the order id does not exist yet) and to the OCR
+ * at once, then b1_creer runs exactly as with a fixture, with the stored path. An
+ * unreadable file creates the order on the illisible path.
  *
  * Renders standalone at `/parcours/nouvelle` and embedded inside screen U; `embedded` drops
  * the header, matching every other screen in this slice. `?cmdId=` resumes an order that
@@ -65,6 +72,10 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
   const [lecture, setLecture] = useState(false);
   const [cmdId, setCmdId] = useState<string | null>(null);
   const [repriseInitialisee, setRepriseInitialisee] = useState(false);
+  const [fichierReel, setFichierReel] = useState<File | null>(null);
+  const inputFichier = useRef<HTMLInputElement>(null);
+  // Storage path segment for a file picked before the order exists.
+  const [brouillonId] = useState(() => 'nouvelle-' + crypto.randomUUID());
 
   const creerCommande = useCreerCommande();
   const ficheReprise = useFicheCommande(reprise ?? undefined);
@@ -90,30 +101,70 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
         toast('Fichier introuvable');
         return;
       }
-      const lignes = (lu.lignes ?? []).map((l) => ({
-        ref_fournisseur: l.ref,
-        quantite_kg: l.q,
-        prix_achat_g: l.p,
-      }));
-      const id = await creerCommande.mutateAsync({
-        mode,
-        devisFichier: mode === 'Devis' ? lu.nom : null,
-        factureFichier: mode === 'Facture' ? lu.nom : null,
-        fournisseurLu: lu.fournisseurLu ?? null,
-        montant: lu.montant ?? null,
-        ibanLu: lu.iban ?? null,
-        dateFacture: mode === 'Facture' ? (lu.dateFacture ?? null) : null,
-        illisible: false,
-        lignes: lignes.length ? lignes : [{ ref_fournisseur: '', quantite_kg: null, prix_achat_g: null }],
-      });
-      toast('Commande ' + id + ' créée, Statut commande = Devis reçu');
-      setCmdId(id);
-      setEtape('B2');
+      await enregistrer(lu, lu.nom);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Création impossible');
     } finally {
       setLecture(false);
     }
+  }
+
+  /** b1_creer with what was read. `lu` null is the illisible path. */
+  async function enregistrer(lu: FichierSimule | null, fichier: string) {
+    const lignes = (lu?.lignes ?? []).map((l) => ({
+      ref_fournisseur: l.ref,
+      quantite_kg: l.q,
+      prix_achat_g: l.p,
+    }));
+    const id = await creerCommande.mutateAsync({
+      mode,
+      devisFichier: mode === 'Devis' ? fichier : null,
+      factureFichier: mode === 'Facture' ? fichier : null,
+      fournisseurLu: lu?.fournisseurLu ?? null,
+      montant: lu?.montant ?? null,
+      ibanLu: lu?.iban ?? null,
+      dateFacture: mode === 'Facture' ? (lu?.dateFacture ?? null) : null,
+      illisible: lu === null,
+      lignes: lignes.length ? lignes : [{ ref_fournisseur: '', quantite_kg: null, prix_achat_g: null }],
+    });
+    toast('Commande ' + id + ' créée, Statut commande = Devis reçu');
+    setCmdId(id);
+    setEtape('B2');
+  }
+
+  /** `ai.reel`: upload the real file and read it, then the same b1_creer. */
+  async function creerReel() {
+    if (!fichierReel) return;
+    setLecture(true);
+    try {
+      const type = mode === 'Devis' ? 'devis' : 'facture';
+      const [chemin, lecture] = await Promise.all([
+        storage.upload('commande', brouillonId, type, fichierReel),
+        ai.lirePiece(type, fichierReel),
+      ]);
+      if (lecture.illisible) toast('Lecture impossible' + (lecture.detail ? ' : ' + lecture.detail : ''));
+      await enregistrer(lecture.illisible ? null : lecture.lu, chemin);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Création impossible');
+    } finally {
+      setLecture(false);
+    }
+  }
+
+  function choisirFichierReel(f: File) {
+    setRefuse(false);
+    const mime = mimeDocument(f);
+    if (mode === 'Devis' && mime !== 'application/pdf') {
+      setFichierReel(null);
+      setRefuse(true);
+      return;
+    }
+    if (!mime) {
+      setFichierReel(null);
+      toast('Format non pris en charge : PDF, JPEG, PNG ou WebP');
+      return;
+    }
+    setFichierReel(f);
   }
 
   if (reprise && !repriseInitialisee) return <p className="empty">Chargement...</p>;
@@ -136,6 +187,7 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
                   onChange={() => {
                     setMode('Devis');
                     setFichierKey(null);
+                    setFichierReel(null);
                     setRefuse(false);
                   }}
                 />{' '}
@@ -150,6 +202,7 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
                   onChange={() => {
                     setMode('Facture');
                     setFichierKey(null);
+                    setFichierReel(null);
                     setRefuse(false);
                   }}
                 />{' '}
@@ -158,32 +211,65 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
             </KvLigne>
           </Kv>
 
-          <div style={{ marginTop: 12 }}>
-            <p className="small muted">
-              {mode === 'Devis' ? 'Déposer le devis (PDF)' : 'Déposer la facture (PDF ou photo)'}
-            </p>
-            <div className="picker">
-              {fichiersMode.map(([k, f]) => (
-                <button
-                  key={k}
-                  type="button"
-                  className="pf"
-                  onClick={() => {
-                    setRefuse(false);
-                    if (mode === 'Devis' && f.nonPdf) {
-                      setFichierKey(null);
-                      setRefuse(true);
-                      return;
-                    }
-                    setFichierKey(k);
-                  }}
-                >
-                  {f.nom}
-                </button>
-              ))}
+          {ai.reel ? (
+            <div style={{ marginTop: 12 }}>
+              <p className="small muted">
+                {mode === 'Devis' ? 'Déposer le devis (PDF)' : 'Déposer la facture (PDF ou photo)'}
+              </p>
+              <input
+                ref={inputFichier}
+                type="file"
+                accept={mode === 'Devis' ? 'application/pdf' : 'application/pdf,image/jpeg,image/png,image/webp'}
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) choisirFichierReel(f);
+                }}
+              />
+              <div className="up">
+                {fichierReel ? (
+                  <>
+                    <span className="file">{fichierReel.name}</span>{' '}
+                    <button type="button" className="lnk" disabled={lecture} onClick={() => inputFichier.current?.click()}>
+                      changer
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="drop" onClick={() => inputFichier.current?.click()}>
+                    {mode === 'Devis' ? 'Déposer le devis (PDF)' : 'Déposer la facture (PDF ou photo)'}
+                  </button>
+                )}
+              </div>
             </div>
-            {fichierKey ? <span className="file">{FICHIERS[fichierKey]?.nom}</span> : null}
-          </div>
+          ) : (
+            <div style={{ marginTop: 12 }}>
+              <p className="small muted">
+                {mode === 'Devis' ? 'Déposer le devis (PDF)' : 'Déposer la facture (PDF ou photo)'}
+              </p>
+              <div className="picker">
+                {fichiersMode.map(([k, f]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className="pf"
+                    onClick={() => {
+                      setRefuse(false);
+                      if (mode === 'Devis' && f.nonPdf) {
+                        setFichierKey(null);
+                        setRefuse(true);
+                        return;
+                      }
+                      setFichierKey(k);
+                    }}
+                  >
+                    {f.nom}
+                  </button>
+                ))}
+              </div>
+              {fichierKey ? <span className="file">{FICHIERS[fichierKey]?.nom}</span> : null}
+            </div>
+          )}
 
           {refuse ? <div className="note">Fichier non PDF : refusé.</div> : null}
           {lecture ? <p className="wait" style={{ marginTop: 10 }}>Lecture en cours...</p> : null}
@@ -192,13 +278,13 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
             <Btn
               qui={['Lukasz']}
               col={mode === 'Devis' ? 3 : 4}
-              actif={Boolean(fichierKey) && !lecture}
+              actif={Boolean(ai.reel ? fichierReel : fichierKey) && !lecture}
               raison={
                 mode === 'Devis'
                   ? 'Actif seulement quand un PDF est chargé'
                   : 'Actif quand un fichier est chargé'
               }
-              onClick={() => void creer()}
+              onClick={() => void (ai.reel ? creerReel() : creer())}
             >
               Créer
             </Btn>

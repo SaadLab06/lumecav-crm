@@ -12,5 +12,5 @@ export type { StorageAdapter } from './storage';
 export { wordpress, wordpressDriver, NoopWordPressDriver, idWooDepuisLien } from './wordpress';
 export type { WordPressDriver } from './wordpress';
 
-export { ai, aiDriver, FixturesAiDriver } from './ai';
-export type { AiDriver, RapportIA } from './ai';
+export { ai, aiDriver, FixturesAiDriver, N8nAiDriver } from './ai';
+export type { AiDriver, RapportIA, LecturePiece, TypeDocument } from './ai';

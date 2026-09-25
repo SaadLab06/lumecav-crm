@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Actions, Block, Btn, Check, EcranNonVisible, Empty, FileField, Hdr, Kv, KvLigne, Row, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { PHOTOS_ETIQ } from '@/domain/constants';
-import { ai } from '@/adapters';
+import { ai, storage } from '@/adapters';
+import type { PhotoEtiquetteSimulee } from '@/domain/constants';
 import { useAcces } from '@/lib/acces';
 import { BoutonNouvelleReception } from './BoutonNouvelleReception';
 import {
@@ -110,6 +111,9 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
   const photosEch = usePhotosEch();
   const [pickerOuvert, setPickerOuvert] = useState(false);
   const [enregistrement, setEnregistrement] = useState(false);
+  // ai.reel: a real photo, uploaded then read by the OCR (VITE_AI_DRIVER=n8n).
+  const inputEtiquette = useRef<HTMLInputElement>(null);
+  const [lectureEtiquette, setLectureEtiquette] = useState(false);
 
   if (isPending || !data) return <p className="empty">Chargement...</p>;
   const r = data.reception;
@@ -117,22 +121,44 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
   const ro = !peutModifier('F') || (r.echantillons && !!r.photos_echantillons);
   const pretePourSuite = !!r.photo_etiquette && (!r.colis_abime || !!r.photo_carton) && !r.cmd_id && !r.echantillons;
 
+  async function enregistrerEtiquette(lu: PhotoEtiquetteSimulee, photo: string) {
+    await photoEtiquette.mutateAsync({
+      receptionId: r.id,
+      photo,
+      lecture: lu.illisible ? 'illisible' : 'ok',
+      expediteur: lu.exp ?? null,
+      transporteur: lu.transp ?? null,
+    });
+  }
+
   async function choisirEtiquette(cle: string) {
     setPickerOuvert(false);
     const lu = await ai.lireEtiquette(cle);
     if (!lu) return;
     try {
-      await photoEtiquette.mutateAsync({
-        receptionId: r.id,
-        photo: lu.nom,
-        lecture: lu.illisible ? 'illisible' : 'ok',
-        expediteur: lu.exp ?? null,
-        transporteur: lu.transp ?? null,
-      });
+      await enregistrerEtiquette(lu, lu.nom);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Photo impossible');
     }
   }
+
+  /** `ai.reel`: the photo goes to storage and to the OCR at once, then f_photo_etiquette. */
+  async function photoEtiquetteReelle(fichier: File) {
+    setLectureEtiquette(true);
+    try {
+      const [chemin, lu] = await Promise.all([
+        storage.upload('reception', r.id, 'photo_etiquette', fichier),
+        ai.lireEtiquetteFichier(fichier),
+      ]);
+      await enregistrerEtiquette(lu, chemin);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Photo impossible');
+    } finally {
+      setLectureEtiquette(false);
+    }
+  }
+
+  const ouvrirEtiquette = () => (ai.reel ? inputEtiquette.current?.click() : setPickerOuvert((v) => !v));
 
   async function demarrerVideo() {
     setEnregistrement(true);
@@ -189,13 +215,13 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
         <div className="up">
           {r.photo_etiquette ? (
             <>
-              <span className="file">{r.photo_etiquette}</span>{' '}
+              <span className="file">{r.photo_etiquette.split('/').pop()}</span>{' '}
               <Btn
                 kind="sec"
                 col={27}
                 qui={['LUMECAV']}
-                actif={!r.cmd_id && !r.echantillons}
-                onClick={() => setPickerOuvert((v) => !v)}
+                actif={!r.cmd_id && !r.echantillons && !lectureEtiquette}
+                onClick={ouvrirEtiquette}
               >
                 Reprendre la photo
               </Btn>
@@ -204,9 +230,9 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
             <Btn
               col={27}
               qui={['LUMECAV']}
-              actif={!r.cmd_id && !r.echantillons}
+              actif={!r.cmd_id && !r.echantillons && !lectureEtiquette}
               raison="Actif tant que la réception n'est pas reliée"
-              onClick={() => setPickerOuvert((v) => !v)}
+              onClick={ouvrirEtiquette}
             >
               Prendre la Photo étiquette d&apos;expédition
             </Btn>
@@ -220,7 +246,22 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
               ))}
             </div>
           ) : null}
+          {ai.reel ? (
+            <input
+              ref={inputEtiquette}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void photoEtiquetteReelle(f);
+              }}
+            />
+          ) : null}
         </div>
+        {lectureEtiquette ? <p className="wait" style={{ marginTop: 10 }}>Lecture en cours...</p> : null}
         {r.photo_etiquette ? (
           <Kv>
             <KvLigne k="Expéditeur">
