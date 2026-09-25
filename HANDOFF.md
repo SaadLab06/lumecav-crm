@@ -1,6 +1,6 @@
 # HANDOFF: LUMECAV CRM, resume here
 
-Last updated 2026-09-23 after wave 8, on branch `master` (pushed to the private repo
+Last updated 2026-09-25 after wave 10, on branch `master` (pushed to the private repo
 SaadLab06/lumecav-crm, branch `main`).
 
 Read this first, then `PLAN.md`. This file is the live status; `PLAN.md` is the contract
@@ -34,7 +34,7 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 
 ---
 
-## Current state: wave 8 done, both approval lanes PASS, deployed at http://72.62.233.218
+## Current state: wave 10 committed (507a305), NOT yet deployed; the VPS still runs wave 8 at http://72.62.233.218
 
 | Wave | What | Status |
 |---|---|---|
@@ -49,6 +49,33 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 | 7 | Fix the blocker and the functional slips | done, see below |
 | 8 | Fidelity backlog, U6, C2 pass, storage bucket, deploy kit | done, both lanes **PASS** |
 | 9 | Deploy to the VPS (Hostinger KVM 4, Ubuntu 24.04, fresh OS) | done 2026-09-23, verified end to end |
+| 10 | Security audit phase 2 (d6616c7), OCR through n8n (b013020), wave 10 (507a305): invoice OCR on C, real clock, go-live script, OCR hardening | done 2026-09-25, gates green, **not deployed** |
+
+### Wave 10, 2026-09-25
+
+Reports in `docs/wave10/`. Four lanes (ocr-ui, deploy, clock, golive) plus an OCR hardening
+pass, each reviewed on two lenses (correctness, security/ops) and fixed.
+
+- **0720 real clock.** `app.horloge.reel` (false by default, so local tests and the seed keep
+  the demo date). When true, `app.aujourd_hui()` is the Paris date, the database time zone is
+  Europe/Paris, `jour_suivant()` refuses, and pg_cron runs `app.jobs_quotidiens()` at 04:00 UTC.
+  The switch is refused while that cron job is missing. H-3: owner decided "everyone" may use
+  Jour suivant; it is hidden and refused on the real clock anyway.
+- **0721 OCR hardening.** `c_facture_lue` requires a stored object under
+  `commande/<id>/facture/`; the manual date is accepted when a read found lines but no date;
+  a lire-document 502/503/504 throws instead of recording "illisible"; 10 MB cap checked
+  client side; unique invoice names; chips print only the file name.
+- **Deploy.** lire-document installed, `N8N_LECTURE_URL`, `N8N_LECTURE_SECRET` and `SITE_URL`
+  reach the functions container. The override file was never loaded before (upstream `.env`
+  sets `COMPOSE_FILE`), so the MFA and 12-char password settings never reached GoTrue either:
+  now fixed. Worker timeout raised above lire-document's 100 s. Build uses `VITE_AI_DRIVER=n8n`.
+- **Go-live.** `deploy/mise-en-service.sh`: backup plus a dedicated dump, then one checked
+  transaction that purges the 21 demo tables, keeps accounts, profils and acces (checked by
+  count and md5), restarts numbering at CMD-2026-001, switches to the real clock, writes one
+  Journal row. Refuses a second run.
+- **Known gap.** n8n turns a Mistral outage or bad API key into HTTP 200 `{ erreur }`, which
+  the CRM still records as an unreadable invoice. Fix belongs in
+  `deploy/n8n/workflows/lecture-document.json` (answer non-200 on a Mistral failure).
 
 ### Wave 8, 2026-09-23
 
@@ -352,8 +379,8 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 
 | # | Work | Blocked on |
 |---|---|---|
-| 1 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218 http://72.62.233.218` (applies only new migrations, keeps data and secrets). Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` | nothing |
-| 2 | **Go-live decisions**: a domain for HTTPS (logins are plain HTTP until then), empty the demo rows, switch `app.aujourd_hui()` from the demo clock to the real date, copy `/var/backups/lumecav` off the box | the user |
+| 1 | **Deploy wave 10**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `72-62-233-218.sslip.io`). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` | nothing |
+| 2 | **Go live** (decided 2026-09-25): `ssh root@72.62.233.218 'bash /opt/lumecav/release/deploy/mise-en-service.sh'`. Then Admin and Lukasz enrol TOTP. Still open: a real domain (sslip.io until then), the encrypted off-box backup (`deploy/backup/setup-laptop.ps1`), the n8n non-200 fix above | the user |
 | 3 | The small wave 8 leftovers listed above | nothing |
 | 4 | The six LU-xx deferred decisions | Lukasz |
 | 5 | Re-diff when Lukasz ships the next spec version | Lukasz |

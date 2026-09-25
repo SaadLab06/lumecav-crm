@@ -213,7 +213,7 @@ encryption on the VPS, private key and nightly pull on the owner's laptop.
 | L-5 | fixed | `config.toml`: signup off, 12-char minimum | live 422 `signup_disabled` |
 | L-6 | fixed | `session.ts` dev code behind `import.meta.env.DEV` | 0 hits in `dist/` |
 | L-7 | fixed | `0718`: 7 FK indexes, `(select auth.uid())` | pgTAP `05` |
-| H-3 | open | owner decision | |
+| H-3 | accepted | owner decision 2026-09-25: every role may use Jour suivant; 0720 refuses it and hides the button on the real clock | `tests/horloge.test.ts` |
 | L-4 | open | dependency bump not approved | |
 | F8 | open (Low) | draft edit racing "Valider les lignes"; documented in the review | |
 
