@@ -3,7 +3,7 @@ import { ROLE_COLOR } from '@/domain/constants';
 import type { Role } from '@/domain/constants';
 import { COMPTES_DEV, changerDeRole, seDeconnecter, useSession } from '@/lib/session';
 import { useRetour, useRetourEtat } from '@/hooks/transverse';
-import { useAujourdhui } from '@/hooks/horloge';
+import { useAujourdhui, useHorlogeReelle } from '@/hooks/horloge';
 import { ouvrirGestionMfa } from '@/hooks/mfa';
 import { toast } from './toastStore';
 
@@ -34,6 +34,7 @@ export function TopBar() {
   const etat = useRetourEtat();
   const annuler = useRetour();
   const jour = useAujourdhui();
+  const reelle = useHorlogeReelle();
 
   // `retour_etat()` is the only source of both halves: never disabled without its reason,
   // never enabled on a guess. Disabled until it has answered.
@@ -96,7 +97,7 @@ export function TopBar() {
       )}
 
       <div className="ctl">
-        <label>Date simulée</label>
+        <label>{reelle.data ? 'Date' : 'Date simulée'}</label>
         <b>{jour.data ?? ''}</b>
       </div>
 
