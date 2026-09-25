@@ -106,7 +106,20 @@ export function mimeDocument(fichier: { name: string; type: string }): string | 
   return Object.values(MIME_PAR_EXTENSION).includes(type) ? type : null;
 }
 
-/** Base64 of a file, in 32 KB slices so a 15 MB PDF does not blow the argument limit. */
+/**
+ * Largest file the reading service takes. The file travels base64 inside JSON (4/3 of its
+ * size) to lire-document, then to n8n, whose default request body limit is 16 MiB: 10 MiB of
+ * file is about 13.4 MiB on the wire. lire-document holds the same figure and message.
+ */
+export const TAILLE_MAX_LECTURE = 10 * 1024 * 1024;
+export const MESSAGE_TROP_GROS = 'Fichier trop gros (10 Mo au plus)';
+
+/** False for a file the reading service would refuse. Screens ask before any upload or read. */
+export function tailleLectureOk(fichier: { size: number }): boolean {
+  return fichier.size <= TAILLE_MAX_LECTURE;
+}
+
+/** Base64 of a file, in 32 KB slices so a 10 MB PDF does not blow the argument limit. */
 export async function enBase64(fichier: Blob): Promise<string> {
   const octets = new Uint8Array(await fichier.arrayBuffer());
   let binaire = '';
@@ -120,6 +133,21 @@ const nombre = (x: unknown): number | undefined =>
   typeof x === 'number' && Number.isFinite(x) ? x : undefined;
 const texte = (x: unknown): string | undefined =>
   typeof x === 'string' && x.trim() ? x.trim() : undefined;
+
+/**
+ * An invoice date as read, kept only when it is a real calendar day `AAAA-MM-JJ` of this
+ * century. The shape alone lets 2026-02-30 or 2026-13-05 through, which Postgres then refuses
+ * (22008) in c_facture_lue or b1_creer: every retry reads the same date again, so the invoice
+ * could never be recorded. Anything else is a misread and goes to hand entry (sansDate).
+ */
+function dateLue(x: string | undefined): string | undefined {
+  const m = x?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return undefined;
+  const [a, mois, jour] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const d = new Date(Date.UTC(a, mois - 1, jour));
+  const reelle = d.getUTCFullYear() === a && d.getUTCMonth() === mois - 1 && d.getUTCDate() === jour;
+  return reelle && a >= 2000 && a <= 2099 ? x : undefined;
+}
 
 /**
  * n8n's quote or invoice answer to the `FichierSimule` shape the screens already use.
@@ -137,7 +165,6 @@ export function interpreterPiece(type: 'devis' | 'facture', nom: string, brut: u
   const fournisseurLu = texte(r.fournisseurLu);
   const montant = nombre(r.montant);
   if (!fournisseurLu && montant === undefined && lignes.length === 0) return { illisible: true };
-  const dateFacture = texte(r.dateFacture);
   return {
     illisible: false,
     lu: {
@@ -147,7 +174,7 @@ export function interpreterPiece(type: 'devis' | 'facture', nom: string, brut: u
       fournisseurLu,
       montant,
       iban: texte(r.iban),
-      dateFacture: dateFacture && /^\d{4}-\d{2}-\d{2}$/.test(dateFacture) ? dateFacture : undefined,
+      dateFacture: dateLue(texte(r.dateFacture)),
       lignes,
     },
   };
@@ -161,31 +188,45 @@ export function interpreterEtiquette(nom: string, brut: unknown): PhotoEtiquette
   return { nom, exp, transp: texte(r.transp) };
 }
 
+/**
+ * lire-document's answer (HTTP status, parsed body) to the body the driver reads, or a
+ * thrown Error. Only a 2xx is a document n8n processed; there `{ erreur }` is an unreadable
+ * document, which interpreterPiece and interpreterEtiquette turn into `illisible`. Anything
+ * else is the service, never the document: 502 or 504 `{ erreur, detail }` (n8n failed,
+ * timed out or could not be reached), 503 (no secret), a 4xx `{ message }` (call refused),
+ * or no status at all (the function itself unreachable). Those throw, so the screen says
+ * why, keeps the file for a retry and records nothing: an outage must not store an invoice
+ * as illisible and skip the double check and its step 22 Slack.
+ */
+export function reponseLecture(statut: number | null, corps: unknown): unknown {
+  if (statut !== null && statut >= 200 && statut < 300) return corps;
+  const r = (corps && typeof corps === 'object' ? corps : {}) as Record<string, unknown>;
+  if (statut !== null && statut < 500) {
+    throw new Error(texte(r.message) ?? 'Lecture refusée (HTTP ' + statut + ')');
+  }
+  const detail = texte(r.detail) ?? texte(r.message) ?? (statut === null ? 'injoignable' : 'HTTP ' + statut);
+  throw new Error('Service de lecture indisponible (' + detail + '). Réessayer plus tard.');
+}
+
 export class N8nAiDriver extends FixturesAiDriver {
   override readonly reel: boolean = true;
 
   private async appeler(type: TypeDocument, fichier: File): Promise<unknown> {
     const mime = mimeDocument(fichier);
     if (!mime) throw new Error('Format non pris en charge : PDF, JPEG, PNG ou WebP');
+    if (!tailleLectureOk(fichier)) throw new Error(MESSAGE_TROP_GROS);
     const data = await enBase64(fichier);
     // Imported here so the pure helpers above stay testable without a Supabase client.
     const { supabase } = await import('@/lib/supabase');
-    const { data: lu, error } = await supabase.functions.invoke('lire-document', {
+    const { data: lu, error, response } = await supabase.functions.invoke('lire-document', {
       body: { type, nom: fichier.name, mime, data },
     });
-    if (error) {
-      // A 502 or 504 from the function still carries { erreur }: that is an unreadable
-      // document, not a failure of the screen.
-      const contexte = (error as { context?: unknown }).context;
-      const corps: unknown =
-        contexte instanceof Response ? await contexte.clone().json().catch(() => null) : null;
-      if (corps && typeof (corps as { erreur?: unknown }).erreur === 'string') return corps;
-      const message = corps && typeof (corps as { message?: unknown }).message === 'string'
-        ? (corps as { message: string }).message
-        : error.message;
-      throw new Error(message);
-    }
-    return lu;
+    if (!error) return reponseLecture(response?.status ?? 200, lu);
+    // FunctionsHttpError and FunctionsRelayError carry the Response; a network failure does not.
+    const contexte = (error as { context?: unknown }).context;
+    const http = contexte instanceof Response ? contexte : null;
+    const corps: unknown = http ? await http.clone().json().catch(() => null) : null;
+    return reponseLecture(http ? http.status : null, corps);
   }
 
   override async lirePiece(type: 'devis' | 'facture', fichier: File): Promise<LecturePiece> {

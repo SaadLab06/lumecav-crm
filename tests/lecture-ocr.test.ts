@@ -89,13 +89,23 @@ describe('0719 correspondance fournisseur (f_photo_etiquette)', () => {
  * carry a quantity gap and a price gap at once.
  */
 const CMD = 'CMD-2026-013';
+const FICHIER = `commande/${CMD}/facture/f.pdf`;
 const PREPARER = `insert into public.ligne (cmd_id, ref_fournisseur, quantite_kg, prix_achat_g, version)
   values ('${CMD}', 'Amnesia', 5, 0.45, 0);`;
 const CONFORME = `'[{"ref":"TARMAC","q":8,"p":0.42},{"ref":"Amnésia","q":5.0,"p":0.45}]'::jsonb`;
 const ECART = `'[{"ref":"Tarmac","q":7.5,"p":0.42},{"ref":"Amnesia","q":5,"p":0.47}]'::jsonb`;
 
-function facture(lignes: string, illisible = false, date = "'2026-09-10'"): string {
-  return `select public.c_facture_lue('${CMD}', 'commande/${CMD}/facture/f.pdf', ${date}, ${lignes}, ${illisible});`;
+/**
+ * The stored object c_facture_lue asks for since 0721, as the CRM's upload leaves it. Run as
+ * postgres before any role switch, so a refusal test is refused for its own reason, and
+ * rolled back with the rest of the case.
+ */
+function stocke(chemin = FICHIER): string {
+  return `insert into storage.objects (bucket_id, name) values ('fichiers', '${chemin}');`;
+}
+
+function facture(lignes: string, illisible = false, date = "'2026-09-10'", chemin = FICHIER): string {
+  return `select public.c_facture_lue('${CMD}', '${chemin}', ${date}, ${lignes}, ${illisible});`;
 }
 
 const ETAT = `
@@ -109,7 +119,7 @@ const ETAT = `
 
 describe('0719 c_facture_lue', () => {
   it('une facture conforme donne OK et Facture présente = Oui', () => {
-    const r = sql(`${PREPARER} ${en(KAROL)} ${facture(CONFORME)} ${POSTGRES} ${ETAT}`);
+    const r = sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(CONFORME)} ${POSTGRES} ${ETAT}`);
     expect(r).toContain(`cmd=OK|date=2026-09-10|fichier=commande/${CMD}/facture/f.pdf`);
     expect(r).toContain('ligne=Amnesia=OK|present=Oui');
     expect(r).toContain('ligne=Tarmac=OK|present=Oui');
@@ -117,7 +127,7 @@ describe('0719 c_facture_lue', () => {
   });
 
   it("un écart de quantité et un écart de prix donnent l'écart et les tâches de Karol et Lukasz, puis une facture conforme les ferme", () => {
-    const r = sql(`${PREPARER} ${en(KAROL)} ${facture(ECART)} ${POSTGRES} ${ETAT}
+    const r = sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(ECART)} ${POSTGRES} ${ETAT}
       select 'R:---';
       ${en(KAROL)} ${facture(CONFORME)} ${POSTGRES} ${ETAT}`);
     const i = r.indexOf('---');
@@ -137,14 +147,14 @@ describe('0719 c_facture_lue', () => {
   });
 
   it('une ligne du devis absente de la facture est un écart de quantité à 0', () => {
-    const r = sql(`${PREPARER} ${en(KAROL)} ${facture(`'[{"ref":"Tarmac","q":8,"p":0.42}]'::jsonb`)} ${POSTGRES} ${ETAT}`);
+    const r = sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(`'[{"ref":"Tarmac","q":8,"p":0.42}]'::jsonb`)} ${POSTGRES} ${ETAT}`);
     expect(r).toContain('cmd=écart|date=2026-09-10|fichier=commande/' + CMD + '/facture/f.pdf');
     const l = r.find((x) => x.startsWith('ligne=Amnesia='));
     expect(JSON.parse(l!.split('=')[2]!.split('|')[0]!)).toMatchObject({ devis: 5, facture: 0 });
   });
 
   it('illisible: pas de date, double check illisible, puis Karol saisit la date à la main', () => {
-    const r = sql(`${PREPARER} ${en(KAROL)} ${facture("'[]'::jsonb", true, 'null')} ${POSTGRES} ${ETAT}
+    const r = sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture("'[]'::jsonb", true, 'null')} ${POSTGRES} ${ETAT}
       select 'R:---';
       ${en(KAROL)} select public.c_date_facture_manuelle('${CMD}', '2026-09-11'); ${POSTGRES} ${ETAT}`);
     const i = r.indexOf('---');
@@ -154,25 +164,25 @@ describe('0719 c_facture_lue', () => {
   });
 
   it('une liste de lignes vide suit aussi le chemin illisible', () => {
-    const r = sql(`${en(KAROL)} ${facture("'[]'::jsonb")} ${POSTGRES} ${ETAT}`);
+    const r = sql(`${stocke()} ${en(KAROL)} ${facture("'[]'::jsonb")} ${POSTGRES} ${ETAT}`);
     expect(r).toContain(`cmd=illisible|date=|fichier=commande/${CMD}/facture/f.pdf`);
   });
 
   it('refuse un rôle sans droit de modifier C', () => {
-    expect(() => sql(`${en(LUMECAV)} ${facture(CONFORME)}`)).toThrow();
+    expect(() => sql(`${stocke()} ${en(LUMECAV)} ${facture(CONFORME)}`)).toThrow(/Réservé à Lukasz ou Karol/);
   });
 
   // docs/review-ocr.md O-2: Retour after c_facture_lue. It used to be refused every time
   // ("quelqu'un d'autre a agi depuis") because one click bumped the order's version 3 times.
   it('Retour après une facture conforme remet la commande et les lignes comme avant', () => {
-    const r = sql(`${PREPARER} ${ETAT} select 'R:---';
+    const r = sql(`${stocke()} ${PREPARER} ${ETAT} select 'R:---';
       ${en(KAROL)} ${facture(CONFORME)} select public.retour(); ${POSTGRES} ${ETAT}`);
     const i = r.indexOf('---');
     expect(r.slice(i + 1)).toEqual(r.slice(0, i));
   });
 
   it('Retour après une facture qui en remplace une autre rend la lecture précédente', () => {
-    const r = sql(`${PREPARER} ${en(KAROL)} ${facture(CONFORME)} ${POSTGRES} ${ETAT} select 'R:---';
+    const r = sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(CONFORME)} ${POSTGRES} ${ETAT} select 'R:---';
       ${en(KAROL)} ${facture("'[]'::jsonb", true, 'null')} select public.retour(); ${POSTGRES} ${ETAT}`);
     const i = r.indexOf('---');
     expect(r.slice(i + 1)).toEqual(r.slice(0, i));
@@ -187,12 +197,110 @@ describe('0719 c_facture_lue', () => {
   });
 
   it('Retour est refusé après un écart, le message Slack est parti', () => {
-    expect(() => sql(`${PREPARER} ${en(KAROL)} ${facture(ECART)} select public.retour();`)).toThrow(/Slack est parti/);
+    expect(() => sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(ECART)} select public.retour();`)).toThrow(/Slack est parti/);
   });
 
   it("n'est exécutable ni par anon ni par public", () => {
     const [acl] = sql(`select 'R:' || array_to_string(proacl, ',') from pg_proc
       where oid = 'public.c_facture_lue(text,text,date,jsonb,boolean)'::regprocedure;`);
+    expect(acl).toMatch(/authenticated=X/);
+    expect(acl).not.toMatch(/(^|,)=X|anon=X/);
+  });
+});
+
+/*
+ * 0721. c_facture_lue records only a file the CRM stored for this order's invoice, and a read
+ * that found lines but no date can have its date typed by hand. The seed quote of CMD-2026-013
+ * is one line, Tarmac 8 kg at 0.42 €/g, which TARMAC matches exactly.
+ */
+const TARMAC = `'[{"ref":"Tarmac","q":8,"p":0.42}]'::jsonb`;
+
+describe('0721 c_facture_lue vérifie le fichier', () => {
+  it('le dossier facture de la commande et un objet stocké : accepté, nom unique compris', () => {
+    const chemin = `commande/${CMD}/facture/20260925130448_Facture_GV_1_.pdf`;
+    const r = sql(`${stocke(chemin)} ${en(KAROL)} ${facture(TARMAC, false, "'2026-09-10'", chemin)} ${POSTGRES} ${ETAT}`);
+    expect(r).toContain(`cmd=OK|date=2026-09-10|fichier=${chemin}`);
+  });
+
+  it.each([
+    ['un autre champ de la commande', `commande/${CMD}/devis/f.pdf`],
+    ["le dossier d'une autre commande", 'commande/CMD-2026-012/facture/f.pdf'],
+    ['un sous-dossier', `commande/${CMD}/facture/x/f.pdf`],
+    ['le dossier seul', `commande/${CMD}/facture/`],
+    ['une autre entité', `reception/${CMD}/facture/f.pdf`],
+    ['un identifiant qui commence pareil', `commande/${CMD}0/facture/f.pdf`],
+  ])('refuse %s, même stocké', (_cas, chemin) => {
+    expect(() => sql(`${stocke(chemin)} ${en(KAROL)} ${facture(TARMAC, false, "'2026-09-10'", chemin)}`)).toThrow(
+      /Fichier facture hors du dossier de la commande/,
+    );
+  });
+
+  it('refuse un fichier absent du stockage', () => {
+    expect(() => sql(`${en(KAROL)} ${facture(TARMAC)}`)).toThrow(/Fichier facture introuvable dans le stockage/);
+  });
+
+  it("refuse un objet du même nom rangé dans un autre bucket", () => {
+    expect(() =>
+      sql(`insert into storage.buckets (id, name) values ('autre-test-0721', 'autre-test-0721');
+        insert into storage.objects (bucket_id, name) values ('autre-test-0721', '${FICHIER}');
+        ${en(KAROL)} ${facture(TARMAC)}`),
+    ).toThrow(/Fichier facture introuvable dans le stockage/);
+  });
+
+  it('le mode démo (c_facture, fixtures) ne demande aucun objet stocké', () => {
+    const r = sql(`${en(KAROL)} select public.c_facture('${CMD}', 'conforme'); ${POSTGRES} ${ETAT}`);
+    expect(r.find((l) => l.startsWith('cmd='))).toMatch(/^cmd=OK\|/);
+  });
+});
+
+describe('0721 c_date_facture_manuelle', () => {
+  const manuelle = (d = '2026-09-11') => `select public.c_date_facture_manuelle('${CMD}', '${d}');`;
+
+  it.each([
+    ['OK', TARMAC, ''],
+    ['écart', ECART, PREPARER],
+  ])('des lignes lues sans date (double check %s) : la date se saisit à la main', (dc, lignes, avant) => {
+    const r = sql(`${stocke()} ${avant} ${en(KAROL)} ${facture(lignes, false, 'null')} ${POSTGRES} ${ETAT}
+      select 'R:---';
+      ${en(KAROL)} ${manuelle()} ${POSTGRES} ${ETAT}`);
+    const i = r.indexOf('---');
+    expect(r.slice(0, i)).toContain(`cmd=${dc}|date=|fichier=${FICHIER}`);
+    expect(r.slice(i + 1)).toContain(`cmd=${dc}|date=2026-09-11|fichier=${FICHIER}`);
+  });
+
+  it('une date lue sur une facture lisible reste refusée', () => {
+    expect(() => sql(`${stocke()} ${en(KAROL)} ${facture(TARMAC)} ${manuelle()}`)).toThrow(
+      /Saisie manuelle réservée à une facture illisible ou sans date lue/,
+    );
+  });
+
+  it('une facture illisible dont la date est déjà saisie se corrige encore', () => {
+    const r = sql(`${stocke()} ${en(KAROL)} ${facture("'[]'::jsonb", true, 'null')} ${manuelle('2026-09-11')} ${manuelle('2026-09-12')}
+      ${POSTGRES} ${ETAT}`);
+    expect(r).toContain(`cmd=illisible|date=2026-09-12|fichier=${FICHIER}`);
+  });
+
+  it('refuse une commande sans facture', () => {
+    expect(() => sql(`${en(KAROL)} ${manuelle()}`)).toThrow(/Aucune facture chargée/);
+  });
+
+  it('refuse un rôle sans droit de modifier C', () => {
+    expect(() => sql(`${stocke()} ${en(KAROL)} ${facture(TARMAC, false, 'null')} ${en(LUMECAV)} ${manuelle()}`)).toThrow(
+      /Réservé à Lukasz ou Karol/,
+    );
+  });
+
+  it('Retour après la saisie remet la date vide, le reste inchangé', () => {
+    const r = sql(`${stocke()} ${en(KAROL)} ${facture(TARMAC, false, 'null')} ${POSTGRES} ${ETAT} select 'R:---';
+      ${en(KAROL)} ${manuelle()} select public.retour(); ${POSTGRES} ${ETAT}`);
+    const i = r.indexOf('---');
+    expect(r.slice(i + 1)).toEqual(r.slice(0, i));
+    expect(r.slice(i + 1)).toContain(`cmd=OK|date=|fichier=${FICHIER}`);
+  });
+
+  it("garde ses droits : authenticated oui, anon et public non", () => {
+    const [acl] = sql(`select 'R:' || array_to_string(proacl, ',') from pg_proc
+      where oid = 'public.c_date_facture_manuelle(text,date,date)'::regprocedure;`);
     expect(acl).toMatch(/authenticated=X/);
     expect(acl).not.toMatch(/(^|,)=X|anon=X/);
   });

@@ -144,7 +144,7 @@ function CarteFiche({
         {ligne.caracteristiques ? CARACS.map(([cle]) => ligne.caracteristiques?.[cle] ?? '').join(', ') : ''}
       </div>
       <div className="cd">
-        <span className="file">{ligne.photoProduit ?? ''}</span>
+        <span className="file">{ligne.photoProduit?.split('/').pop() ?? ''}</span>
       </div>
       <div className="cd">{fiche.thread ?? ''}</div>
       <div className={orange ? 'cd orange' : 'cd'}>
@@ -260,7 +260,7 @@ function FicheDetail({
               : ''}
           </KvLigne>
           <KvLigne k="Photo produit ouvert">
-            <span className="file">{ligne.photoProduit ?? ''}</span>
+            <span className="file">{ligne.photoProduit?.split('/').pop() ?? ''}</span>
           </KvLigne>
           <KvLigne k="Thread Slack produit">{fiche.thread ?? ''}</KvLigne>
           {ligne.refCbdoo && ligne.refCbdoo !== 'Nom à proposer' ? (

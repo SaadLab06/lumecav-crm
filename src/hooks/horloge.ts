@@ -40,8 +40,28 @@ export function useAujourdhui() {
 
 /**
  * The simulated today, for a mutation. Reads the same cache entry `useAujourdhui()` fills,
- * so a screen and the RPC it calls can never disagree about the date.
+ * so a screen and the RPC it calls can never disagree about the date. `fetchQuery` honours
+ * the 60 s staleTime (`ensureQueryData` would hand back any cached value, however old): on
+ * the real clock (0720) the date rolls over at Paris midnight, and a tab left open overnight
+ * must not pass yesterday to a mutation.
  */
 export function dateDuJour(): Promise<string> {
-  return queryClient.ensureQueryData(OPTIONS);
+  return queryClient.fetchQuery(OPTIONS);
+}
+
+export const CLE_HORLOGE_REELLE = ['horloge_reelle'] as const;
+
+async function lireReelle(): Promise<boolean> {
+  const { data, error } = await supabase.rpc('horloge_reelle' as never, {} as never);
+  if (error) throw new Error(error.message);
+  return data as unknown as boolean;
+}
+
+/**
+ * Which clock `app.aujourd_hui()` follows (migration 0720): `true` on the real calendar
+ * (production), `false` on the simulated date `jour_suivant()` advances. `undefined` while
+ * loading or on error, so a caller that shows a dev control must test `=== false`.
+ */
+export function useHorlogeReelle() {
+  return useQuery({ queryKey: CLE_HORLOGE_REELLE, queryFn: lireReelle, staleTime: 5 * 60_000 });
 }

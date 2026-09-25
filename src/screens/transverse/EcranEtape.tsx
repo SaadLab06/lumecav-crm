@@ -219,7 +219,7 @@ function EtapeDevis({ cmdId }: { cmdId: string }) {
     <Block ro>
       <Kv>
         <KvLigne k="Fichier">
-          {c.devis_fichier ? <span className="file">{c.devis_fichier}</span> : <span className="muted">facture sans devis</span>}
+          {c.devis_fichier ? <span className="file">{c.devis_fichier.split('/').pop()}</span> : <span className="muted">facture sans devis</span>}
         </KvLigne>
         <KvLigne k="Fournisseur lu">{c.fournisseur_lu ?? ''}</KvLigne>
         <KvLigne k="Montant">{c.montant == null ? 'non lu' : eur(c.montant)}</KvLigne>

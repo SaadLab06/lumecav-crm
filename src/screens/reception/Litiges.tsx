@@ -115,7 +115,7 @@ function CarteLitige({ x }: { x: LigneLitige }) {
         </KvLigne>
         <KvLigne k="Commentaire LUMECAV">{l.commentaire || <span className="muted">aucun</span>}</KvLigne>
         <KvLigne k="Photo produit ouvert">
-          <span className="file">{l.photo_produit ?? ''}</span>
+          <span className="file">{l.photo_produit?.split('/').pop() ?? ''}</span>
         </KvLigne>
         <KvLigne k="Vidéo">{r?.video ? <span className="file">{r.video}</span> : ''}</KvLigne>
         {l.commentaire_lukasz ? <KvLigne k="Commentaire Lukasz">{l.commentaire_lukasz}</KvLigne> : null}

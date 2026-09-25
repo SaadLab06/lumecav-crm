@@ -22,8 +22,10 @@ ssh "$HOST" "LUMECAV_HOST='$LUMECAV_HOST' bash /opt/lumecav/release/deploy/remot
 echo "== 2/3 Build the app against the VPS"
 ANON=$(ssh "$HOST" "grep '^ANON_KEY=' /opt/lumecav/supabase/.env | cut -d= -f2-")
 rm -rf dist
+# AI n8n: steps 3, 4, 21 and 29 read real files through lire-document and n8n (step 1/3
+# installed the function and its secret; without the secret those reads answer 503).
 VITE_SUPABASE_URL="$PUBLIC_URL" VITE_SUPABASE_ANON_KEY="$ANON" \
-VITE_SLACK_DRIVER=log VITE_STORAGE_DRIVER=supabase VITE_WP_DRIVER=noop VITE_AI_DRIVER=fixtures \
+VITE_SLACK_DRIVER=log VITE_STORAGE_DRIVER=supabase VITE_WP_DRIVER=noop VITE_AI_DRIVER=n8n \
   ./node_modules/.bin/vite build
 # The local control panel signs into any role in one click. Never on a public host.
 rm -f dist/dashboard.html

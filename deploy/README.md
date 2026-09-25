@@ -44,7 +44,8 @@ bash deploy/deploy.sh root@72.62.233.218
 
 This deploys to `https://72-62-233-218.sslip.io` (public wildcard DNS that resolves to
 the VPS IP, so Caddy gets a real Let's Encrypt certificate via HTTP-01 with no domain
-purchase required).
+purchase required). It replaces the old `http://72.62.233.218` address, which no longer
+serves the app; the move logs everyone out once (browser storage is per origin).
 
 ### With a real domain
 
@@ -62,8 +63,11 @@ Old `https://72-62-233-218.sslip.io` bookmarks must be replaced.
 What deploy.sh does: installs Docker, fetches the official Supabase compose files,
 generates every secret on the VPS (`/opt/lumecav/supabase/.env`, root only), applies
 `supabase/migrations/*` in order, loads the seed, then replaces the six demo passwords
-with 18-character random ones listed in `/root/lumecav-comptes.txt`. Re-running it applies
-only new migrations and republishes the app; the database and secrets are kept.
+with 18-character random ones listed in `/root/lumecav-comptes.txt`. It also installs the
+two edge functions (`parcours`, `lire-document`), copies the n8n shared secret into that
+`.env` (see "n8n" below) and builds the app with real document reading
+(`VITE_AI_DRIVER=n8n`). Re-running it applies only new migrations and republishes the app;
+the database and secrets are kept.
 
 Get the accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt`
 
@@ -85,9 +89,16 @@ over HTTPS with:
 TOTP MFA and a 12-character password minimum are set on every deploy by
 `remote-install.sh`, which writes `/opt/lumecav/supabase/docker-compose.override.yml`
 (the upstream compose gives the auth container an explicit environment list, so `.env`
-alone would not reach GoTrue). After logging in, Admin and Lukasz enroll through the
-"Double authentification" button in the top bar; granting access rights and cancelling an
-order then ask for the 6-digit code.
+alone would not reach GoTrue) and appends it to `COMPOSE_FILE` in `.env`. Upstream's `.env`
+sets that variable, and Compose then ignores the override unless it is listed there, so
+deploys made before this was added most likely ran GoTrue on its defaults. The deploy log
+now prints a WARNING when the auth or functions container lacks these settings. Admin and
+Lukasz must enrol at the latest on their first sensitive action: granting access rights and
+cancelling an order are refused with "MFA requise" until the session has passed a TOTP code,
+and the CRM then opens the code prompt or, with no authenticator enrolled yet, sends them
+through "Configurer la 2FA" to a QR code to scan and a 6-digit code to confirm. The same
+enrolment is available ahead of time under "Double authentification" in the top bar, and
+once enrolled the code prompt opens by itself after each sign-in.
 
 ## 4. Encrypted off-site backups
 
@@ -136,10 +147,12 @@ See `deploy/backup/restore.md` for decrypt and restore steps.
 ## 5. Still to decide before real use
 
 - **Demo data and the demo clock.** The seed is the mockup's demo data and `app.horloge`
-  is pinned to 2026-09-13 with a simulation button. Going live means emptying the demo rows
-  and switching `app.aujourd_hui()` to the real date.
-- **Adapters.** Slack logs to the console, WordPress is a no-op, AI uses fixtures, files
-  stay in Supabase Storage.
+  is pinned to 2026-09-13 with a simulation button. `deploy/mise-en-service.sh` (one-off
+  go-live: purges demo data and switches to the real clock); once it has run, the business
+  date follows the real calendar.
+- **Adapters.** Slack logs to the console, WordPress is a no-op, files stay in Supabase
+  Storage. AI reads real quotes, invoices and parcel labels (steps 3, 4, 21, 29) through
+  `lire-document` and n8n; the two page checks (steps 85, 92) still use fixtures.
 
 ## n8n
 
@@ -167,7 +180,16 @@ restart). POST `http://n8n:5678/webhook/lumecav/lecture` from inside the box, he
 (`FichierSimule`, `PhotoEtiquetteSimulee`). Uses the `mistral-key` credential; successful runs
 are not stored, so documents do not pile up in n8n. Tested 2026-09-23 on the files in
 `docs/test-files/`: all fields exact, blurred label answers `illisible`, missing or wrong
-secret answers 403. Not yet wired to the CRM (the AI driver still says `fixtures`).
+secret answers 403.
+
+**Wired to the CRM** through the `lire-document` edge function: the browser posts the file
+there with its session, the function checks the caller's rights on the access matrix and
+forwards it to the webhook above. `remote-install.sh` gives the functions container
+`N8N_LECTURE_URL` and `N8N_LECTURE_SECRET`, the latter copied on every deploy from
+`lecture.secret` into `/opt/lumecav/supabase/.env` (never printed). If that file is missing
+the deploy logs a WARNING and every read answers 503 "Lecture de documents non configurée".
+To rotate the secret: write the new value to `lecture.secret`, put the same value in the
+n8n credential `lumecav-webhook`, then redeploy.
 
 **When the domain exists:** add to the Caddyfile a site `n8n.{$LUMECAV_HOST} { reverse_proxy
 127.0.0.1:5678 }` (or expose only `/webhook/*` and keep the editor on the tunnel), then in
@@ -205,11 +227,21 @@ bash deploy/deploy.sh root@72.62.233.218
 ```
 
 This runs `remote-install.sh` which: updates the .env with TOTP and password settings,
-writes the backup script, updates the cron, and restarts Caddy with the HTTPS Caddyfile.
+installs `lire-document` and its n8n secret, writes the backup script, updates the cron,
+and restarts Caddy with the HTTPS Caddyfile.
+
+Check that the override reached the containers (neither command prints the secret):
+
+```bash
+ssh root@72.62.233.218 "grep -n '^COMPOSE_FILE' /opt/lumecav/supabase/.env"
+# Expected: COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml (plus any other override)
+ssh root@72.62.233.218 "docker exec supabase-auth printenv GOTRUE_PASSWORD_MIN_LENGTH; docker exec supabase-edge-functions printenv N8N_LECTURE_URL SITE_URL"
+# Expected: 12, then http://n8n:5678/webhook/lumecav/lecture, then https://72-62-233-218.sslip.io
+```
 
 **Step 3b: Lukasz and Admin enroll TOTP immediately** (F5)
 
-Log in as Lukasz, open the two-factor authentication page in the Auth settings, and enroll.
+Log in as Lukasz, click "Double authentification" in the top bar, then "Activer la 2FA", and enroll.
 Do the same for the Admin account. Until both enroll, anyone with their password can enroll
 their own authenticator and reach aal2 on the first login.
 

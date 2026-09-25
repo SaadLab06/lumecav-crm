@@ -18,7 +18,9 @@ commands below fetch it.
 The CRM URL uses [sslip.io](https://sslip.io) (public wildcard DNS mapping
 `72-62-233-218.sslip.io` to the IP), which gives Caddy a real Let's Encrypt certificate
 without a custom domain. When a domain is available: `LUMECAV_HOST=crm.example.com bash
-deploy/deploy.sh root@72.62.233.218`. Changing the origin logs every user out once.
+deploy/deploy.sh root@72.62.233.218`. Changing the origin logs every user out once. The CRM
+used to be at `http://72.62.233.218`: that address no longer serves it, and the move to the
+sslip.io address logged everyone out once.
 
 Studio, Postgres and n8n are deliberately not on the internet: only ports 22, 80 and 443 are open.
 Reach them through an SSH tunnel, left open in its own terminal while you work. n8n uses local port 15678, not 5678, because
@@ -42,6 +44,14 @@ with the tunnel open:
 postgresql://postgres.lumecav:<POSTGRES_PASSWORD>@localhost:5433/postgres
 ```
 
+`N8N_LECTURE_SECRET` in the same `.env` is the document-reading secret, copied there on
+every deploy from `/opt/lumecav/n8n/lecture.secret` (see `deploy/README.md`, "n8n").
+
+**Two-factor (Admin, Lukasz).** Their first sensitive action (access rights, cancelling an
+order) asks them to enrol an authenticator app, then asks for its 6-digit code; see
+`deploy/README.md` section 3. Lost phone: delete that user's row in `auth.mfa_factors` from
+the Studio SQL editor, and they enrol again.
+
 ## Logs
 
 **Business log.** The CRM's own "Journal" screen (Lukasz and Admin): who changed what, when.
@@ -59,11 +69,11 @@ ssh root@72.62.233.218 docker logs --tail 100 -f supabase-auth    # logins, sess
 | `supabase-auth` | logins, failed logins, tokens |
 | `supabase-rest` | database API requests (PostgREST) |
 | `supabase-db` | Postgres errors, slow queries, RPC `raise exception` |
-| `supabase-edge-functions` | the `parcours` function |
+| `supabase-edge-functions` | the `parcours` and `lire-document` functions (document reads log an HTTP status, never the file) |
 | `supabase-storage` | file uploads and downloads |
 | `supabase-envoy` | the internal API gateway |
 | `realtime-dev.supabase-realtime` | live updates |
-| `n8n` | automations: workflow runs, errors |
+| `n8n` | automations: workflow runs, errors, document reading (Mistral OCR) |
 | `n8n-runners` | Code node execution |
 
 Studio also has a Logs page, but it needs the analytics stack, which is not installed (it
@@ -95,6 +105,10 @@ bash deploy/deploy.sh root@72.62.233.218
 ```
 
 Applies only new migrations and republishes the app. Data, accounts and secrets are kept.
+Quotes, invoices and parcel labels are read for real (OCR through `lire-document` and n8n).
+
+The business date follows the real calendar once `deploy/mise-en-service.sh` has been run
+(one-off go-live: purges demo data and switches to the real clock).
 
 To switch to a custom domain:
 

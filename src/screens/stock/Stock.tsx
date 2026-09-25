@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Actions, Badge, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, Hdr, Kv, KvLigne, Pill, SimBtn, Table, Texte, TitreEcran, Tr, Who } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
+import { useHorlogeReelle } from '@/hooks/horloge';
 import { MAX_LOCAL } from '@/domain/constants';
 import type { Categorie } from '@/domain/constants';
 import {
@@ -583,6 +584,7 @@ function OngletPlan() {
   const dernierPlan = useDernierPlanBox();
   const planBox = usePlanBox();
   const jourSuivant = useJourSuivant();
+  const horlogeReelle = useHorlogeReelle();
 
   return (
     <Block titre="Plan du box">
@@ -650,9 +652,12 @@ function OngletPlan() {
         >
           Imprimer le plan du box
         </Btn>
-        <Btn kind="sec" onClick={() => void jourSuivant.mutateAsync()}>
-          Jour suivant (dev)
-        </Btn>
+        {/* 0720: on the real clock the date follows the calendar and jour_suivant() refuses. */}
+        {horlogeReelle.data === false ? (
+          <Btn kind="sec" onClick={() => void jourSuivant.mutateAsync()}>
+            Jour suivant (dev)
+          </Btn>
+        ) : null}
       </Actions>
     </Block>
   );

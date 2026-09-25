@@ -15,7 +15,7 @@ import type { ScreenProps } from '@/components';
 import { EnteteNouvelleCommande } from '@/screens/transverse/EnteteNouvelleCommande';
 import { FICHIERS } from '@/domain/constants';
 import type { FichierSimule } from '@/domain/constants';
-import { ai, mimeDocument } from '@/adapters/ai';
+import { ai, MESSAGE_TROP_GROS, mimeDocument, tailleLectureOk } from '@/adapters/ai';
 import { storage } from '@/adapters/storage';
 import { toast } from '@/components/toastStore';
 import {
@@ -41,9 +41,9 @@ import { TableLignesEdit } from './TableLignesEdit';
  * virement, tracking, invoice at C4, avoirs) goes through the real `FileField` on screen C.
  *
  * With `VITE_AI_DRIVER=n8n` (`ai.reel`) the picker is replaced by a real file input: the
- * file goes to storage under a draft id (the order id does not exist yet) and to the OCR
- * at once, then b1_creer runs exactly as with a fixture, with the stored path. An
- * unreadable file creates the order on the illisible path.
+ * OCR reads the file, then it goes to storage under a draft id (the order id does not exist
+ * yet), then b1_creer runs exactly as with a fixture, with the stored path. An unreadable
+ * file creates the order on the illisible path; a failed reading service creates nothing.
  *
  * Renders standalone at `/parcours/nouvelle` and embedded inside screen U; `embedded` drops
  * the header, matching every other screen in this slice. `?cmdId=` resumes an order that
@@ -132,16 +132,18 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
     setEtape('B2');
   }
 
-  /** `ai.reel`: upload the real file and read it, then the same b1_creer. */
+  /**
+   * `ai.reel`: read the real file, then upload it, then the same b1_creer. The read comes
+   * first: when the reading service fails the driver throws, nothing is stored, no order is
+   * created on the illisible path, and the file stays chosen for another try.
+   */
   async function creerReel() {
     if (!fichierReel) return;
     setLecture(true);
     try {
       const type = mode === 'Devis' ? 'devis' : 'facture';
-      const [chemin, lecture] = await Promise.all([
-        storage.upload('commande', brouillonId, type, fichierReel),
-        ai.lirePiece(type, fichierReel),
-      ]);
+      const lecture = await ai.lirePiece(type, fichierReel);
+      const chemin = await storage.upload('commande', brouillonId, type, fichierReel);
       if (lecture.illisible) toast('Lecture impossible' + (lecture.detail ? ' : ' + lecture.detail : ''));
       await enregistrer(lecture.illisible ? null : lecture.lu, chemin);
     } catch (e) {
@@ -162,6 +164,11 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
     if (!mime) {
       setFichierReel(null);
       toast('Format non pris en charge : PDF, JPEG, PNG ou WebP');
+      return;
+    }
+    if (!tailleLectureOk(f)) {
+      setFichierReel(null);
+      toast(MESSAGE_TROP_GROS);
       return;
     }
     setFichierReel(f);

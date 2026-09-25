@@ -2,7 +2,7 @@
 # Runs ON THE VPS as root, from /opt/lumecav/release (deploy.sh uploads it there).
 # First run installs Docker, the self-hosted Supabase stack and Caddy, generates every
 # secret, applies the migrations and the seed, and replaces the demo passwords.
-# Later runs apply only migrations not yet recorded and refresh the edge function.
+# Later runs apply only migrations not yet recorded and refresh the edge functions.
 set -euo pipefail
 
 ROOT=/opt/lumecav
@@ -94,9 +94,32 @@ setenv ADDITIONAL_REDIRECT_URLS ""
 setenv DISABLE_SIGNUP true
 setenv ENABLE_EMAIL_AUTOCONFIRM true
 
-# Auth hardening (M-4). The upstream compose passes the auth container an explicit
-# environment list, so .env alone would not reach GoTrue: `docker compose up` in $SB
-# merges this override file automatically.
+# Real document reading: lire-document forwards files to n8n with the shared secret n8n's
+# webhook credential checks. Copied into .env here, before `docker compose up -d`, because
+# only a recreate re-reads env (the `restart functions` further down does not). The value
+# is never echoed and never handed to sed: delete the key, then append with printf.
+LECTURE_SECRET_FILE=$ROOT/n8n/lecture.secret
+if [ -r "$LECTURE_SECRET_FILE" ] && [ -s "$LECTURE_SECRET_FILE" ]; then
+  secret=$(tr -d '\r\n' < "$LECTURE_SECRET_FILE")
+  motif='^[A-Za-z0-9+/=_-]+$'  # hex or base64: nothing compose would interpolate or cut
+  if [[ "$secret" =~ $motif ]]; then
+    sed -i '/^N8N_LECTURE_SECRET=/d' "$SB/.env"
+    printf 'N8N_LECTURE_SECRET=%s\n' "$secret" >> "$SB/.env"
+    chmod 600 "$SB/.env"
+  else
+    log "WARNING: $LECTURE_SECRET_FILE has characters .env cannot carry; N8N_LECTURE_SECRET left as it was"
+  fi
+  unset secret
+else
+  log "WARNING: $LECTURE_SECRET_FILE missing or empty; document reading answers 503 until it exists and deploy.sh runs again"
+fi
+
+# Explicit environment for two containers the upstream compose lists by hand, so .env alone
+# would not reach them. Compose interpolates the ${...} below from $SB/.env (hence the quoted
+# heredoc), and only loads this file because COMPOSE_FILE lists it (next block).
+#   auth       hardening (M-4)
+#   functions  SITE_URL for the CORS allowlist of parcours and lire-document; the n8n
+#              webhook, reached over the shared supabase_default network, never the internet
 cat > "$SB/docker-compose.override.yml" <<'YML'
 services:
   auth:
@@ -104,9 +127,27 @@ services:
       GOTRUE_MFA_TOTP_ENROLL_ENABLED: "true"
       GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
       GOTRUE_PASSWORD_MIN_LENGTH: "12"
+  functions:
+    environment:
+      SITE_URL: ${SITE_URL}
+      N8N_LECTURE_URL: http://n8n:5678/webhook/lumecav/lecture
+      N8N_LECTURE_SECRET: ${N8N_LECTURE_SECRET}
 YML
 
-# --------------------------------------------------------------- edge function
+# Upstream .env.example sets COMPOSE_FILE (self-hosted 0.5.0 onwards), and once it is set
+# Compose stops merging docker-compose.override.yml by itself. Append it, last so it wins,
+# keeping any override already listed (./run.sh config add ...). No COMPOSE_FILE at all
+# (older .env): the automatic merge still applies and nothing changes.
+cf=$(awk '/^COMPOSE_FILE=/{v=substr($0,14)} END{print v}' "$SB/.env" | tr -d "\r\"'")
+if [ -n "$cf" ]; then
+  case ":$cf:" in
+    *:docker-compose.override.yml:*) ;;
+    *) log "Listing docker-compose.override.yml in COMPOSE_FILE"
+       setenv COMPOSE_FILE "$cf:docker-compose.override.yml" ;;
+  esac
+fi
+
+# -------------------------------------------------------------- edge functions
 # The function imports ../../../src/domain/parcours.ts, a path that only exists in the
 # repo. Ship the domain next to it and point the import there; Deno also wants the
 # extensionless intra-domain imports spelled with .ts.
@@ -117,6 +158,35 @@ cp "$REL/supabase/functions/parcours/index.ts" "$fn/index.ts"
 cp "$REL/src/domain/"*.ts "$fn/_domain/"
 sed -i "s|'\.\./\.\./\.\./src/domain/|'./_domain/|g" "$fn/index.ts"
 sed -i -E "s#from '\./([a-z]+)';#from './\1.ts';#g" "$fn/_domain/"*.ts
+
+# lire-document imports nothing local (supabase-js from esm.sh only): a plain copy is enough.
+log "Installing the lire-document edge function"
+fn=$SB/volumes/functions/lire-document
+rm -rf "$fn" && mkdir -p "$fn"
+cp "$REL/supabase/functions/lire-document/index.ts" "$fn/index.ts"
+
+# Worker lifetime. The upstream main service gives each function worker a 60 s wall clock,
+# and the runtime (per_worker policy) stops routing new requests to a worker at half of it
+# and kills it at the full one, in-flight requests included: a request is only sure of
+# half. lire-document waits up to 100 s for n8n (whose Mistral call stops at 90 s) after a
+# few seconds of checks, so 4 min leaves it 120 s and its own 504 always answers first.
+# Rewritten on every run (same line each time); the `restart functions` below applies it.
+main=$SB/volumes/functions/main/index.ts
+if grep -qsE '^\s*const workerTimeoutMs = ' "$main"; then
+  sed -i -E 's/^(\s*const workerTimeoutMs =).*/\1 4 * 60 * 1000/' "$main"
+else
+  log "WARNING: no workerTimeoutMs in $main; a slow document read can be cut by the runtime"
+fi
+# The gateway cuts /functions/v1 at its route timeout (Envoy's own default is 15 s).
+# Upstream sets 150 s; anything under 110 s would cut a slow read before lire-document's 504.
+lds=$SB/volumes/api/envoy/lds.template.yaml
+delai=$(awk '/cluster: functions$/{f=1;next} f&&/timeout:/{print $2;exit} f&&/- name:/{exit}' "$lds" 2>/dev/null || true)
+case "$delai" in
+  0s) ;;  # 0 disables the timeout
+  *s) [ "${delai%s}" -ge 110 ] 2>/dev/null ||
+        log "WARNING: gateway functions route timeout is $delai in $lds; slow document reads need 110s or more" ;;
+  *) log "WARNING: no functions route timeout found in $lds; check the gateway before relying on document reading" ;;
+esac
 
 log "Starting Supabase"
 ( cd "$SB" && docker compose pull -q && docker compose up -d )
@@ -156,7 +226,17 @@ if [ "$premiere" = "t" ]; then
   done
 fi
 
+# New function code and the main service's worker lifetime, when `up -d` above had no
+# config change and so kept the container (the main service is read once, at start).
 docker compose -f "$SB/docker-compose.yml" restart functions >/dev/null
+
+# The override must have reached both containers; a miss here is otherwise silent (GoTrue
+# keeps its defaults, lire-document answers 503). Names only: grep prints nothing.
+for c in supabase-auth:GOTRUE_PASSWORD_MIN_LENGTH supabase-edge-functions:N8N_LECTURE_URL; do
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${c%%:*}" 2>/dev/null |
+    grep "^${c#*:}=" >/dev/null ||
+    log "WARNING: ${c%%:*} has no ${c#*:}; docker-compose.override.yml was not applied"
+done
 
 # Nightly backup. GPG-encrypted with the owner's public key when deployed (M-5).
 # If the key is absent, falls back to plaintext gzip so a fresh VPS still backs up.

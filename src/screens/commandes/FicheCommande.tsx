@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Actions,
@@ -24,6 +24,7 @@ import type { ScreenProps } from '@/components';
 import { CASES, MOTIFS_AVOIR } from '@/domain/constants';
 import type { MotifAvoir } from '@/domain/constants';
 import { storage } from '@/adapters';
+import { ai, MESSAGE_TROP_GROS, mimeDocument, tailleLectureOk } from '@/adapters/ai';
 import { useAcces } from '@/lib/acces';
 import { colisAttendu } from '@/screens/reception/regles';
 import { factureAttendue } from '@/domain/parcours';
@@ -55,6 +56,7 @@ import {
   useVerifier,
 } from '@/hooks/commandes';
 import type { Ligne } from '@/hooks/commandes';
+import { useFactureLue } from '@/hooks/lecture';
 import { TableLignesEdit } from './TableLignesEdit';
 import {
   casesActives,
@@ -130,6 +132,34 @@ async function ouvrirFichier(chemin: string | null): Promise<void> {
   window.open(await storage.url(chemin), '_blank', 'noopener');
 }
 
+/**
+ * The `.file` chip of a stored file, drawn as `FileField` draws it: the file name only
+ * (columns hold `{entity}/{id}/{field}/{filename}`, src/adapters/storage.ts) and `ouvrir`.
+ * A fixture name has no slash and prints unchanged. A path that is not where the CRM puts
+ * this field for this order (the order itself, or B1's `nouvelle-` draft) prints whole, so a
+ * value written around the upload stands out; the full path is always in the hover title.
+ * `ouvrir` only where there is an object to open: a storage path (a fixture or seed name has
+ * no slash and nothing behind it), and under `commande/` only for a viewer storage lets read
+ * it (A, 0710 app.fichier_lisible).
+ */
+function ChipFichier({ chemin, cmdId, champ }: { chemin: string; cmdId: string; champ: string }) {
+  const { peutVoir } = useAcces();
+  const [entite, id, dossier, nom, ...reste] = chemin.split('/');
+  const range =
+    entite === 'commande' && (id === cmdId || id?.startsWith('nouvelle-')) && dossier === champ && nom && !reste.length;
+  const ouvrable = chemin.includes('/') && (entite !== 'commande' || peutVoir('A'));
+  return (
+    <span className="file" title={chemin}>
+      {!chemin.includes('/') ? chemin : range ? nom : chemin}
+      {ouvrable ? (
+        <button type="button" className="op" onClick={() => void ouvrirFichier(chemin)}>
+          ouvrir
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 function lireDoubleCheck(brut: string | null): 'OK' | EcartDoubleCheck | null {
   if (!brut) return null;
   if (brut === 'OK' || brut === 'illisible' || brut === 'sans devis') return brut === 'OK' ? 'OK' : null;
@@ -190,12 +220,7 @@ export default function FicheCommande({ embedded }: ScreenProps) {
                 <>
                   {/* Mockup line 1734 puts an "ouvrir" link after the filename (wave 4 C4). */}
                   Devis (fichier){' '}
-                  <span className="file">
-                    {c.devis_fichier}
-                    <button type="button" className="op" onClick={() => void ouvrirFichier(c.devis_fichier)}>
-                      ouvrir
-                    </button>
-                  </span>
+                  <ChipFichier chemin={c.devis_fichier} cmdId={c.id} champ="devis" />
                 </>
               ) : (
                 <span className="muted">Pas de Devis (fichier) (commande créée avec la facture)</span>
@@ -631,7 +656,7 @@ export function BlocPaiement({ cmdId }: { cmdId: string }) {
               {fmtDate(c.date_paiement)}, payé par {c.paye_par}
             </KvLigne>
             <KvLigne k="Preuve de virement">
-              <span className="file">{c.preuve_virement}</span>
+              {c.preuve_virement ? <ChipFichier chemin={c.preuve_virement} cmdId={c.id} champ="preuve_virement" /> : null}
             </KvLigne>
             <KvLigne k="Livraison attendue">
               <span className={retard ? 'orange' : undefined}>
@@ -664,9 +689,13 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
   const fiche = useFicheCommande(cmdId);
   const aujourdhui = useAujourdhui().data ?? '';
   const uploaderFacture = useUploaderFacture();
+  // `ai.reel` (VITE_AI_DRIVER=n8n): a real file, stored and read at step 20 (src/hooks/lecture.ts).
+  const factureLue = useFactureLue();
   const dateFactureManuelle = useDateFactureManuelle();
   const ajouterAvoir = useAjouterAvoir();
 
+  const [factureReelle, setFactureReelle] = useState<File | null>(null);
+  const inputFacture = useRef<HTMLInputElement>(null);
   const [factureVariante, setFactureVariante] = useState<'conforme' | 'ecart' | 'illisible' | null>(null);
   const [dateFactureSaisie, setDateFactureSaisie] = useState('');
   const [avoirOuvert, setAvoirOuvert] = useState(false);
@@ -687,6 +716,21 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
   const fournNom = f?.nom ?? c.fournisseur_lu ?? '';
 
   async function uploaderFactureAction() {
+    if (ai.reel) {
+      if (!factureReelle) return;
+      try {
+        // useFactureLue gives the stored copy its unique name (src/hooks/lecture.ts).
+        const { illisible, sansDate } = await factureLue.mutateAsync({ cmdId: c.id, fichier: factureReelle });
+        if (illisible) toast('Lecture impossible : saisir la Date facture à la main');
+        else if (sansDate) toast('Date facture non lue : la saisir à la main');
+        setFactureReelle(null);
+      } catch (e) {
+        // The file stays chosen, so a second click (after a step-up or an outage of the
+        // reading service, say) sends it again. A thrown read has recorded nothing.
+        toast(e instanceof Error ? e.message : 'Envoi impossible');
+      }
+      return;
+    }
     if (!factureVariante) return;
     try {
       await uploaderFacture.mutateAsync({ cmdId: c.id, variante: factureVariante });
@@ -694,6 +738,21 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Envoi impossible');
     }
+  }
+
+  /** Same checks as NouvelleCommande's `choisirFichierReel`, before anything is stored or read. */
+  function choisirFactureReelle(f: File) {
+    if (!mimeDocument(f)) {
+      setFactureReelle(null);
+      toast('Format non pris en charge : PDF, JPEG, PNG ou WebP');
+      return;
+    }
+    if (!tailleLectureOk(f)) {
+      setFactureReelle(null);
+      toast(MESSAGE_TROP_GROS);
+      return;
+    }
+    setFactureReelle(f);
   }
 
   async function ajouterAvoirAction() {
@@ -728,6 +787,32 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
           : ''
       : 'Oui';
 
+  // Step 21's date. None stored on an unreadable invoice, nor (0721) after a read that found
+  // lines but no date: c_date_facture_manuelle takes a hand-typed one in both cases.
+  const dateFacture = c.date_facture ? (
+    fmtDate(c.date_facture)
+  ) : (
+    <>
+      <span className="orange">{c.double_check === 'illisible' ? 'lecture impossible' : 'date non lue'}</span>
+      {peutUploaderFacture(c.statut) && !ro ? (
+        <>
+          {' '}
+          <input
+            type="date"
+            value={dateFactureSaisie}
+            onChange={(e) => setDateFactureSaisie(e.target.value)}
+            onBlur={() =>
+              dateFactureSaisie &&
+              void dateFactureManuelle
+                .mutateAsync({ cmdId: c.id, date: dateFactureSaisie })
+                .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Saisie impossible'))
+            }
+          />
+        </>
+      ) : null}
+    </>
+  );
+
   return (
     <Block ro={!(peutUploaderFacture(c.statut) && !ro)} titre="Facture">
       {factureAttendue(c) ? (
@@ -741,9 +826,10 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
         <Kv>
           <KvLigne k="Facture présente">Oui</KvLigne>
           <KvLigne k="Facture (fichier)">
-            <span className="file">{c.facture_fichier}</span>
+            {c.facture_fichier ? <ChipFichier chemin={c.facture_fichier} cmdId={c.id} champ="facture" /> : null}
           </KvLigne>
-          <KvLigne k="Date facture">{fmtDate(c.date_facture)}</KvLigne>
+          {/* commande_lisible hides both columns from a viewer without A: blank, not "date non lue". */}
+          <KvLigne k="Date facture">{c.facture_fichier ? dateFacture : null}</KvLigne>
         </Kv>
       ) : (
         <>
@@ -752,30 +838,9 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
             {c.facture_fichier ? (
               <>
                 <KvLigne k="Facture (fichier)">
-                  <span className="file">{c.facture_fichier}</span>
+                  <ChipFichier chemin={c.facture_fichier} cmdId={c.id} champ="facture" />
                 </KvLigne>
-                <KvLigne k="Date facture">
-                  {c.double_check === 'illisible' && !c.date_facture ? (
-                    peutUploaderFacture(c.statut) && !ro ? (
-                      <>
-                        <span className="orange">lecture impossible</span>{' '}
-                        <input
-                          type="date"
-                          value={dateFactureSaisie}
-                          onChange={(e) => setDateFactureSaisie(e.target.value)}
-                          onBlur={() =>
-                            dateFactureSaisie &&
-                            void dateFactureManuelle.mutateAsync({ cmdId: c.id, date: dateFactureSaisie })
-                          }
-                        />
-                      </>
-                    ) : (
-                      <span className="orange">lecture impossible</span>
-                    )
-                  ) : (
-                    fmtDate(c.date_facture)
-                  )}
-                </KvLigne>
+                <KvLigne k="Date facture">{dateFacture}</KvLigne>
               </>
             ) : null}
           </Kv>
@@ -786,42 +851,82 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
                   only opens when it is clicked (wave 4 C5). */}
               <div style={{ marginTop: 10 }}>
                 <div className="up">
-                  {factureVariante ? (
+                  {ai.reel ? (
                     <>
-                      <span className="file">{nomsFacture[factureVariante]}</span>{' '}
-                      <button type="button" className="lnk" onClick={() => setPickerFacture(true)}>
-                        changer
-                      </button>
+                      <input
+                        ref={inputFacture}
+                        type="file"
+                        accept="application/pdf,image/jpeg,image/png,image/webp"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (f) choisirFactureReelle(f);
+                        }}
+                      />
+                      {factureReelle ? (
+                        <>
+                          <span className="file">{factureReelle.name}</span>{' '}
+                          <button
+                            type="button"
+                            className="lnk"
+                            disabled={factureLue.isPending}
+                            onClick={() => inputFacture.current?.click()}
+                          >
+                            changer
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="drop" onClick={() => inputFacture.current?.click()}>
+                          Déposer la facture (PDF ou photo)
+                        </button>
+                      )}
                     </>
                   ) : (
-                    <button type="button" className="drop" onClick={() => setPickerFacture(true)}>
-                      Déposer la facture (PDF ou photo)
-                    </button>
-                  )}
-                  {pickerFacture ? (
-                    <div className="picker">
-                      {(['conforme', 'ecart', 'illisible'] as const).map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          className="pf"
-                          onClick={() => {
-                            setFactureVariante(v);
-                            setPickerFacture(false);
-                          }}
-                        >
-                          {nomsFacture[v]}
+                    <>
+                      {factureVariante ? (
+                        <>
+                          <span className="file">{nomsFacture[factureVariante]}</span>{' '}
+                          <button type="button" className="lnk" onClick={() => setPickerFacture(true)}>
+                            changer
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="drop" onClick={() => setPickerFacture(true)}>
+                          Déposer la facture (PDF ou photo)
                         </button>
-                      ))}
-                    </div>
-                  ) : null}
+                      )}
+                      {pickerFacture ? (
+                        <div className="picker">
+                          {(['conforme', 'ecart', 'illisible'] as const).map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              className="pf"
+                              onClick={() => {
+                                setFactureVariante(v);
+                                setPickerFacture(false);
+                              }}
+                            >
+                              {nomsFacture[v]}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </>
+                  )}
                 </div>
+                {factureLue.isPending ? (
+                  <p className="wait" style={{ marginTop: 10 }}>
+                    Lecture en cours...
+                  </p>
+                ) : null}
               </div>
               <Actions>
                 <Btn
                   qui={['Lukasz', 'Karol']}
                   col={20}
-                  actif={Boolean(factureVariante)}
+                  actif={Boolean(ai.reel ? factureReelle : factureVariante) && !factureLue.isPending}
                   raison={c.facture_fichier ? "Charger un fichier d'abord" : 'Actif dès Statut commande = Payé, avec un fichier chargé'}
                   onClick={() => void uploaderFactureAction()}
                 >
@@ -914,9 +1019,7 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
             </Tr>
             {avoirs.map((a) => (
               <Tr key={a.id}>
-                <td>
-                  <span className="file">{a.fichier}</span>
-                </td>
+                <td>{a.fichier ? <ChipFichier chemin={a.fichier} cmdId={c.id} champ="avoir" /> : null}</td>
                 <td>{eur(a.montant)}</td>
                 <td>{a.motif}</td>
                 <td>{fmtDate(a.date)}</td>
@@ -1039,7 +1142,9 @@ export function BlocExpedition({ cmdId }: { cmdId: string }) {
               <>
                 <KvLigne k="Tracking">
                   {c.tracking || <span className="muted">aucun</span>}
-                  {c.tracking_capture ? <span className="file">{c.tracking_capture}</span> : null}
+                  {c.tracking_capture ? (
+                    <ChipFichier chemin={c.tracking_capture} cmdId={c.id} champ="tracking_capture" />
+                  ) : null}
                 </KvLigne>
                 {c.expedie_le ? (
                   <KvLigne k="Expédié">

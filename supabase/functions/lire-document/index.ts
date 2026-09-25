@@ -8,6 +8,10 @@
 //   devis, facture  { mode, nom, fournisseurLu, montant, iban?, dateFacture?, lignes: [{ ref, q, p }] }
 //   etiquette       { nom, exp?, transp?, illisible }
 //   unreadable      { erreur, detail? }
+// All three with HTTP 200: n8n processed the document. 502 or 504 { erreur, detail } means
+// the service failed (n8n error, bad answer, unreachable, timeout) and 503 that it is not
+// configured; the client (src/adapters/ai.ts reponseLecture) throws on those and never
+// records them as an unreadable document.
 //
 // Request, POST: { type: 'devis' | 'facture' | 'etiquette', nom, mime, data: base64 }.
 //
@@ -53,8 +57,13 @@ type TypeDocument = (typeof TYPES)[number];
 
 const MIMES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 
-/** About 15 MB of file. n8n caps at 20 MB of base64, which is the same figure. */
-const TAILLE_MAX = 15 * 1024 * 1024;
+/**
+ * 10 MiB of file. It goes on base64 inside JSON (4/3 of its size, about 13.4 MiB), and n8n
+ * refuses a request body over 16 MiB by default. The client holds the same figure and message
+ * (src/adapters/ai.ts TAILLE_MAX_LECTURE) and checks it before any upload or read.
+ */
+const TAILLE_MAX = 10 * 1024 * 1024;
+const TROP_GROS = 'Fichier trop gros (10 Mo au plus)';
 
 /** n8n's own Mistral call times out at 90 s. */
 const DELAI_MS = 100_000;
@@ -89,7 +98,7 @@ Deno.serve(async (req: Request) => {
   if (!auth?.user) return reponse({ message: 'Connexion requise' }, 401, entetes);
 
   const longueur = Number(req.headers.get('content-length') ?? '0');
-  if (longueur > TAILLE_MAX * 1.4) return reponse({ message: 'Fichier trop gros (15 Mo au plus)' }, 413, entetes);
+  if (longueur > TAILLE_MAX * 1.4) return reponse({ message: TROP_GROS }, 413, entetes);
 
   let corps: { type?: unknown; nom?: unknown; mime?: unknown; data?: unknown };
   try {
@@ -104,7 +113,7 @@ Deno.serve(async (req: Request) => {
   if (!MIMES.includes(mime)) return reponse({ message: 'Format non pris en charge : PDF, JPEG, PNG ou WebP' }, 415, entetes);
   const data = typeof corps.data === 'string' ? corps.data : '';
   if (!data || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return reponse({ message: 'Fichier manquant' }, 400, entetes);
-  if (tailleDecodee(data) > TAILLE_MAX) return reponse({ message: 'Fichier trop gros (15 Mo au plus)' }, 413, entetes);
+  if (tailleDecodee(data) > TAILLE_MAX) return reponse({ message: TROP_GROS }, 413, entetes);
   const nom = typeof corps.nom === 'string' ? corps.nom.slice(0, 200) : '';
 
   // The access matrix, asked with the caller's JWT (Admin rule included).

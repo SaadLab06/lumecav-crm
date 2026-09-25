@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { Actions, Block, Btn, Check, EcranNonVisible, Empty, FileField, Hdr, Kv, KvLigne, Row, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { PHOTOS_ETIQ } from '@/domain/constants';
-import { ai, storage } from '@/adapters';
+import { ai } from '@/adapters';
+import { MESSAGE_TROP_GROS, mimeDocument, tailleLectureOk } from '@/adapters/ai';
 import type { PhotoEtiquetteSimulee } from '@/domain/constants';
 import { useAcces } from '@/lib/acces';
+import { useEtiquetteLue } from '@/hooks/lecture';
 import { BoutonNouvelleReception } from './BoutonNouvelleReception';
 import {
   useAucuneCommande,
@@ -105,15 +107,18 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
   const { peutModifier } = useAcces();
   const { data, isPending } = useReception(recId);
   const photoEtiquette = usePhotoEtiquette();
+  const etiquetteLue = useEtiquetteLue();
   const colisAbime = useColisAbime();
   const video = useVideo();
   const aucuneCommande = useAucuneCommande();
   const photosEch = usePhotosEch();
   const [pickerOuvert, setPickerOuvert] = useState(false);
   const [enregistrement, setEnregistrement] = useState(false);
-  // ai.reel: a real photo, uploaded then read by the OCR (VITE_AI_DRIVER=n8n).
+  // ai.reel: a real photo, read by the OCR then uploaded (VITE_AI_DRIVER=n8n).
   const inputEtiquette = useRef<HTMLInputElement>(null);
   const [lectureEtiquette, setLectureEtiquette] = useState(false);
+  // The photo whose read or save failed, kept so it can be sent again without retaking it.
+  const [etiquetteEnEchec, setEtiquetteEnEchec] = useState<File | null>(null);
 
   if (isPending || !data) return <p className="empty">Chargement...</p>;
   const r = data.reception;
@@ -142,16 +147,28 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
     }
   }
 
-  /** `ai.reel`: the photo goes to storage and to the OCR at once, then f_photo_etiquette. */
+  /**
+   * `ai.reel`: the OCR reads the photo, then it goes to storage under a unique name, then
+   * f_photo_etiquette (useEtiquetteLue, src/hooks/lecture.ts). When the reading service fails
+   * the driver throws, nothing is stored and nothing is recorded as illisible; a retake never
+   * overwrites the current photo's bytes, even a second `image.jpg`; a refused RPC removes
+   * the new object. The photo is kept for "réessayer".
+   */
   async function photoEtiquetteReelle(fichier: File) {
+    if (!mimeDocument(fichier)) {
+      toast('Format non pris en charge : PDF, JPEG, PNG ou WebP');
+      return;
+    }
+    if (!tailleLectureOk(fichier)) {
+      toast(MESSAGE_TROP_GROS);
+      return;
+    }
     setLectureEtiquette(true);
     try {
-      const [chemin, lu] = await Promise.all([
-        storage.upload('reception', r.id, 'photo_etiquette', fichier),
-        ai.lireEtiquetteFichier(fichier),
-      ]);
-      await enregistrerEtiquette(lu, chemin);
+      await etiquetteLue.mutateAsync({ receptionId: r.id, fichier });
+      setEtiquetteEnEchec(null);
     } catch (e) {
+      setEtiquetteEnEchec(fichier);
       toast(e instanceof Error ? e.message : 'Photo impossible');
     } finally {
       setLectureEtiquette(false);
@@ -261,6 +278,14 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
             />
           ) : null}
         </div>
+        {etiquetteEnEchec && !lectureEtiquette && !r.cmd_id && !r.echantillons ? (
+          <div className="up" style={{ marginTop: 6 }}>
+            <span className="file">{etiquetteEnEchec.name}</span>{' '}
+            <button type="button" className="lnk" onClick={() => void photoEtiquetteReelle(etiquetteEnEchec)}>
+              réessayer
+            </button>
+          </div>
+        ) : null}
         {lectureEtiquette ? <p className="wait" style={{ marginTop: 10 }}>Lecture en cours...</p> : null}
         {r.photo_etiquette ? (
           <Kv>

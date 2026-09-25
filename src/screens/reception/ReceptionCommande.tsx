@@ -136,14 +136,14 @@ function ReceptionOuverte({ recId, embedded }: { recId: string } & ScreenProps) 
             {r.colis_abime ? (
               <>
                 <span className="badge">oui</span>{' '}
-                {r.photo_carton ? <span className="file">{r.photo_carton}</span> : null}
+                {r.photo_carton ? <span className="file">{r.photo_carton.split('/').pop()}</span> : null}
               </>
             ) : (
               'non'
             )}
           </KvLigne>
           <KvLigne k="Photo étiquette d'expédition">
-            <span className="file">{r.photo_etiquette ?? ''}</span>
+            <span className="file">{r.photo_etiquette?.split('/').pop() ?? ''}</span>
           </KvLigne>
         </Kv>
       </Block>
