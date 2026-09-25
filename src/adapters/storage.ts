@@ -28,12 +28,23 @@ export function cheminFichier(entity: string, id: string, field: string, nom: st
   return [net(entity), net(id), net(field), net(nom)].join('/');
 }
 
+/** Browsers leave `File.type` empty for some formats (.heic on Windows). storage-js
+ *  would then send text/plain, which the bucket refuses (0714), so fall back on the
+ *  extension. Anything unknown still goes out untyped and gets the bucket's 415. */
+const TYPE_PAR_EXTENSION: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+  heic: 'image/heic', heif: 'image/heif',
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
+  pdf: 'application/pdf',
+};
+
 export class SupabaseStorageAdapter implements StorageAdapter {
   async upload(entity: string, id: string, field: string, fichier: File): Promise<string> {
     const chemin = cheminFichier(entity, id, field, fichier.name);
+    const extension = fichier.name.split('.').pop()?.toLowerCase() ?? '';
     const { error } = await supabase.storage.from(BUCKET).upload(chemin, fichier, {
       upsert: true,
-      contentType: fichier.type || undefined,
+      contentType: fichier.type || TYPE_PAR_EXTENSION[extension],
     });
     if (error) throw error;
     return chemin;

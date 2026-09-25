@@ -37,14 +37,44 @@ import type {
   ReceptionRow,
 } from '../../../src/domain/parcours.ts';
 
-const ENTETES = {
-  'Access-Control-Allow-Origin': '*',
+const ENTETES_FIXES = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Content-Type': 'application/json',
-};
+} as const;
 
-function reponse(corps: unknown, statut = 200): Response {
-  return new Response(JSON.stringify(corps), { status: statut, headers: ENTETES });
+/**
+ * The origins the function will echo in Access-Control-Allow-Origin.
+ * Reads ALLOWED_ORIGINS (comma-separated) first, falling back to SITE_URL plus the
+ * two local dev addresses. On the VPS the app and the API share one origin via Caddy,
+ * so SITE_URL alone covers production and browsers there do not even send an Origin.
+ */
+function originesAutorisees(): string[] {
+  const liste = Deno.env.get('ALLOWED_ORIGINS');
+  if (liste) return liste.split(',').map((s) => s.trim()).filter(Boolean);
+  const site = Deno.env.get('SITE_URL') ?? '';
+  const locaux = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+  return site ? [site, ...locaux] : locaux;
+}
+
+/**
+ * Builds the response headers for one request. If the request carries an Origin header
+ * that matches the allowlist, that exact origin is echoed back with Vary: Origin.
+ * Requests without an Origin header (server-to-server calls, the vitest suite) receive
+ * no CORS header: the browser's same-origin policy does not require an
+ * Access-Control-Allow-Origin response on same-origin fetches, and non-browser callers
+ * never need it.
+ */
+function entetesAvecOrigine(origine: string | null): Record<string, string> {
+  const h: Record<string, string> = { ...ENTETES_FIXES };
+  if (origine !== null && originesAutorisees().includes(origine)) {
+    h['Access-Control-Allow-Origin'] = origine;
+    h['Vary'] = 'Origin';
+  }
+  return h;
+}
+
+function reponse(corps: unknown, statut: number, entetes: Record<string, string>): Response {
+  return new Response(JSON.stringify(corps), { status: statut, headers: entetes });
 }
 
 /** Statuses at which a parcel is expected, so LUMECAV's list stays short. */
@@ -59,7 +89,10 @@ const LE_MAGASIN = 'LUMECAV';
 const LE_REDACTEUR = 'Gauthier';
 
 Deno.serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: ENTETES });
+  const origine = req.headers.get('origin');
+  const entetes = entetesAvecOrigine(origine);
+
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: entetes });
 
   const url = Deno.env.get('SUPABASE_URL') ?? '';
   const anon = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -71,7 +104,7 @@ Deno.serve(async (req: Request) => {
     global: { headers: { Authorization: autorisation } },
   });
   const { data: auth } = await clientUtilisateur.auth.getUser();
-  if (!auth?.user) return reponse({ message: 'Connexion requise' }, 401);
+  if (!auth?.user) return reponse({ message: 'Connexion requise' }, 401, entetes);
 
   // Everything below reads with the service role, because the whole point of this function
   // is to return rows the caller has no select on, minus the fields they may not see.
@@ -79,17 +112,17 @@ Deno.serve(async (req: Request) => {
 
   const { data: profil } = await db.from('profil').select('role').eq('id', auth.user.id).maybeSingle();
   const role: string | null = profil?.role ?? null;
-  if (!role) return reponse({ message: 'Profil introuvable' }, 403);
+  if (!role) return reponse({ message: 'Profil introuvable' }, 403, entetes);
 
   // Asked of the matrix with the caller's own JWT: app.peut_voir('U'), Admin rule included,
   // the same function every RLS policy reads. Never a role name (decision C2, NEW-9).
   const { data: voitU } = await clientUtilisateur.rpc('peut_voir_ecran', { p_ecran: 'U' });
-  if (voitU !== true) return reponse({ message: 'Écran U · Parcours non accessible' }, 403);
+  if (voitU !== true) return reponse({ message: 'Écran U · Parcours non accessible' }, 403, entetes);
 
   // One clock, the database's. No fallback to the host clock: without the app date the
   // step list would be computed against the wrong day, so refuse instead (NEW-5).
   const { data: dateDuJour } = await db.rpc('aujourd_hui');
-  if (typeof dateDuJour !== 'string') return reponse({ message: 'Date du jour introuvable' }, 500);
+  if (typeof dateDuJour !== 'string') return reponse({ message: 'Date du jour introuvable' }, 500, entetes);
   const aujourdhui: string = dateDuJour;
 
   let corps: { id?: string; liste?: boolean } = {};
@@ -99,10 +132,10 @@ Deno.serve(async (req: Request) => {
     corps = {};
   }
 
-  if (corps.liste) return reponse(await liste(db, role, aujourdhui));
-  if (!corps.id) return reponse({ message: 'Identifiant manquant' }, 400);
+  if (corps.liste) return reponse(await liste(db, role, aujourdhui), 200, entetes);
+  if (!corps.id) return reponse({ message: 'Identifiant manquant' }, 400, entetes);
 
-  return reponse(await unParcours(db, role, corps.id, aujourdhui));
+  return reponse(await unParcours(db, role, corps.id, aujourdhui), 200, entetes);
 });
 
 type Db = ReturnType<typeof createClient>;

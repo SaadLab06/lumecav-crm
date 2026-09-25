@@ -1333,21 +1333,21 @@ export type Database = {
           motif: string | null
         }
         Insert: {
-          ajoute_par?: Database["public"]["Enums"]["role_app"] | null
+          ajoute_par?: never
           cmd_id?: string | null
           created_at?: string | null
-          date?: string | null
-          fichier?: string | null
+          date?: never
+          fichier?: never
           id?: string | null
           montant?: never
           motif?: string | null
         }
         Update: {
-          ajoute_par?: Database["public"]["Enums"]["role_app"] | null
+          ajoute_par?: never
           cmd_id?: string | null
           created_at?: string | null
-          date?: string | null
-          fichier?: string | null
+          date?: never
+          fichier?: never
           id?: string | null
           montant?: never
           motif?: string | null
@@ -1408,20 +1408,20 @@ export type Database = {
           version: number | null
         }
         Insert: {
-          annulee_le?: string | null
-          cases?: Json | null
-          comparaisons?: Json | null
+          annulee_le?: never
+          cases?: never
+          comparaisons?: never
           created_at?: string | null
-          cree_par?: Database["public"]["Enums"]["role_app"] | null
-          date_cloture?: string | null
-          date_creation?: string | null
-          date_facture?: string | null
-          date_paiement?: string | null
-          date_reception?: string | null
+          cree_par?: never
+          date_cloture?: never
+          date_creation?: never
+          date_facture?: never
+          date_paiement?: never
+          date_reception?: never
           devis_fichier?: never
           double_check?: string | null
-          expedie_le?: string | null
-          expedie_par?: Database["public"]["Enums"]["role_app"] | null
+          expedie_le?: never
+          expedie_par?: never
           facture_fichier?: never
           facture_presente?: string | null
           fournisseur_id?: string | null
@@ -1434,31 +1434,31 @@ export type Database = {
           livraison_attendue?: string | null
           mode?: string | null
           montant?: never
-          paye_par?: Database["public"]["Enums"]["role_app"] | null
+          paye_par?: never
           preuve_virement?: never
-          probleme?: Json | null
+          probleme?: never
           statut?: Database["public"]["Enums"]["statut_commande"] | null
-          tracking?: string | null
-          tracking_capture?: string | null
-          verifie_le?: string | null
-          verifie_par?: Database["public"]["Enums"]["role_app"] | null
+          tracking?: never
+          tracking_capture?: never
+          verifie_le?: never
+          verifie_par?: never
           version?: number | null
         }
         Update: {
-          annulee_le?: string | null
-          cases?: Json | null
-          comparaisons?: Json | null
+          annulee_le?: never
+          cases?: never
+          comparaisons?: never
           created_at?: string | null
-          cree_par?: Database["public"]["Enums"]["role_app"] | null
-          date_cloture?: string | null
-          date_creation?: string | null
-          date_facture?: string | null
-          date_paiement?: string | null
-          date_reception?: string | null
+          cree_par?: never
+          date_cloture?: never
+          date_creation?: never
+          date_facture?: never
+          date_paiement?: never
+          date_reception?: never
           devis_fichier?: never
           double_check?: string | null
-          expedie_le?: string | null
-          expedie_par?: Database["public"]["Enums"]["role_app"] | null
+          expedie_le?: never
+          expedie_par?: never
           facture_fichier?: never
           facture_presente?: string | null
           fournisseur_id?: string | null
@@ -1471,14 +1471,14 @@ export type Database = {
           livraison_attendue?: string | null
           mode?: string | null
           montant?: never
-          paye_par?: Database["public"]["Enums"]["role_app"] | null
+          paye_par?: never
           preuve_virement?: never
-          probleme?: Json | null
+          probleme?: never
           statut?: Database["public"]["Enums"]["statut_commande"] | null
-          tracking?: string | null
-          tracking_capture?: string | null
-          verifie_le?: string | null
-          verifie_par?: Database["public"]["Enums"]["role_app"] | null
+          tracking?: never
+          tracking_capture?: never
+          verifie_le?: never
+          verifie_par?: never
           version?: number | null
         }
         Relationships: [
@@ -1540,19 +1540,19 @@ export type Database = {
         }
         Insert: {
           analyse?: string | null
-          analyse_fichier?: string | null
+          analyse_fichier?: never
           attend_nom?: boolean | null
           batch?: string | null
-          caracteristiques?: Json | null
+          caracteristiques?: never
           carton_de_cote?: boolean | null
           categorie?: string | null
-          checklist?: Json | null
+          checklist?: never
           cmd_id?: string | null
           commentaire?: string | null
           commentaire_lukasz?: string | null
-          controle_le?: string | null
+          controle_le?: never
           created_at?: string | null
-          date_creation_ligne?: string | null
+          date_creation_ligne?: never
           double_check?: string | null
           etiquettes_imprimees?: string | null
           etiquettes_recollees?: string | null
@@ -1561,13 +1561,13 @@ export type Database = {
           facture_presente?: string | null
           grammage_sachet?: number | null
           id?: string | null
-          litige_tranche_le?: string | null
+          litige_tranche_le?: never
           motifs?: string[] | null
-          nom_propose_date?: string | null
+          nom_propose_date?: never
           nom_propose_id?: string | null
           nouveau?: string | null
           pesee_rec_id?: string | null
-          photo_produit?: string | null
+          photo_produit?: never
           presence?: string | null
           pret_a_produire?: string | null
           prix_achat_g?: never
@@ -1576,29 +1576,29 @@ export type Database = {
           quantite_recue_kg?: number | null
           ref_cbdoo?: string | null
           ref_fournisseur?: string | null
-          repartition?: Json | null
+          repartition?: never
           sachets_com?: string | null
           sachets_diff?: string | null
           sachets_etiquetes?: string | null
-          trouve?: Json | null
+          trouve?: never
           type_produit?: string | null
           version?: number | null
         }
         Update: {
           analyse?: string | null
-          analyse_fichier?: string | null
+          analyse_fichier?: never
           attend_nom?: boolean | null
           batch?: string | null
-          caracteristiques?: Json | null
+          caracteristiques?: never
           carton_de_cote?: boolean | null
           categorie?: string | null
-          checklist?: Json | null
+          checklist?: never
           cmd_id?: string | null
           commentaire?: string | null
           commentaire_lukasz?: string | null
-          controle_le?: string | null
+          controle_le?: never
           created_at?: string | null
-          date_creation_ligne?: string | null
+          date_creation_ligne?: never
           double_check?: string | null
           etiquettes_imprimees?: string | null
           etiquettes_recollees?: string | null
@@ -1607,13 +1607,13 @@ export type Database = {
           facture_presente?: string | null
           grammage_sachet?: number | null
           id?: string | null
-          litige_tranche_le?: string | null
+          litige_tranche_le?: never
           motifs?: string[] | null
-          nom_propose_date?: string | null
+          nom_propose_date?: never
           nom_propose_id?: string | null
           nouveau?: string | null
           pesee_rec_id?: string | null
-          photo_produit?: string | null
+          photo_produit?: never
           presence?: string | null
           pret_a_produire?: string | null
           prix_achat_g?: never
@@ -1622,11 +1622,11 @@ export type Database = {
           quantite_recue_kg?: number | null
           ref_cbdoo?: string | null
           ref_fournisseur?: string | null
-          repartition?: Json | null
+          repartition?: never
           sachets_com?: string | null
           sachets_diff?: string | null
           sachets_etiquetes?: string | null
-          trouve?: Json | null
+          trouve?: never
           type_produit?: string | null
           version?: number | null
         }
@@ -1813,6 +1813,16 @@ export type Database = {
           p_cmd_id: string
           p_variante: string
           p_aujourdhui?: string
+        }
+        Returns: undefined
+      }
+      c_facture_lue: {
+        Args: {
+          p_cmd_id: string
+          p_fichier: string
+          p_date: string
+          p_lignes: Json
+          p_illisible?: boolean
         }
         Returns: undefined
       }
@@ -2399,6 +2409,12 @@ export type Database = {
           p_nom: string
         }
         Returns: string
+      }
+      peut_modifier_ecran: {
+        Args: {
+          p_ecran: string
+        }
+        Returns: boolean
       }
       peut_voir_ecran: {
         Args: {

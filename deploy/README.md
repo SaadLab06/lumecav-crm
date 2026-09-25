@@ -82,23 +82,12 @@ over HTTPS with:
 
 ## 3. MFA (TOTP) enrollment
 
-TOTP MFA is enabled on the VPS (`GOTRUE_MFA_TOTP_ENROLL_ENABLED=true`). After logging in,
-users with privileged roles (Admin, Lukasz) should enroll via the Auth MFA settings page.
-
-If TOTP does not appear as an option after deploy, the GoTrue env vars may not be forwarded
-by the upstream compose. In that case, add a `docker-compose.override.yml` in
-`/opt/lumecav/supabase/`:
-
-```yaml
-services:
-  auth:
-    environment:
-      GOTRUE_MFA_TOTP_ENROLL_ENABLED: "true"
-      GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
-      GOTRUE_PASSWORD_MIN_LENGTH: "12"
-```
-
-Then `cd /opt/lumecav/supabase && docker compose up -d auth`.
+TOTP MFA and a 12-character password minimum are set on every deploy by
+`remote-install.sh`, which writes `/opt/lumecav/supabase/docker-compose.override.yml`
+(the upstream compose gives the auth container an explicit environment list, so `.env`
+alone would not reach GoTrue). After logging in, Admin and Lukasz enroll through the
+"Double authentification" button in the top bar; granting access rights and cancelling an
+order then ask for the 6-digit code.
 
 ## 4. Encrypted off-site backups
 
@@ -124,12 +113,16 @@ scp -i ~/.ssh/lumecav_vps ~/.lumecav-backup/lumecav-backup-pub.asc \
 ssh root@72.62.233.218 'chmod 600 /etc/lumecav/backup-pubkey.asc'
 ```
 
-The next cron run (03:30 UTC) produces `YYYY-MM-DD.dump.gpg` (database in pg_dump custom
-format) and `YYYY-MM-DD-storage.tar.gpg` (storage bucket files), kept for 14 days on the
-VPS.
+The CRM cron runs at 03:30 UTC and produces `YYYY-MM-DD.dump.gpg` (database in pg_dump
+custom format) and `YYYY-MM-DD-storage.tar.gpg` (storage bucket files), kept for 14 days
+on the VPS. The n8n cron runs at 03:40 UTC and produces `n8n-YYYY-MM-DD.tgz.gpg`
+(SQLite database, workflows, credentials, and the `N8N_ENCRYPTION_KEY` needed to decrypt
+them), also kept 14 days. Once an encrypted dump exists any plaintext `*.sql.gz` fallbacks
+are removed from the VPS automatically.
 
-The laptop pull task downloads them daily to `%USERPROFILE%\LumecavBackups\`, keeping 60
-days locally.
+The laptop pull task downloads all `*.gpg` files daily to `%USERPROFILE%\LumecavBackups\`,
+keeping 60 days locally. The pull runs at 06:00 local time (after both cron jobs at 03:30
+and 03:40 UTC) and also at every logon if the machine was off at 06:00.
 
 **Back up the private key.** Losing it makes every backup unreadable:
 
@@ -213,6 +206,25 @@ bash deploy/deploy.sh root@72.62.233.218
 
 This runs `remote-install.sh` which: updates the .env with TOTP and password settings,
 writes the backup script, updates the cron, and restarts Caddy with the HTTPS Caddyfile.
+
+**Step 3b: Lukasz and Admin enroll TOTP immediately** (F5)
+
+Log in as Lukasz, open the two-factor authentication page in the Auth settings, and enroll.
+Do the same for the Admin account. Until both enroll, anyone with their password can enroll
+their own authenticator and reach aal2 on the first login.
+
+After enrollment, verify on the VPS that GoTrue refuses a second enroll attempt at aal1:
+
+```bash
+# With the tunnel open (ssh -L 8000:...) and a valid aal1 token for Lukasz:
+curl -s -X POST http://localhost:8000/auth/v1/factors \
+  -H "Authorization: Bearer <LUKASZ_AAL1_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"factor_type":"totp","issuer":"lumecav"}' | jq .code
+# Expected: "insufficient_aal" (GoTrue refuses enrollment at aal1 when a verified
+# factor already exists). If you get a QR instead, pin a newer GoTrue image in the
+# docker-compose.override.yml: image: supabase/gotrue:v2.171.0 (or later).
+```
 
 **Step 4: verify TLS and headers**
 

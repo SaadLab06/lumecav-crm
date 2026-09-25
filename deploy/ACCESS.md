@@ -7,7 +7,7 @@ commands below fetch it.
 
 | What | Where | Login |
 |---|---|---|
-| **CRM** (the app) | http://72.62.233.218 | the six accounts, see below |
+| **CRM** (the app) | https://72-62-233-218.sslip.io | the six accounts, see below |
 | **Supabase Studio** (tables, SQL editor, auth users, storage) | http://localhost:8000 through the tunnel | `lumecav` + dashboard password |
 | **Postgres** (psql, DBeaver, TablePlus) | `localhost:5433` through the tunnel | user `postgres.lumecav`, db `postgres` |
 | **n8n** (automations) | http://localhost:15678 through the tunnel | the owner account you create on first visit |
@@ -15,7 +15,12 @@ commands below fetch it.
 | **VPS** | `ssh root@72.62.233.218` | laptop key `~/.ssh/lumecav_vps` |
 | **Hostinger panel** (reboot, snapshots, OS) | https://hpanel.hostinger.com | your Hostinger account |
 
-Studio, Postgres and n8n are deliberately not on the internet: only ports 22 and 80 are open.
+The CRM URL uses [sslip.io](https://sslip.io) (public wildcard DNS mapping
+`72-62-233-218.sslip.io` to the IP), which gives Caddy a real Let's Encrypt certificate
+without a custom domain. When a domain is available: `LUMECAV_HOST=crm.example.com bash
+deploy/deploy.sh root@72.62.233.218`. Changing the origin logs every user out once.
+
+Studio, Postgres and n8n are deliberately not on the internet: only ports 22, 80 and 443 are open.
 Reach them through an SSH tunnel, left open in its own terminal while you work. n8n uses local port 15678, not 5678, because
 5678 is usually taken on this laptop by the local n8n from another project:
 
@@ -66,18 +71,33 @@ adds two heavy containers for little gain at this size). `docker logs` covers th
 
 ## Backups
 
-Nightly into `/var/backups/lumecav/` (root only), 14 days kept: the CRM database at 03:30
-(`YYYY-MM-DD.sql.gz`), then n8n at 03:40 (`n8n-YYYY-MM-DD.tgz`: workflows, credentials, and the
-encryption key without which the credentials cannot be decrypted; n8n stops for a few seconds).
+Nightly into `/var/backups/lumecav/` (root only), 14 days kept. When the GPG public key is
+deployed the backups are encrypted (`*.gpg`); before the key is deployed they fall back to
+plaintext gzip (`*.sql.gz`). Once a successful encrypted dump is produced, the backup script
+deletes all plaintext `*.sql.gz` files from the same directory. The laptop pull task
+downloads `*.gpg` files daily to `%USERPROFILE%\LumecavBackups\` (60 days kept). See
+`deploy/backup/restore.md` for decrypt and restore steps.
+
+n8n backs up at 03:40 UTC. With the GPG key present it writes `n8n-YYYY-MM-DD.tgz.gpg`
+(encrypted; contains the SQLite database, workflows, credentials, and the `N8N_ENCRYPTION_KEY`
+needed to decrypt them). Without the key it writes a root-only plaintext `n8n-YYYY-MM-DD.tgz`
+and logs a WARNING. The laptop pull (`*.gpg`) picks up both the CRM and n8n encrypted archives.
 
 ```bash
-scp root@72.62.233.218:/var/backups/lumecav/*.sql.gz .             # copy them off the box
+# Verify backup type (encrypted = good):
+ssh root@72.62.233.218 'ls -lh /var/backups/lumecav/'
 ```
 
 ## Redeploy after a change
 
 ```bash
-bash deploy/deploy.sh root@72.62.233.218 http://72.62.233.218
+bash deploy/deploy.sh root@72.62.233.218
 ```
 
 Applies only new migrations and republishes the app. Data, accounts and secrets are kept.
+
+To switch to a custom domain:
+
+```bash
+LUMECAV_HOST=crm.example.com bash deploy/deploy.sh root@72.62.233.218
+```

@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { queryClient } from '@/lib/queryClient';
 import type { Tables } from '@/lib/types.generated';
 import { invaliderParcours } from './transverse';
+import { declencherStepUp } from './mfa';
 
 /**
  * TanStack Query hooks for phase A (screens A, B, C, D). Every mutation calls one of the
@@ -29,7 +30,10 @@ type SupabaseRpc = (
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   const appel = supabase.rpc.bind(supabase) as unknown as SupabaseRpc;
   const { data, error } = await appel(fn, args);
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (error.message.includes('MFA requise')) declencherStepUp();
+    throw new Error(error.message);
+  }
   return data as T;
 }
 

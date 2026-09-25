@@ -3,6 +3,7 @@ import { Navigate, Outlet } from 'react-router-dom';
 import { useAcces } from '@/lib/acces';
 import { useSession } from '@/lib/session';
 import { cheminDe } from './ecrans';
+import { MfaPortail } from './MfaPortail';
 import { Nav } from './Nav';
 import { TopBar } from './TopBar';
 
@@ -34,6 +35,7 @@ export function Layout() {
           </div>
         </main>
       </div>
+      <MfaPortail />
     </>
   );
 }

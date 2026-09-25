@@ -1,8 +1,35 @@
-# One origin for the app and the API, so the browser never needs CORS and the Supabase
-# ports stay on 127.0.0.1. With a domain, replace `:80` by `crm.example.com` and Caddy
-# fetches and renews the HTTPS certificate by itself.
-:80 {
+# Site address comes from the LUMECAV_HOST environment variable.
+# Default: 72-62-233-218.sslip.io (public DNS resolving to 72.62.233.218 via sslip.io).
+# Caddy fetches and renews the Let's Encrypt certificate via HTTP-01 automatically.
+# To switch to a real domain later: set LUMECAV_HOST=crm.example.com when starting
+# the Caddy container (one-line change in remote-install.sh).
+# NOTE: changing the origin logs every user out once (browser storage is per origin).
+# Old http://72.62.233.218 bookmarks must be replaced.
+{$LUMECAV_HOST:72-62-233-218.sslip.io} {
 	encode gzip
+
+	header {
+		# HSTS: browsers must use HTTPS for 1 year.
+		# No 'preload' because sslip.io is not owned by us (cannot opt out of preload list).
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		# No camera, microphone, geolocation or payment APIs used by this app.
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		# CSP rationale:
+		#   script-src 'self'          Vite bundles all JS into hashed files; no CDN, no eval.
+		#   style-src 'unsafe-inline'  React style= props and Supabase Auth UI use inline styles.
+		#   img-src data: blob:        TOTP QR is a data: URI; previews from object URLs.
+		#   media-src blob:            Video files previewed from object URLs before upload.
+		#   connect-src 'self'         Covers https: and wss: to the same origin (CSP L3 scheme
+		#                              equivalence: wss: matches https: for same-origin 'self').
+		#                              Includes Supabase Realtime WebSocket at /realtime/v1/*.
+		#   font-src 'self'            @fontsource fonts are bundled into the Vite build.
+		#   object-src 'none'          No plugins.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		-Server
+	}
 
 	@api path /auth/v1/* /rest/v1/* /storage/v1/* /functions/v1/* /realtime/v1/*
 	handle @api {

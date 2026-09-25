@@ -145,7 +145,9 @@ beforeAll(async () => {
       `L'API locale ne répond pas sur ${API}. Démarrez la pile (supabase start) avant ce fichier. ${String(e)}`,
     );
   }
-  if (!sonde.ok) throw new Error(`L'API locale répond ${sonde.status} sur ${API}.`);
+  // anon holds no privilege on profil since 0717, so 401 is the expected answer here and
+  // still proves PostgREST is up; only a gateway error means the stack is incomplete.
+  if (sonde.status >= 500) throw new Error(`L'API locale répond ${sonde.status} sur ${API}.`);
 
   const auth = await fetch(`${API}/auth/v1/token?grant_type=password`, {
     method: 'POST',

@@ -135,7 +135,10 @@ beforeAll(async () => {
       `L'API locale ne répond pas sur ${API}. Démarrez la pile (supabase start) avant ce fichier. ${String(e)}`,
     );
   }
-  if (!sonde.ok) {
+  // Since 0717 anon holds no privilege on profil, so this probe answers 401 (42501): that
+  // is the expected refusal and proves PostgREST is up. Only a gateway error means the
+  // stack is incomplete.
+  if (sonde.status >= 500) {
     throw new Error(`L'API locale répond ${sonde.status} sur ${API}. Pile incomplète ?`);
   }
   for (const role of ROLES) jetons[role] = await connexion(role);
@@ -511,80 +514,93 @@ const ECRITURES: {
   regle: string;
   attendu: Record<Role, Verdict>;
 }[] = [
+  // SECURITY_AUDIT.md H-1 (migration 0712). Until 0712 these probes answered 'écrit' for
+  // every role holding the screen, which is exactly the hole the audit proved: a direct
+  // PATCH skipped the RPC state machine, the version check and the Journal. Every business
+  // write now goes through a SECURITY DEFINER RPC, so the table grant itself is gone.
   {
     table: 'commande',
     filtre: () => 'id=eq.CMD-2026-013',
     corps: () => ({ id: 'CMD-2026-013' }),
-    regle: "peut_modifier('C')",
+    regle: 'RPC seulement (0712)',
     attendu: {
-      Lukasz: 'écrit', Karol: 'écrit', LUMECAV: 'refusé',
-      Gauthier: 'refusé', Jay: 'refusé', Admin: 'écrit',
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
     },
   },
   {
     table: 'ligne',
     filtre: () => 'cmd_id=eq.CMD-2026-013',
     corps: () => ({ cmd_id: 'CMD-2026-013' }),
-    // LUMECAV holds peut_modifier('H') and therefore passes ligne_update, but an UPDATE
-    // that names rows in a WHERE clause also runs the SELECT policies, and 0703 took that
-    // read away. So a direct PostgREST write is refused for LUMECAV too, and screens G and
-    // H reach `ligne` only through the security definer RPCs, which is what PLAN.md
-    // section 1.6 asks for. Recorded here so the consequence is visible rather than a
-    // surprise.
-    regle: "peut_modifier('C') ou peut_modifier('H'), plus la lecture que 0703 retire",
+    // The B3 draft keeps a column UPDATE grant on the six columns TableLignesEdit sends;
+    // cmd_id is not one of them, so moving a line is refused by privilege for everyone.
+    regle: 'brouillon B3 seulement, et cmd_id hors des colonnes du brouillon (0712)',
     attendu: {
-      Lukasz: 'écrit', Karol: 'écrit', LUMECAV: 'refusé',
-      Gauthier: 'refusé', Jay: 'refusé', Admin: 'écrit',
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
+    },
+  },
+  {
+    // H-2: a draft column on a line whose order is past the draft, set to the value the
+    // seed already holds. The grant exists, the policy (A + C + commande still in draft)
+    // hides the row, zero rows updated.
+    table: 'ligne',
+    filtre: () => 'cmd_id=eq.CMD-2026-013',
+    corps: () => ({ ref_fournisseur: 'Tarmac' }),
+    regle: 'colonne du brouillon, mais commande hors brouillon (0712)',
+    attendu: {
+      Lukasz: 'refusé', Karol: 'refusé', LUMECAV: 'refusé',
+      Gauthier: 'refusé', Jay: 'refusé', Admin: 'refusé',
     },
   },
   {
     table: 'fournisseur',
     filtre: () => 'id=eq.f1',
     corps: () => ({ id: 'f1' }),
-    regle: "peut_modifier('D'), que Lukasz tient",
+    regle: 'RPC seulement (0712)',
     attendu: {
-      Lukasz: 'écrit', Karol: 'refusé', LUMECAV: 'refusé',
-      Gauthier: 'refusé', Jay: 'refusé', Admin: 'écrit',
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
     },
   },
   {
     table: 'nom_propose',
     filtre: () => 'id=eq.n2',
     corps: () => ({ id: 'n2' }),
-    regle: "peut_modifier('O')",
+    regle: 'RPC seulement (0712)',
     attendu: {
-      Lukasz: 'écrit', Karol: 'refusé', LUMECAV: 'écrit',
-      Gauthier: 'écrit', Jay: 'refusé', Admin: 'écrit',
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
     },
   },
   {
     table: 'reference',
     filtre: () => 'ref_cbdoo=eq.AMNESIA',
     corps: () => ({ ref_cbdoo: 'AMNESIA' }),
-    regle: "peut_modifier('L') ou peut_modifier('M')",
+    regle: 'RPC seulement (0712)',
     attendu: {
-      Lukasz: 'écrit', Karol: 'écrit', LUMECAV: 'écrit',
-      Gauthier: 'refusé', Jay: 'refusé', Admin: 'écrit',
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
     },
   },
   {
     table: 'mouvement',
     filtre: () => `id=eq.${unMouvement}`,
     corps: () => ({ id: unMouvement }),
-    regle: "peut_modifier('N')",
+    regle: 'RPC seulement (0712)',
     attendu: {
-      Lukasz: 'écrit', Karol: 'écrit', LUMECAV: 'refusé',
-      Gauthier: 'refusé', Jay: 'écrit', Admin: 'écrit',
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
     },
   },
   {
     table: 'acces',
     filtre: () => 'ecran=eq.A&role=eq.Karol',
     corps: () => ({ niveau: 'modifier' }),
-    regle: "peut_modifier('S'), que personne d'autre qu'Admin ne tient",
+    regle: 's_acces seulement, avec MFA pour Admin et Lukasz (0712, 0715)',
     attendu: {
-      Lukasz: 'refusé', Karol: 'refusé', LUMECAV: 'refusé',
-      Gauthier: 'refusé', Jay: 'refusé', Admin: 'écrit',
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
     },
   },
   {

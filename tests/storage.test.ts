@@ -26,10 +26,12 @@ async function jeton(email: string): Promise<string> {
   return j.access_token;
 }
 
-async function depot(tok: string, chemin: string): Promise<number> {
+// 0714 limits the bucket to what the CRM uploads (photos, videos, PDFs), so the probe
+// file is sent as a PDF. It used to be text/plain, which the bucket now refuses.
+async function depot(tok: string, chemin: string, type = 'application/pdf'): Promise<number> {
   const r = await fetch(`${API}/storage/v1/object/fichiers/${chemin}`, {
     method: 'POST',
-    headers: { apikey: ANON, Authorization: `Bearer ${tok}`, 'Content-Type': 'text/plain', 'x-upsert': 'true' },
+    headers: { apikey: ANON, Authorization: `Bearer ${tok}`, 'Content-Type': type, 'x-upsert': 'true' },
     body: 'test',
   });
   return r.status;
@@ -48,7 +50,7 @@ async function nettoyer(): Promise<void> {
   await fetch(`${API}/storage/v1/object/fichiers`, {
     method: 'DELETE',
     headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prefixes: [`${CMD}/devis/a.txt`, `${REC}/photo_carton/b.txt`] }),
+    body: JSON.stringify({ prefixes: [`${CMD}/devis/a.txt`, `${REC}/photo_carton/b.txt`, `${REC}/photo_carton/page.html`] }),
   });
 }
 
@@ -76,6 +78,11 @@ describe('bucket fichiers', () => {
   it('LUMECAV dépose et relit une photo de réception', async () => {
     expect(await depot(lumecav, `${REC}/photo_carton/b.txt`)).toBe(200);
     expect(await liste(lumecav, `${REC}/photo_carton`)).toContain('b.txt');
+  });
+
+  it('0714 : une page HTML est refusée, même pour Lukasz', async () => {
+    expect(await depot(lukasz, `${REC}/photo_carton/page.html`, 'text/html')).not.toBe(200);
+    expect(await liste(lukasz, `${REC}/photo_carton`)).not.toContain('page.html');
   });
 
   it('anon ne dépose rien', async () => {

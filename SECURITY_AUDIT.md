@@ -189,3 +189,37 @@ Open questions:
 2. H-1: confirm that the B3 line draft is the only intended direct table write. The plan revokes all others.
 3. M-1: which columns count as "who / when / files" for the redacted roles. The proposal masks
    `*_par`, `date_*` / `*_le`, `tracking*`, and every `*_fichier` / `photo_*` column.
+
+---
+
+## 6. Phase 2 status (2026-09-23, local only, uncommitted, not deployed)
+
+Owner decisions: H-3 kept open (Lukasz to decide); H-1 design delegated; M-1 scope approved;
+H-4 via `72-62-233-218.sslip.io` until a domain exists; M-4 approved; M-5 GPG public-key
+encryption on the VPS, private key and nightly pull on the owner's laptop.
+
+| ID | Status | Change | Proof |
+|---|---|---|---|
+| H-1 | fixed | `0712_ecritures_par_rpc_seulement.sql`: no INSERT/UPDATE/DELETE/TRUNCATE for authenticated on business tables; only the ligne draft stays (column grants, open while `Devis reçu` and lines not validated); `FicheCommande.tsx` editor gated on `!lignes_validees` | pgTAP `01` (444 checks, 6 roles x 21 tables); red before: Karol closed and deleted CMD-2026-013 by PATCH/DELETE |
+| H-2 | fixed | `0712` ligne policies require A | pgTAP `01` "mise à jour aveugle de LUMECAV"; vitest `rls.test.ts` HTTP guard |
+| M-1 | fixed | `0713`: who/when/file columns, jsonb keys (`qui`, `par`, `quand`, ...) and `comparaisons` (prices, IBAN) masked by owning screen | pgTAP `03` (203 checks, incl. recursive jsonb key scan) |
+| M-2 | fixed | `0714`: 50 MiB, 9 MIME types; `adapters/storage.ts` extension fallback | pgTAP `05`; vitest "une page HTML est refusée" |
+| M-3 | fixed | `parcours/index.ts` origin allowlist, preflight, `Vary: Origin` | typecheck, review |
+| M-4 | fixed | `0715` `app.exiger_aal2()` on `s_acces_impl` and `c_annuler` for any caller; `MfaPortail.tsx`, `hooks/mfa.ts`; GoTrue override on the VPS | pgTAP `04` (28 checks, fails closed without claim) |
+| M-5 | ready | `remote-install.sh` encrypted backup script, `deploy/backup/*` | `bash -n`, PS parser, `setup-laptop.ps1 -DryRun`; real run pending approval |
+| H-4, L-3 | ready | Caddyfile TLS host + headers/CSP; URL settings now applied on every deploy | `caddy validate`; live check pending deploy |
+| L-1 | fixed | `0716`: anon executes nothing in `app`; authenticated 8 functions | pgTAP `02`, `05` |
+| L-2 | fixed | `0717`: anon has no grant; default privileges closed for anon and for writes by authenticated | pgTAP `02`, `05` |
+| L-5 | fixed | `config.toml`: signup off, 12-char minimum | live 422 `signup_disabled` |
+| L-6 | fixed | `session.ts` dev code behind `import.meta.env.DEV` | 0 hits in `dist/` |
+| L-7 | fixed | `0718`: 7 FK indexes, `(select auth.uid())` | pgTAP `05` |
+| H-3 | open | owner decision | |
+| L-4 | open | dependency bump not approved | |
+| F8 | open (Low) | draft edit racing "Valider les lignes"; documented in the review | |
+
+Totals: `supabase test db` 821 pass; `npm test` 323 pass; `npm run test:scenario` 50 pass;
+typecheck (app), lint, build clean. Lint `security_definer_view` on the three `*_lisible`
+views is an accepted exception (see section 4).
+
+Not yet in scope, raise with the owner: `etiquettes_imprimees`, `etiquettes_recollees`,
+`sachets_etiquetes` are dates still visible to Gauthier and Jay.

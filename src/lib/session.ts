@@ -26,18 +26,25 @@ export interface SessionCRM {
   nom: string | null;
 }
 
-/** The six seeded local accounts, one per role. PLAN.md section 7. */
-export const COMPTES_DEV: readonly { role: Role; email: string }[] = [
-  { role: 'Lukasz', email: 'lukasz@lumecav.local' },
-  { role: 'Karol', email: 'karol@lumecav.local' },
-  { role: 'LUMECAV', email: 'lumecav@lumecav.local' },
-  { role: 'Gauthier', email: 'gauthier@lumecav.local' },
-  { role: 'Jay', email: 'jay@lumecav.local' },
-  { role: 'Admin', email: 'admin@lumecav.local' },
-];
+/**
+ * The six seeded local accounts, one per role. PLAN.md section 7.
+ * Guarded by import.meta.env.DEV so Vite replaces it with `false` at build time and
+ * the dead-code eliminator removes the .local email addresses and the seed password
+ * from the production bundle (L-6).
+ */
+export const COMPTES_DEV: readonly { role: Role; email: string }[] = import.meta.env.DEV
+  ? [
+      { role: 'Lukasz', email: 'lukasz@lumecav.local' },
+      { role: 'Karol', email: 'karol@lumecav.local' },
+      { role: 'LUMECAV', email: 'lumecav@lumecav.local' },
+      { role: 'Gauthier', email: 'gauthier@lumecav.local' },
+      { role: 'Jay', email: 'jay@lumecav.local' },
+      { role: 'Admin', email: 'admin@lumecav.local' },
+    ]
+  : [];
 
 /** Local only. The seed sets this password on all six accounts. */
-export const MOT_DE_PASSE_DEV = 'lumecav';
+export const MOT_DE_PASSE_DEV: string = import.meta.env.DEV ? 'lumecav' : '';
 
 async function chargerSession(): Promise<SessionCRM | null> {
   const { data: auth } = await supabase.auth.getUser();
@@ -97,6 +104,7 @@ export async function seDeconnecter(): Promise<void> {
  * RPC guard sees the same person the UI does.
  */
 export async function changerDeRole(role: Role): Promise<void> {
+  if (!import.meta.env.DEV) return;
   const compte = COMPTES_DEV.find((c) => c.role === role);
   if (!compte) throw new Error('Compte de démonstration introuvable pour ' + role);
   await supabase.auth.signOut();

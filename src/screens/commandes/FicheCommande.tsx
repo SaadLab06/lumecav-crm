@@ -263,7 +263,7 @@ export default function FicheCommande({ embedded }: ScreenProps) {
       {/* C3 Expédition */}
       <BlocExpedition cmdId={c.id} />
 
-      {c.statut === 'Devis reçu' && !ro ? (
+      {c.statut === 'Devis reçu' && !c.lignes_validees && !ro ? (
         <Actions>
           <Btn kind="sec" qui={['Lukasz']} col={6} onClick={() => void ajouterLigne.mutateAsync(c.id)}>
             Ajouter une ligne
@@ -296,7 +296,8 @@ export function BlocLignes({ cmdId }: { cmdId: string }) {
 
   return (
     <Block ro={ro} titre="Lignes produits">
-      {c.statut === 'Devis reçu' && !ro ? (
+      {/* The DB only accepts draft writes before "Valider les lignes" (0712). */}
+      {c.statut === 'Devis reçu' && !c.lignes_validees && !ro ? (
         <TableLignesEdit
           lignes={lignes}
           onChamp={(l, patch) => void modifierLigne.mutateAsync({ id: l.id, cmdId: c.id, champs: patch })}

@@ -8,7 +8,11 @@ set -euo pipefail
 ROOT=/opt/lumecav
 REL=$ROOT/release
 SB=$ROOT/supabase
-PUBLIC_URL="${PUBLIC_URL:?PUBLIC_URL must be set, e.g. http://72.62.233.218}"
+# LUMECAV_HOST is the single hostname variable for TLS, the app URL, and security headers.
+# Default: sslip.io address resolves to the IP via public wildcard DNS (no domain needed).
+# To switch to a real domain: export LUMECAV_HOST=crm.example.com before calling this script.
+LUMECAV_HOST="${LUMECAV_HOST:-72-62-233-218.sslip.io}"
+PUBLIC_URL="https://${LUMECAV_HOST}"
 
 log() { printf '\n== %s\n' "$*"; }
 
@@ -19,16 +23,26 @@ if ! command -v docker >/dev/null; then
 fi
 command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq git; }
 command -v openssl >/dev/null || apt-get install -y -qq openssl
+command -v gpg >/dev/null || { apt-get update -qq; apt-get install -y -qq gnupg2; }
 
 # ------------------------------------------------------------------- firewall
 # Docker publishes ports past ufw, which is why every Supabase port is also bound to
 # 127.0.0.1 below. ufw only has to cover what runs on the host itself.
 if command -v ufw >/dev/null; then
-  ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null
+  ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null
+  ufw allow 443/tcp >/dev/null; ufw allow 443/udp >/dev/null  # udp for HTTP/3 (QUIC)
   ufw --force enable >/dev/null
 fi
 
 # ------------------------------------------------------------- supabase stack
+setenv() { # rewrites existing keys; appends new ones if not present
+  if grep -q "^$1=" "$SB/.env"; then
+    sed -i "s|^$1=.*|$1=$2|" "$SB/.env"
+  else
+    echo "$1=$2" >> "$SB/.env"
+  fi
+}
+
 if [ ! -f "$SB/docker-compose.yml" ]; then
   log "Fetching the self-hosted Supabase compose files"
   tmp=$(mktemp -d)
@@ -47,11 +61,6 @@ if [ ! -f "$SB/docker-compose.yml" ]; then
     s=$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -hmac "$JWT_SECRET" -binary | b64url)
     printf '%s.%s.%s' "$h" "$p" "$s"
   }
-  setenv() { # only rewrites keys the upstream .env already has
-    if grep -q "^$1=" "$SB/.env"; then
-      sed -i "s|^$1=.*|$1=$2|" "$SB/.env"
-    fi
-  }
   rnd() { openssl rand -hex "$1"; }
 
   JWT_SECRET=$(rnd 32)
@@ -67,13 +76,6 @@ if [ ! -f "$SB/docker-compose.yml" ]; then
   setenv LOGFLARE_PUBLIC_ACCESS_TOKEN "$(rnd 24)"
   setenv LOGFLARE_PRIVATE_ACCESS_TOKEN "$(rnd 24)"
   setenv POOLER_TENANT_ID lumecav
-  setenv SITE_URL "$PUBLIC_URL"
-  setenv API_EXTERNAL_URL "$PUBLIC_URL"
-  setenv SUPABASE_PUBLIC_URL "$PUBLIC_URL"
-  setenv ADDITIONAL_REDIRECT_URLS ""
-  # Internal CRM: accounts are created by Admin, nobody signs themselves up.
-  setenv DISABLE_SIGNUP true
-  setenv ENABLE_EMAIL_AUTOCONFIRM true
 
   # Nothing from the stack listens on a public interface; Caddy is the only way in.
   # Port lines look like `- ${API_GW_HTTP_PORT:-${KONG_HTTP_PORT:-8000}}:8000/tcp` or
@@ -81,6 +83,28 @@ if [ ! -f "$SB/docker-compose.yml" ]; then
   # socket volume (`- ${DOCKER_SOCKET_LOCATION}:/var/run/...`) must not match.
   sed -i -E 's#^(\s*-\s*)"?(\$\{.*\}|[0-9]+):([0-9]+)(/tcp)?"?\s*$#\1"127.0.0.1:\2:\3\4"#' "$SB/docker-compose.yml"
 fi
+
+# Every run, not only the first: the public URL changes when LUMECAV_HOST does, and an
+# already installed VPS must pick up the hardening too.
+setenv SITE_URL "$PUBLIC_URL"
+setenv API_EXTERNAL_URL "$PUBLIC_URL"
+setenv SUPABASE_PUBLIC_URL "$PUBLIC_URL"
+setenv ADDITIONAL_REDIRECT_URLS ""
+# Internal CRM: accounts are created by Admin, nobody signs themselves up.
+setenv DISABLE_SIGNUP true
+setenv ENABLE_EMAIL_AUTOCONFIRM true
+
+# Auth hardening (M-4). The upstream compose passes the auth container an explicit
+# environment list, so .env alone would not reach GoTrue: `docker compose up` in $SB
+# merges this override file automatically.
+cat > "$SB/docker-compose.override.yml" <<'YML'
+services:
+  auth:
+    environment:
+      GOTRUE_MFA_TOTP_ENROLL_ENABLED: "true"
+      GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
+      GOTRUE_PASSWORD_MIN_LENGTH: "12"
+YML
 
 # --------------------------------------------------------------- edge function
 # The function imports ../../../src/domain/parcours.ts, a path that only exists in the
@@ -125,7 +149,7 @@ if [ "$premiere" = "t" ]; then
   out=/root/lumecav-comptes.txt
   : > "$out"; chmod 600 "$out"
   for email in $(psqlx -tAc "select email from auth.users order by email"); do
-    pw=$(openssl rand -base64 12 | tr -d '/+=')
+    pw=$(openssl rand -hex 9)  # 18 hex chars; always >= 16 (satisfies GOTRUE_PASSWORD_MIN_LENGTH)
     # Through stdin, so the password never shows in `ps`.
     echo "update auth.users set encrypted_password = extensions.crypt('$pw', extensions.gen_salt('bf')) where email = '$email';" | psqlx -q
     echo "$email  $pw" >> "$out"
@@ -134,11 +158,107 @@ fi
 
 docker compose -f "$SB/docker-compose.yml" restart functions >/dev/null
 
-# Nightly dump, 14 days kept. On the same disk, so it covers mistakes, not a lost VPS:
-# copy /var/backups/lumecav off the box for that.
+# Nightly backup. GPG-encrypted with the owner's public key when deployed (M-5).
+# If the key is absent, falls back to plaintext gzip so a fresh VPS still backs up.
+# Deploy the public key: scp ~/.lumecav-backup/lumecav-backup-pub.asc root@VPS:/etc/lumecav/backup-pubkey.asc
 mkdir -p /var/backups/lumecav && chmod 700 /var/backups/lumecav
+mkdir -p /opt/lumecav/bin && chmod 700 /opt/lumecav/bin
+
+cat > /opt/lumecav/bin/lumecav-backup.sh <<'BACKUP'
+#!/usr/bin/env bash
+# Nightly backup: Postgres (custom format) + storage bucket, GPG-encrypted.
+# Runs as root via cron. Requires the public key at $PUBKEY for encryption;
+# falls back to plaintext gzip with a syslog warning if it is missing.
+set -euo pipefail
+
+PUBKEY=/etc/lumecav/backup-pubkey.asc
+DIR=/var/backups/lumecav
+DATE=$(date +%F)
+DB_ENCRYPTED=0  # set to 1 only after *.dump.gpg is safely on disk
+
+mkdir -p "$DIR"
+chmod 700 "$DIR"
+
+encrypt() {
+  gpg --batch --yes --trust-model always --encrypt --recipient-file "$PUBKEY"
+}
+
+# Retention runs on every exit (success, failure, or unexpected abort via trap).
+_retention() {
+  find "$DIR" -name '*.dump.gpg' -mtime +14 -delete 2>/dev/null || true
+  find "$DIR" -name '*-storage.tar.gpg' -mtime +14 -delete 2>/dev/null || true
+  if [ "$DB_ENCRYPTED" -eq 1 ]; then
+    # A valid encrypted dump exists: remove any plaintext leftovers (F2).
+    find "$DIR" -name '*.sql.gz' -delete 2>/dev/null || true
+  else
+    # Key not deployed or DB backup failed: age-rotate plaintext instead.
+    find "$DIR" -name '*.sql.gz' -mtime +14 -delete 2>/dev/null || true
+  fi
+}
+trap _retention EXIT
+
+if [ -f "$PUBKEY" ]; then
+  # Database: custom format (-Fc) for selective or full pg_restore.
+  # Write to .tmp; move into place only after both pg_dump and gpg succeed.
+  DTMP="$DIR/${DATE}.dump.gpg.tmp"
+  set +e
+  docker exec supabase-db pg_dump -U postgres -Fc postgres | encrypt > "$DTMP"
+  db_pipe=("${PIPESTATUS[@]}")
+  set -e
+  if [ "${db_pipe[0]}" -eq 0 ] && [ "${db_pipe[1]}" -eq 0 ]; then
+    mv "$DTMP" "$DIR/${DATE}.dump.gpg"
+    chmod 600 "$DIR/${DATE}.dump.gpg"
+    DB_ENCRYPTED=1
+  else
+    rm -f "$DTMP"
+    logger -p user.error -t lumecav-backup \
+      "database backup FAILED for $DATE (pg_dump=${db_pipe[0]} gpg=${db_pipe[1]})"
+    exit 1
+  fi
+
+  # Storage bucket: find the host path of the /var/lib/storage volume and tar it.
+  STORAGE_PATH=$(docker inspect supabase-storage \
+    --format '{{range .Mounts}}{{if eq .Destination "/var/lib/storage"}}{{.Source}}{{end}}{{end}}' \
+    2>/dev/null || true)
+  if [ -n "$STORAGE_PATH" ]; then
+    STMP="$DIR/${DATE}-storage.tar.gpg.tmp"
+    # GNU tar exits 1 when a file changes while reading a live volume; treat as success.
+    set +e
+    tar --warning=no-file-changed -C "$STORAGE_PATH" -cf - . 2>/dev/null | encrypt > "$STMP"
+    st_pipe=("${PIPESTATUS[@]}")
+    set -e
+    if [ "${st_pipe[0]}" -le 1 ] && [ "${st_pipe[1]}" -eq 0 ] && [ -s "$STMP" ]; then
+      mv "$STMP" "$DIR/${DATE}-storage.tar.gpg"
+      chmod 600 "$DIR/${DATE}-storage.tar.gpg"
+    else
+      rm -f "$STMP"
+      logger -p user.warning -t lumecav-backup \
+        "storage backup skipped for $DATE (tar=${st_pipe[0]} gpg=${st_pipe[1]})"
+    fi
+  fi
+else
+  # No public key: plaintext fallback.
+  logger -p user.warning -t lumecav-backup \
+    "WARNING: $PUBKEY absent; writing plaintext dump. Deploy the GPG public key (see README)."
+  PTMP="$DIR/${DATE}.sql.gz.tmp"
+  set +e
+  docker exec supabase-db pg_dump -U postgres postgres | gzip > "$PTMP"
+  pt_pipe=("${PIPESTATUS[@]}")
+  set -e
+  if [ "${pt_pipe[0]}" -eq 0 ] && [ "${pt_pipe[1]}" -eq 0 ]; then
+    mv "$PTMP" "$DIR/${DATE}.sql.gz"
+    chmod 600 "$DIR/${DATE}.sql.gz"
+  else
+    rm -f "$PTMP"
+    logger -p user.error -t lumecav-backup "plaintext backup FAILED for $DATE"
+    exit 1
+  fi
+fi
+BACKUP
+chmod 700 /opt/lumecav/bin/lumecav-backup.sh
+
 cat > /etc/cron.d/lumecav-backup <<'CRON'
-30 3 * * * root docker exec supabase-db pg_dump -U postgres postgres | gzip > /var/backups/lumecav/$(date +\%F).sql.gz && find /var/backups/lumecav -name '*.sql.gz' -mtime +14 -delete
+30 3 * * * root /opt/lumecav/bin/lumecav-backup.sh
 CRON
 
 # ----------------------------------------------------------------------- caddy
@@ -149,6 +269,7 @@ rm -rf /srv/lumecav/* && cp -r "$REL/dist/." /srv/lumecav/
 cp "$REL/deploy/Caddyfile" "$ROOT/Caddyfile"
 docker rm -f lumecav-caddy >/dev/null 2>&1 || true
 docker run -d --name lumecav-caddy --restart unless-stopped --network host \
+  -e "LUMECAV_HOST=${LUMECAV_HOST}" \
   -v "$ROOT/Caddyfile:/etc/caddy/Caddyfile:ro" -v /srv/lumecav:/srv/lumecav:ro \
   -v lumecav_caddy_data:/data caddy:2 >/dev/null
 

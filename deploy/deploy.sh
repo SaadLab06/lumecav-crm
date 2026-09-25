@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Runs on the laptop (Git Bash). Needs key-based SSH to the VPS; see deploy/README.md.
-#   bash deploy/deploy.sh root@72.62.233.218 http://72.62.233.218
+# Default invocation (sslip.io TLS, no custom domain):
+#   bash deploy/deploy.sh root@72.62.233.218
+# With a real domain:
+#   LUMECAV_HOST=crm.example.com bash deploy/deploy.sh root@72.62.233.218
 set -euo pipefail
-HOST="${1:?usage: deploy.sh user@host public_url}"
-PUBLIC_URL="${2:?usage: deploy.sh user@host public_url}"
+HOST="${1:?usage: deploy.sh user@host [lumecav_host]}"
+LUMECAV_HOST="${LUMECAV_HOST:-${2:-72-62-233-218.sslip.io}}"
+PUBLIC_URL="https://${LUMECAV_HOST}"
 cd "$(dirname "$0")/.."
 
 ssh -o BatchMode=yes "$HOST" true || { echo "Key-based SSH to $HOST does not work yet, see deploy/README.md"; exit 1; }
@@ -13,7 +17,7 @@ push() { ssh "$HOST" "mkdir -p /opt/lumecav/release && rm -rf /opt/lumecav/relea
 
 echo "== 1/3 Stack and database"
 pack | push
-ssh "$HOST" "PUBLIC_URL='$PUBLIC_URL' bash /opt/lumecav/release/deploy/remote-install.sh"
+ssh "$HOST" "LUMECAV_HOST='$LUMECAV_HOST' bash /opt/lumecav/release/deploy/remote-install.sh"
 
 echo "== 2/3 Build the app against the VPS"
 ANON=$(ssh "$HOST" "grep '^ANON_KEY=' /opt/lumecav/supabase/.env | cut -d= -f2-")
@@ -26,5 +30,5 @@ rm -f dist/dashboard.html
 
 echo "== 3/3 Publish"
 pack dist | push
-ssh "$HOST" "PUBLIC_URL='$PUBLIC_URL' bash /opt/lumecav/release/deploy/remote-install.sh"
-curl -fsS -o /dev/null -w "App answers HTTP %{http_code}\n" "$PUBLIC_URL/"
+ssh "$HOST" "LUMECAV_HOST='$LUMECAV_HOST' bash /opt/lumecav/release/deploy/remote-install.sh"
+curl -fsS --retry 10 --retry-delay 3 --retry-all-errors -o /dev/null -w "App answers HTTP %{http_code}\n" "$PUBLIC_URL/"

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import type { Niveau, Role } from '@/domain/constants';
+import { declencherStepUp } from './mfa';
 import {
   etapeDuMagasin,
   indexU,
@@ -34,7 +35,10 @@ import type { CommandeRow } from '@/domain/parcours';
 
 async function appeler<T = null>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(fn as never, args as never);
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (error.message.includes('MFA requise')) declencherStepUp();
+    throw new Error(error.message);
+  }
   return data as T;
 }
 

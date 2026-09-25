@@ -4,6 +4,7 @@ import type { Role } from '@/domain/constants';
 import { COMPTES_DEV, changerDeRole, seDeconnecter, useSession } from '@/lib/session';
 import { useRetour, useRetourEtat } from '@/hooks/transverse';
 import { useAujourdhui } from '@/hooks/horloge';
+import { ouvrirGestionMfa } from '@/hooks/mfa';
 import { toast } from './toastStore';
 
 /**
@@ -108,6 +109,9 @@ export function TopBar() {
           onClick={() => void retour()}
         >
           Retour
+        </button>
+        <button type="button" className="tool" onClick={ouvrirGestionMfa}>
+          Double authentification
         </button>
         <button type="button" className="tool danger" onClick={() => void seDeconnecter()}>
           Se déconnecter
