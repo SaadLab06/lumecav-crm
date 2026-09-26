@@ -188,13 +188,16 @@ def disposition_zebra(s):
     """Every position on one landscape design (150 x 98 mm), top-down in points.
 
     Lukasz, 2026-09-26: the strain name must be as big as possible, it is how a bag is
-    found in the box. So the name takes the full width, on one or two lines, at the largest
-    size that still leaves room for the QR; the category sits under it. One bottom row
-    holds batch, weight and bag ID on the left and the QR on the right, its 4-module quiet
-    zone clear of all text and at least the margin from the label edges."""
+    found in the box, and the batch goes right under the category. So, centred: the name
+    across the full width on one or two lines at the largest size that still fits, the
+    category, the batch. The bottom row holds weight and bag ID on the left and the QR on
+    the right, its 4-module quiet zone clear of every text block it lines up with and at
+    least the margin from the label edges."""
     largeur = P_L - 2 * Z_MARGE
-    rang_base = P_H - Z_MARGE - boite(Z_BATCH)[1]
-    rang_haut = rang_base - boite(Z_BATCH)[0]
+    rang_base = P_H - Z_MARGE - boite(Z_POIDS)[1]
+    rang_haut = rang_base - boite(Z_POIDS)[0]
+    cat_l = stringWidth(s["categorie"].upper(), "Helvetica", Z_CAT)
+    batch_l = stringWidth(s["batch"] or "", "Helvetica-Bold", Z_BATCH)
 
     for plafond in range(Z_NOM, 20, -2):
         # The larger of one line and two lines under this ceiling. Caps sit about 0.72 em
@@ -206,18 +209,28 @@ def disposition_zebra(s):
             lignes_nom.append((ligne, y + 0.75 * t))
             y += t
         y += 0.05 * t
+        # (bottom edge, right edge) of each centred block, for the QR clearance below.
+        blocs = [(y, P_L)]  # the name spans the width
         cat_base = None
         if s["categorie"]:
-            haut, bas = boite(Z_CAT)
             cat_base = y + 1.5 * mm + 0.75 * Z_CAT
-            y = cat_base + bas
-        bas_du_haut = y
+            y = cat_base + boite(Z_CAT)[1]
+            blocs.append((y, (P_L + cat_l) / 2))
+        batch_base = None
+        if s["batch"]:
+            batch_base = y + 1.5 * mm + 0.75 * Z_BATCH
+            y = batch_base + boite(Z_BATCH)[1]
+            blocs.append((y, (P_L + batch_l) / 2))
+        if rang_haut < y + 2 * mm:
+            continue
 
         for module in Z_MODULES:
             cote, zone = 21 * module, 4 * module
             retrait = max(zone, Z_MARGE)
             qr_haut = P_H - retrait - cote
-            if qr_haut - zone >= bas_du_haut and rang_haut >= bas_du_haut + 2 * mm:
+            zone_gauche = P_L - retrait - cote - zone
+            dessus = max(bas for bas, droite_bloc in blocs if droite_bloc > zone_gauche)
+            if qr_haut - zone >= dessus:
                 break
         else:
             continue
@@ -225,17 +238,15 @@ def disposition_zebra(s):
     else:
         raise AssertionError(f"{s['id']}: pas la place pour le QR")
     qr_gauche = P_L - retrait - cote
-    droite = qr_gauche - zone - 2 * mm  # the left column ends here
+    droite = qr_gauche - zone - 2 * mm  # the bottom row ends here
 
-    batch_l = stringWidth(s["batch"] or "", "Helvetica-Bold", Z_BATCH)
-    poids_x = Z_MARGE + (batch_l + 5 * mm if s["batch"] else 0)
     poids_l = stringWidth(poids_txt(s), "Helvetica-Bold", Z_POIDS)
     id_l = stringWidth(s["id"], "Helvetica-Bold", Z_ID)
-    assert poids_x + poids_l + 4 * mm + id_l <= droite, f"{s['id']}: rang du bas trop large"
+    assert Z_MARGE + poids_l + 4 * mm + id_l <= droite, f"{s['id']}: rang du bas trop large"
     return {
-        "nom": lignes_nom, "taille_nom": t, "cat_base": cat_base,
+        "nom": lignes_nom, "taille_nom": t, "cat_base": cat_base, "batch_base": batch_base,
         "qr": (qr_gauche, qr_haut, cote, module),
-        "rang_base": rang_base, "poids_x": poids_x, "droite": droite,
+        "rang_base": rang_base, "droite": droite,
     }
 
 
@@ -262,13 +273,13 @@ def construire_zebra(sachets, sortie):
 
         gauche, haut, cote, module = d["qr"]
         dessiner_qr(c, s["id"], gauche, P_H - haut - cote, module)
-        base = P_H - d["rang_base"]
-        if s["batch"]:
+        if d["batch_base"] is not None:
             c.setFont("Helvetica-Bold", Z_BATCH)
-            c.drawString(Z_MARGE, base, s["batch"])
+            c.drawCentredString(P_L / 2, P_H - d["batch_base"], s["batch"])
+        base = P_H - d["rang_base"]
         if s["grammage"]:
             c.setFont("Helvetica-Bold", Z_POIDS)
-            c.drawString(d["poids_x"], base, poids_txt(s))
+            c.drawString(Z_MARGE, base, poids_txt(s))
         c.setFont("Helvetica-Bold", Z_ID)
         c.drawRightString(d["droite"], base, s["id"])
         c.restoreState()
@@ -346,7 +357,10 @@ def verifier(sachets, sortie, case, par_page, zebra=False):
             erreurs.append(f"{ou}: lecture fausse {lu!r}, attendu {s['id']}")
         manques_classique += not lu
 
-        texte = " ".join(w[4] for w in mots if x0 <= w[0] < x0 + larg and haut <= w[1] < haut + h)
+        # A word belongs to the label its box centre falls in (a big line's font box can
+        # overhang the label edge while its ink stays inside the margin).
+        texte = " ".join(w[4] for w in mots
+                         if x0 <= (w[0] + w[2]) / 2 < x0 + larg and haut <= (w[1] + w[3]) / 2 < haut + h)
         for attendu in (s["id"], s["batch"], s["grammage"] and str(s["grammage"]), s["produit"].split()[0]):
             if attendu and attendu not in texte:
                 erreurs.append(f"{ou}: texte sans {attendu!r}")
