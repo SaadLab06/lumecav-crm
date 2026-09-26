@@ -61,7 +61,7 @@ Z_MARGE = 7 * mm
 # Module sizes that are whole dots on a 203 dpi Zebra (8 dots/mm): 20, 18, 16, 14, 12
 # dots. The largest that fits under the name, with its 4-module quiet zone, is used.
 Z_MODULES = (2.5 * mm, 2.25 * mm, 2.0 * mm, 1.75 * mm, 1.5 * mm)
-Z_NOM, Z_CAT, Z_ID, Z_BATCH, Z_POIDS = 40, 13, 22, 44, 26  # font sizes, points
+Z_NOM, Z_CAT, Z_ID, Z_BATCH, Z_POIDS = 72, 13, 16, 44, 26  # font sizes, points (Z_NOM is a ceiling)
 
 
 def boite(taille):
@@ -187,48 +187,55 @@ def case_zebra(index):
 def disposition_zebra(s):
     """Every position on one landscape design (150 x 98 mm), top-down in points.
 
-    Top: product name centred across the width (one line when it stays at 26 pt or more,
-    else two), category under it. Bottom right: the QR, its 4-module quiet zone clear of
-    all text and at least the margin from the label edges. Bottom left: the bag ID, then
-    batch and weight on one row, like the current bag label."""
+    Lukasz, 2026-09-26: the strain name must be as big as possible, it is how a bag is
+    found in the box. So the name takes the full width, on one or two lines, at the largest
+    size that still leaves room for the QR; the category sits under it. One bottom row
+    holds batch, weight and bag ID on the left and the QR on the right, its 4-module quiet
+    zone clear of all text and at least the margin from the label edges."""
     largeur = P_L - 2 * Z_MARGE
-    noms, t = couper(s["produit"], "Helvetica-Bold", Z_NOM, largeur, 1)
-    if t < 26:
-        noms, t = couper(s["produit"], "Helvetica-Bold", Z_NOM, largeur, 2)
-    y, lignes_nom = Z_MARGE, []
-    for ligne in noms:
-        haut, bas = boite(t)
-        lignes_nom.append((ligne, y + haut))
-        y += haut + bas
-    cat_base = None
-    if s["categorie"]:
-        haut, bas = boite(Z_CAT)
-        cat_base = y + 1.5 * mm + haut
-        y = cat_base + bas
-    bas_du_haut = y
+    rang_base = P_H - Z_MARGE - boite(Z_BATCH)[1]
+    rang_haut = rang_base - boite(Z_BATCH)[0]
 
-    for module in Z_MODULES:
-        cote, zone = 21 * module, 4 * module
-        retrait = max(zone, Z_MARGE)
-        qr_haut = P_H - retrait - cote
-        if qr_haut - zone >= bas_du_haut:
-            break
+    for plafond in range(Z_NOM, 20, -2):
+        # The larger of one line and two lines under this ceiling. Caps sit about 0.72 em
+        # above the baseline and descenders 0.21 em below it.
+        noms, t = max((couper(s["produit"], "Helvetica-Bold", plafond, largeur, n) for n in (1, 2)),
+                      key=lambda x: x[1])
+        y, lignes_nom = Z_MARGE, []
+        for ligne in noms:
+            lignes_nom.append((ligne, y + 0.75 * t))
+            y += t
+        y += 0.05 * t
+        cat_base = None
+        if s["categorie"]:
+            haut, bas = boite(Z_CAT)
+            cat_base = y + 1.5 * mm + 0.75 * Z_CAT
+            y = cat_base + bas
+        bas_du_haut = y
+
+        for module in Z_MODULES:
+            cote, zone = 21 * module, 4 * module
+            retrait = max(zone, Z_MARGE)
+            qr_haut = P_H - retrait - cote
+            if qr_haut - zone >= bas_du_haut and rang_haut >= bas_du_haut + 2 * mm:
+                break
+        else:
+            continue
+        break
     else:
         raise AssertionError(f"{s['id']}: pas la place pour le QR")
     qr_gauche = P_L - retrait - cote
     droite = qr_gauche - zone - 2 * mm  # the left column ends here
 
-    rang_base = P_H - Z_MARGE - boite(Z_BATCH)[1]
-    id_base = rang_base - boite(Z_BATCH)[0] - 2 * mm - boite(Z_ID)[1]
-    assert id_base - boite(Z_ID)[0] >= bas_du_haut + 2 * mm, f"{s['id']}: ID sous le nom"
     batch_l = stringWidth(s["batch"] or "", "Helvetica-Bold", Z_BATCH)
+    poids_x = Z_MARGE + (batch_l + 5 * mm if s["batch"] else 0)
     poids_l = stringWidth(poids_txt(s), "Helvetica-Bold", Z_POIDS)
-    assert Z_MARGE + batch_l + 4 * mm + poids_l <= droite, f"{s['id']}: batch et poids trop larges"
-    assert Z_MARGE + stringWidth(s["id"], "Helvetica-Bold", Z_ID) <= droite, f"{s['id']}: ID trop large"
+    id_l = stringWidth(s["id"], "Helvetica-Bold", Z_ID)
+    assert poids_x + poids_l + 4 * mm + id_l <= droite, f"{s['id']}: rang du bas trop large"
     return {
         "nom": lignes_nom, "taille_nom": t, "cat_base": cat_base,
         "qr": (qr_gauche, qr_haut, cote, module),
-        "id_base": id_base, "rang_base": rang_base, "droite": droite,
+        "rang_base": rang_base, "poids_x": poids_x, "droite": droite,
     }
 
 
@@ -255,14 +262,15 @@ def construire_zebra(sachets, sortie):
 
         gauche, haut, cote, module = d["qr"]
         dessiner_qr(c, s["id"], gauche, P_H - haut - cote, module)
-        c.setFont("Helvetica-Bold", Z_ID)
-        c.drawString(Z_MARGE, P_H - d["id_base"], s["id"])
+        base = P_H - d["rang_base"]
         if s["batch"]:
             c.setFont("Helvetica-Bold", Z_BATCH)
-            c.drawString(Z_MARGE, P_H - d["rang_base"], s["batch"])
+            c.drawString(Z_MARGE, base, s["batch"])
         if s["grammage"]:
             c.setFont("Helvetica-Bold", Z_POIDS)
-            c.drawRightString(d["droite"], P_H - d["rang_base"], poids_txt(s))
+            c.drawString(d["poids_x"], base, poids_txt(s))
+        c.setFont("Helvetica-Bold", Z_ID)
+        c.drawRightString(d["droite"], base, s["id"])
         c.restoreState()
         c.showPage()
     c.save()
@@ -274,14 +282,23 @@ def verifier_mise_en_page_zebra(page, numero, s):
     gauche, haut, cote, module = disposition_zebra(s)["qr"]
     zone = 4 * module
     qx0, qy0, qx1, qy1 = gauche - zone, haut - zone, gauche + cote + zone, haut + cote + zone
-    bord = 3 * mm
     erreurs = []
+    # Word boxes include the font's leading, so they overstate the ink: fine for the quiet
+    # zone (stricter), wrong for the margins, which are checked on the printed pixels.
     for px0, py0, px1, py1, mot, *_ in page.get_text("words"):
         x0, x1, y0, y1 = Z_H - py1, Z_H - py0, px0, px1
         if x0 < qx1 and x1 > qx0 and y0 < qy1 and y1 > qy0:
             erreurs.append(f"page {numero}: {mot!r} dans la zone calme du QR")
-        if x0 < bord or y0 < bord or x1 > P_L - bord or y1 > P_H - bord:
-            erreurs.append(f"page {numero}: {mot!r} hors des marges")
+    import fitz
+    import numpy as np
+    pix = page.get_pixmap(dpi=150, colorspace=fitz.csGRAY)
+    encre = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w) < 128
+    lignes, colonnes = np.where(encre.any(axis=1))[0], np.where(encre.any(axis=0))[0]
+    px_mm = 25.4 / 150
+    bords = (colonnes.min() * px_mm, (pix.w - 1 - colonnes.max()) * px_mm,
+             lignes.min() * px_mm, (pix.h - 1 - lignes.max()) * px_mm)
+    if min(bords) < 3:
+        erreurs.append(f"page {numero}: encre à {min(bords):.1f} mm du bord")
     return erreurs
 
 

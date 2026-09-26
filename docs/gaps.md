@@ -229,3 +229,9 @@ lists, the Journal rows, and the next real order numbered CMD-2026-002.
    leaves the files on disk (`deploy/mise-en-service.sql:93`).
 
 Effort M for Saad, most of it the inventory and a dry run on a copy of the live dump.
+
+## Owner requests after the gap review
+
+| What | Evidence | Impact | Who | Effort |
+|---|---|---|---|---|
+| Printed order preparation sheet as a paper fallback ("JUST IN CASE on day tablet is off"), generated automatically and laid out like today's Google Sheet report "Report - Résumé (aide Preparation commande) - V31 A": one row per ordered item with shipping method, order number, quantity, bin (A11...), product, grammage, validated box, customer note, basket total | Lukasz, WhatsApp 2026-09-26 5:36 PM, with a photo of the current sheet; the current export-to-Zebra process is described in `C:\Users\LENOVO\Downloads\table-export-etiquettes-lumecav-v1.html` | Without it a tablet outage stops order preparation | Needs WooCommerce orders in the CRM first (read-only REST key, see `docs/integrations.md` section 2, and LU-13 export automation); then Saad | M once orders flow in |
