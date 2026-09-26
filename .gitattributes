@@ -4,3 +4,4 @@
 *.png binary
 *.sh text eol=lf
 docs/reference/sources/*.html -text
+*.xlsx binary
