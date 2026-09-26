@@ -1132,7 +1132,7 @@ export function BlocExpedition({ cmdId }: { cmdId: string }) {
             {peutExp ? (
               <>
                 <KvLigne k="Tracking (optionnel)">
-                  <Texte value={tracking} onChange={(e) => setTracking(e.target.value)} style={{ minWidth: 220 }} />
+                  <Texte value={tracking} onChange={(e) => setTracking(e.target.value)} style={{ minWidth: 'min(220px, 100%)' }} />
                 </KvLigne>
                 <KvLigne k="Tracking (capture, optionnel)">
                   <FileField

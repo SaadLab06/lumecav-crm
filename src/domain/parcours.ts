@@ -55,6 +55,9 @@ export const SEUIL_RETARD = 2;
  */
 const ACTEUR_TOTAL = 'Admin';
 
+/** The non human actor of "Clôturée", as the step's own `qui2` and the Journal name it. */
+const ACTEUR_AUTOMATIQUE = 'Automatique';
+
 /**
  * The two roles that see other people's steps as a bar and nothing more. This is the
  * spec's "everyone sees every step, but not every detail" rule, not a permission check:
@@ -1312,8 +1315,12 @@ export function indexPourTache(
  *
  * The dot flags stay because the spec's own restricted bar is "number, dot, title, and
  * En attente de CBDOO": without `fait`, `dispo` and `sautee` there is no dot to draw.
- * `attenteDe` is the one piece of actor information that survives, and it is a three value
- * collapse, never the list.
+ *
+ * One relaxation, decided by the user on 2026-09-26 ("i think its good to know who is the
+ * next user who gonna do the action"): a step that is neither done nor skipped also keeps
+ * `qui2`, the role(s) expected to act on it, so the "who is next" block can name them. A
+ * done or skipped step keeps no actor at all, because that would say who did it. The bar
+ * itself still prints only `attenteDe`, as the spec asks.
  */
 export interface EtapeRedigee {
   numero: number;
@@ -1380,7 +1387,11 @@ export function redige(
       litige: x.kind === 'litige',
     };
 
-    if (estExterne(role, x)) return { ...commun, externe: true };
+    if (estExterne(role, x)) {
+      // Who is expected next, on a step still to do (user decision of 2026-09-26). Never on
+      // a done or skipped step: there it would read as who did it.
+      return x.fait || x.sautee ? { ...commun, externe: true } : { ...commun, externe: true, qui2: [...x.qui2] };
+    }
 
     return {
       ...commun,
@@ -1419,6 +1430,7 @@ export interface EtapeSuite {
   externe: boolean;
   attenteDe: string;
   sautee?: boolean;
+  /** On an unredacted step, and on a redacted step still to do, as `redige` sends it. */
   qui2?: readonly string[];
   /** Only on an unredacted step, as `redige` sends it. */
   kind?: KindEtape;
@@ -1435,10 +1447,14 @@ export interface ProchaineEtape {
   index: number;
   etape: string;
   /**
-   * Who acts, only when the payload carried the actor list. A redacted step (`externe`)
-   * has none, so this is null and `attenteDe` is all there is to show.
+   * The people expected to act, from the step's own `qui2`, which `redige` now keeps on a
+   * step still to do for every viewer (user decision of 2026-09-26). Admin is left out (it
+   * can do everything, so naming it says nothing) and so is the automatic actor, which is
+   * `automatique` instead. Null when the payload carried no actor list at all.
    */
   acteurs: readonly string[] | null;
+  /** The step happens by itself ("Clôturée"): printed as "automatiquement", never as a person. */
+  automatique: boolean;
   /** The collapsed label of the restricted bar: "CBDOO", "LUMECAV ou CBDOO" or "LUMECAV". */
   attenteDe: string;
   /** False on the fallback: nothing is yellow and this is only the next unfinished step. */
@@ -1475,9 +1491,10 @@ const STATUT_CLOTUREE = 'Clôturée';
  * alone (never a stored state).
  *
  * "Mine" is the same test screen U uses for its own "can act here": the step reached the
- * client unredacted and its own `qui2` names the person (`peutAgir`). Whether a step's
- * actors can be named is read from the payload (`externe`), never from a role name, so a
- * restricted viewer gets exactly the bar's `attenteDe` label and nothing wider.
+ * client unredacted and its own `qui2` names the person (`peutAgir`). Who takes a next step
+ * is read from the payload's `qui2`, never from a role name: `redige` keeps it on every step
+ * still to do, redacted or not (user decision of 2026-09-26), and strips it from done ones.
+ * A payload without it falls back to the bar's `attenteDe` label.
  *
  * A "Facture reçue" that is not late is secondary, as in `indexU`: it stays yellow from
  * payment until the invoice arrives, and would otherwise hide the handoff after "Payée".
@@ -1502,7 +1519,8 @@ export function suiteEtapes(
     numero: x.numero + 1,
     index: x.numero,
     etape: x.etape,
-    acteurs: x.externe ? null : [...(x.qui2 ?? [])],
+    acteurs: x.qui2 ? x.qui2.filter((q) => q !== ACTEUR_TOTAL && q !== ACTEUR_AUTOMATIQUE) : null,
+    automatique: (x.qui2 ?? []).includes(ACTEUR_AUTOMATIQUE),
     attenteDe: x.attenteDe,
     dispo: x.dispo,
   });
@@ -1541,9 +1559,19 @@ export function suiteEtapes(
   };
 }
 
+/**
+ * Who takes one next step, in French: "par X" or "par X ou Y", "automatiquement" for a step
+ * nobody clicks, and the restricted bar's waiting label when the payload named nobody.
+ */
+export function quiSuite(p: ProchaineEtape): string {
+  if (p.acteurs && p.acteurs.length) return 'par ' + p.acteurs.join(' ou ');
+  if (p.automatique) return 'automatiquement';
+  return 'en attente de ' + p.attenteDe;
+}
+
 /** One next step as a line of French text: number, title, then who or the waiting label. */
 export function ligneSuite(p: ProchaineEtape): string {
-  const qui = p.acteurs && p.acteurs.length ? 'par ' + p.acteurs.join(' ou ') : 'en attente de ' + p.attenteDe;
+  const qui = quiSuite(p);
   return `${p.numero} · ${p.etape}, ${qui}${p.dispo ? '' : ' (pas encore ouverte)'}`;
 }
 

@@ -276,7 +276,7 @@ function FicheDetail({
                     next
                     value={lienCorrInput}
                     onChange={(e) => setLienCorrInput(e.target.value)}
-                    style={{ minWidth: 320 }}
+                    style={{ minWidth: 'min(320px, 100%)' }}
                   />{' '}
                   <Btn
                     col={84}

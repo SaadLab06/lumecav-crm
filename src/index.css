@@ -87,6 +87,9 @@ b { font-weight: 600 }
 #top h1 span { color: var(--muted); font-weight: 500; font-size: 12.5px; margin-left: 8px }
 .ctl { display: flex; align-items: center; gap: 6px; font-size: 13px }
 .ctl label { color: var(--muted) }
+/* Retour, Double authentification, Se déconnecter: pushed right. A class rather than the
+   inline style it used to be, so the phone layout at the end of this file can undo it. */
+#top .outils { margin-left: auto }
 select, input[type=text], input[type=password], input[type=number], input[type=date], textarea { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink) }
 input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--data); outline-offset: 1px }
 .role-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block }
@@ -293,3 +296,82 @@ input.next, select.next, textarea.next { background: var(--next); border-color: 
 .block.suite ul { list-style: none; margin: 4px 0 0 }
 .block.suite li { padding: 2px 0 }
 .block.suite li a { color: var(--ink); font-weight: 600 }
+
+/*
+ * Addition (wave 12, docs/wave12/telephone.md): real phone support. The warehouse photographs,
+ * films and scans on a phone, and the desktop shell left a content column of about 170 to
+ * 225 px on a 375 px screen. Everything below applies under 760 px only, so the desktop
+ * layout above that width is the mockup's, unchanged. 760 px is also the one breakpoint of
+ * src/components/medias.css; tests/telephone.test.ts keeps the two numbers equal.
+ *
+ * Not to be confused with the `body.phone` rules above: those draw the mockup's 380 px
+ * preview frame on a desktop, and nothing sets that class.
+ */
+@media (max-width: 760px) {
+  /* The page scrolls instead of #main, so the browser bar can fold away and nothing is
+     hidden under it. Long unbroken strings break rather than widen the page. */
+  body { height: auto; min-height: 100%; overflow: visible; overflow-wrap: break-word }
+  #root, #layout { flex: 1 0 auto }
+  #layout { flex-direction: column }
+
+  /* Top bar: brand, role and date wrap onto rows; the three buttons share the last one. */
+  #top { padding: 8px 12px; gap: 6px 12px }
+  #top h1 span { display: none }
+  #top .outils { flex: 1 1 100%; flex-wrap: wrap; margin-left: 0 }
+  #top .outils .tool { flex: 1 1 auto; min-height: 44px }
+  #top select { width: auto }
+
+  /* The side menu becomes one horizontal row of links that scrolls sideways and stays at
+     the top of the screen. The current item and the badges keep their look. */
+  #nav { width: auto; display: flex; gap: 4px; padding: 6px 12px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; position: sticky; top: 0; z-index: 20 }
+  #nav .grp { display: none }
+  #nav a { flex: none; white-space: nowrap; min-height: 44px; padding: 0 12px }
+
+  /* Content gets the full width. A block that is still too wide scrolls inside #main
+     instead of dragging the whole page sideways. */
+  #main { flex: 1 0 auto; overflow-x: auto; overflow-y: visible; padding: 12px 12px 32px }
+  .block { padding: 12px }
+  .hdr { flex-direction: column; align-items: flex-start }
+  .kv { grid-template-columns: minmax(0, 1fr); row-gap: 2px }
+  .kv > .k { margin-top: 8px }
+  .kv > .k:first-child { margin-top: 0 }
+  .form { grid-template-columns: minmax(0, 1fr); row-gap: 4px }
+  .form > label:not(:first-child), .form > div > label:first-child { margin-top: 8px }
+  table.t { display: block; max-width: 100%; overflow-x: auto }
+
+  /* Fields take the width they are given; 16 px text, because iOS zooms into a smaller
+     field on focus. A field's own inline max-width (a number box) still caps it. */
+  input[type=text], input[type=password], input[type=number], input[type=date], input[type=email], input[type=search], input[type=tel], input[type=url], select, textarea { width: 100%; max-width: 100%; font-size: 16px; padding: 8px 10px }
+  table.t input, table.t select { width: auto; max-width: 130px; font-size: 16px; padding: 4px 6px }
+  .drop { min-width: 0; width: 100% }
+  .file { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere }
+
+  /* Rows of fields (G's product line) stack, one field per row. */
+  .gline .row { flex-direction: column; align-items: stretch; gap: 12px }
+  .gline .row > div { min-width: 0 }
+  .gline .row .seg { display: flex }
+  .gline .row .seg button { flex: 1 1 0 }
+  .task > :first-child { min-width: 0 }
+
+  /* Tap targets of at least 44 px. */
+  .btn, .tool, .sim, .seg button, .tabs button, .pf { min-height: 44px }
+  .seg button, .tabs button { padding-left: 14px; padding-right: 14px }
+  .uarrow { min-height: 44px; min-width: 48px; padding: 8px 12px }
+  .check { min-height: 44px }
+  .check input { width: 22px; height: 22px; flex: none }
+  .rrow, .kcard { min-height: 44px }
+  .task .tt { padding: 10px 0 }
+  .lnk, .file .op { padding: 12px 6px; margin: -12px 0 }
+
+  /* Kanban: one readable column at a time, the next one peeking in, swiped sideways. */
+  .kanban { grid-auto-columns: minmax(220px, 80%); scroll-snap-type: x proximity }
+  .kcol { scroll-snap-align: start }
+
+  /* Parcours step bar and progress dots. */
+  .ubar { gap: 8px; padding: 8px }
+  .ucenter { min-width: 0 }
+  .utitle { font-size: 16px }
+  .ugrp { max-width: 100% }
+  .ugl { white-space: normal; text-align: center }
+  .ugd { flex-wrap: wrap; justify-content: center }
+}

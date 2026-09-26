@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
-import { suiteEtapes, texteSuite, titreSuite } from '@/domain/parcours';
+import { quiSuite, suiteEtapes, texteSuite, titreSuite } from '@/domain/parcours';
 import { useAcces } from '@/lib/acces';
 import { useSession } from '@/lib/session';
 import { useParcours } from '@/hooks/transverse';
@@ -29,9 +29,10 @@ function clicRecent(qc: QueryClient): boolean {
  * listed underneath instead), and only when the person has a step on this order at all. It
  * says "Votre partie est terminée" only when `suiteEtapes` can prove it, "Rien à faire pour
  * vous pour l'instant" otherwise, then which step comes next and who takes it. Built on the
- * derived Parcours as the server sent it (`useParcours`), so a
- * LUMECAV or Gauthier viewer reads the next step as the restricted bar shows it: number,
- * title, "en attente de CBDOO", never a name the payload did not carry.
+ * derived Parcours as the server sent it (`useParcours`), so it never names more than the
+ * payload carries. Since the user's decision of 2026-09-26 that includes, for every viewer,
+ * the role(s) expected on a step still to do ("par Lukasz", "par Karol ou Lukasz"): never
+ * Admin, and "automatiquement" for "Clôturée". Nothing else of someone else's step.
  *
  * When the person's last yellow step disappears right after one of their own clicks, the
  * same message is also toasted once. Never on first render, never when switching orders.
@@ -92,7 +93,8 @@ export function SuiteEtapes({ id }: { id: string | null | undefined }) {
                     ))}
                   </>
                 ) : (
-                  <>en attente de {p.attenteDe}</>
+                  // "automatiquement", or the bar's waiting label when nobody was named.
+                  <>{quiSuite(p)}</>
                 )}
                 {p.dispo ? null : <span className="muted"> (pas encore ouverte)</span>}
               </li>

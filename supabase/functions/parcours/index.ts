@@ -8,7 +8,9 @@
 // while Supabase puts every logged in user on the single `authenticated` role. RLS cannot
 // express it. So LUMECAV and Gauthier read an order's Parcours exclusively through this
 // function, which applies `estExterne` and `redige` server side: the client cannot render
-// what the server did not send.
+// what the server did not send. One relaxation (user decision, 2026-09-26): a step still to
+// do keeps `qui2`, the role(s) expected on it, for the "who is next" block. A done or
+// skipped step keeps no actor, date, file, amount or detail.
 //
 // It imports `src/domain/parcours.ts` by relative path, so Deno resolves the very same
 // module the browser bundles and vitest exercises. That is why that module has no imports

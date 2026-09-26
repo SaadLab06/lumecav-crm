@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Actions, Badge, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, Hdr, Kv, KvLigne, Pill, SimBtn, Table, Texte, TitreEcran, Tr, Who } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
-import { useHorlogeReelle } from '@/hooks/horloge';
+import { useHorlogeReelle, useSimulationsOuvertes } from '@/hooks/horloge';
 import { MAX_LOCAL } from '@/domain/constants';
 import type { Categorie } from '@/domain/constants';
 import {
@@ -311,6 +311,9 @@ function OngletVentes() {
   const { data: boxes } = useBoxProduits();
   const venteWebhook = useVenteWebhook();
   const venteAnnuler = useVenteAnnuler();
+  // Both "Vente site" and "Annulée sur le site" stand in for WooCommerce: on the real clock
+  // SimBtn renders nothing, so the inputs feeding it and the button column go too (0724).
+  const simulations = useSimulationsOuvertes();
   const [prod, setProd] = useState('');
   const [g, setG] = useState(1);
   const [opt, setOpt] = useState<'big' | 'smallbud'>('big');
@@ -329,7 +332,7 @@ function OngletVentes() {
 
   return (
     <Block titre="Ventes">
-      {peutModifier('L') ? (
+      {peutModifier('L') && simulations ? (
         <div className="actions" style={{ marginTop: 0 }}>
           <select value={prod} onChange={(e) => setProd(e.target.value)}>
             <option value="">choisir...</option>
@@ -365,7 +368,7 @@ function OngletVentes() {
           <th>Réf. CBDOO</th>
           <th>Grammes</th>
           <th>État</th>
-          <th></th>
+          {simulations ? <th></th> : null}
         </Tr>
         {vs.map((v) => (
           <Tr key={v.id}>
@@ -380,17 +383,19 @@ function OngletVentes() {
             <td className={v.etat === 'annulée' ? 'muted' : undefined}>{v.etat}</td>
             {/* Mockup line 2304 (wave 6 W6-7). Gated like the "Vente site" row above; the
                 RPC checks the same right. */}
-            <td>
-              {v.etat === 'enregistrée' && peutModifier('L') ? (
-                <SimBtn
-                  onClick={() => {
-                    venteAnnuler.mutateAsync(v.id).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Annulation impossible'));
-                  }}
-                >
-                  Annulée sur le site
-                </SimBtn>
-              ) : null}
-            </td>
+            {simulations ? (
+              <td>
+                {v.etat === 'enregistrée' && peutModifier('L') ? (
+                  <SimBtn
+                    onClick={() => {
+                      venteAnnuler.mutateAsync(v.id).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Annulation impossible'));
+                    }}
+                  >
+                    Annulée sur le site
+                  </SimBtn>
+                ) : null}
+              </td>
+            ) : null}
           </Tr>
         ))}
       </Table>

@@ -1,6 +1,6 @@
 # HANDOFF: LUMECAV CRM, resume here
 
-Last updated 2026-09-26 after wave 11, on branch `master` (pushed to the private repo
+Last updated 2026-09-26 after wave 12, on branch `master` (pushed to the private repo
 SaadLab06/lumecav-crm, branch `main`).
 
 Read this first, then `PLAN.md`. This file is the live status; `PLAN.md` is the contract
@@ -35,7 +35,7 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 
 ---
 
-## Current state: wave 11 deployed and LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25)
+## Current state: wave 12 deployed and LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25)
 
 | Wave | What | Status |
 |---|---|---|
@@ -52,6 +52,39 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 | 9 | Deploy to the VPS (Hostinger KVM 4, Ubuntu 24.04, fresh OS) | done 2026-09-23, verified end to end |
 | 10 | Security audit phase 2 (d6616c7), OCR through n8n (b013020), wave 10 (507a305): invoice OCR on C, real clock, go-live script, OCR hardening | done 2026-09-25, deployed, go-live run (backup `/var/backups/lumecav/avant-mise-en-service-2026-09-25-1649.sql.gz`) |
 | 11 | Who-is-next block, real photo and video capture with review, 0722 f_video_fichier, 0723 access closed by default, Drive/WordPress/Slack research, gap list | done 2026-09-26, deployed |
+| 12 | Phone layout, simulation buttons closed on production (0724), next person named in the block, test-data cleanup script | done 2026-09-26, deployed |
+
+### Wave 12, 2026-09-26
+
+Reports in `docs/wave12/`. Four lanes, each reviewed on two lenses and fixed.
+
+- **Phone layout** (`telephone.md`, guard `tests/telephone.test.ts`). Under 760 px the side
+  menu becomes a scrolling row under the top bar, the top bar wraps, tables scroll inside
+  their block, inputs and upload zones take the full width, tap targets are 44 px. CSS only;
+  desktop unchanged. Open: a disabled button's reason lives only in `title`, which phones
+  never show (product decision); the menu row does not scroll to the current item.
+- **Simulation buttons closed on production** (`simulations.md`, 0724). `SimBtn` renders
+  nothing on the real clock (and while the flag loads). `vente_webhook`, `l_vente_annuler` and
+  `n_sav` refuse `authenticated` on the real clock ("Simulation désactivée en production");
+  service_role passes the new guard. Known: those RPCs already refused the service key
+  before 0724 (0501 reads the legacy `request.jwt.claim.role` GUC), so the future real
+  WooCommerce and SAV webhooks need their own exemption fix.
+- **Next person named** (`noms-suivants.md`). User decision 2026-09-26: the "who is next"
+  block names the expected actor ("par Lukasz") for every role, LUMECAV and Gauthier
+  included. The redacted Parcours payload now keeps `qui2` of not-done steps only; who did a
+  done step, dates, files and amounts stay stripped, and the Parcours bars still say
+  "En attente de CBDOO". Edge Function redeployed with it.
+- **Test-data cleanup** (`nettoyage.md`, `deploy/nettoyage-test.sh` + `.sql`). Inventory by
+  default (read only); `--executer` needs the exact order/parcel/reference sets plus
+  `--confirme N --empreinte <md5>` from the approved inventory, backs up (encrypted dump and
+  storage archive plus a plain dump), deletes in one locked transaction that proves every
+  kept row byte-identical, then deletes files through the Storage API. Tested end to end
+  locally. Never re-run `mise-en-service.sh` for this.
+
+Also this day: the two source-of-truth HTML files and Karol's bag label list are saved in
+`docs/reference/sources/`; `docs/etiquettes/generer.py` builds the 1393 QR bag labels
+(`etiquettes-sachets-v2-3.pdf`, QR = bag ID S-0001 to S-1393, checked with ZXing and OpenCV).
+Those bags are not in the CRM yet (`sachet.qr` is where their ID will go).
 
 ### Wave 11, 2026-09-26
 

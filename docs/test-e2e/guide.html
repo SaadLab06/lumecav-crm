@@ -1030,13 +1030,10 @@ amount of the order in the production database.
 </ul>
 <h3 id="step-33-video-douverture-the-spec-requires-it-before-linking-role-lumecav">Step 33: Vidéo d'ouverture (the spec requires it before linking) (role: LUMECAV)</h3>
 <ul>
-<li>Do: same page, block <code>Vidéo d'ouverture</code> (appears once a label photo exists), click
-  <code>Enregistrer la Vidéo</code>. The block shows <code>● Enregistrement en cours</code>. Click <code>Arrêter la Vidéo</code>.</li>
-<li>Expect: a chip <code>video_REC-2026-001.mp4</code> with a <code>lire</code> link (it only shows a toast
-  <code>Lecture de la vidéo : simulation</code>). The video is still simulated on live.</li>
+<li>Where: same page, block <code>Vidéo d'ouverture</code> (appears once a label photo exists).</li>
 <li>Negative checks: without the video, <code>Relier à une commande</code> and <code>Aucune commande</code> stay disabled
   with the tooltip <code>Vidéo d'ouverture d'abord</code>.</li>
-<li>Wave 11: the video is recorded for real.</li>
+<li>The video is recorded for real (wave 11, live since 2026-09-26).</li>
 <li>Do: click <code>Enregistrer la Vidéo</code>. The browser asks for the camera and microphone the first
     time; then the camera view opens and recording starts at once, with a red dot, the time and
     the size so far. There is no <code>Annuler</code> while recording. Film a few seconds, click
@@ -1050,9 +1047,6 @@ amount of the order in the production database.
     menu link while filming or before <code>Confirmer</code> asks
     <code>Cette vidéo n'est pas encore enregistrée dans le CRM : en quittant la page, elle sera perdue. Quitter quand même ?</code>.
     Microphone refused: the note <code>Micro refusé ou absent : la vidéo est enregistrée sans le son.</code></li>
-<li>The live REC-2026-001 recorded before the deploy keeps
-    <code>video_REC-2026-001.mp4 (simulation, aucun fichier)</code>, with no <code>lire</code>: there is no file behind
-    it, and it cannot be filmed again.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-33-video-douverture-the-spec-requires-it-before-linking-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="step-30-selection-de-la-reception-role-lumecav">Step 30: Sélection de la réception (role: LUMECAV)</h3>
@@ -1321,9 +1315,8 @@ below.</p>
 <li>Negative checks: <code>Problème fournisseur</code> and <code>Retour fournisseur</code> need the <code>Commentaire</code> field
   (toast <code>Commentaire obligatoire</code>). <code>Corriger cette étape</code> stays available until labels are
   printed. LUMECAV cannot click the ruling buttons.</li>
-<li>Wave 11: the card's <code>Vidéo</code> line shows the stored video's name with <code>lire</code>, which plays the
-  opening video in the page before ruling. A parcel filmed before the deploy (the live
-  REC-2026-001) shows <code>video_REC-2026-001.mp4 (simulation, aucun fichier)</code> instead.</li>
+<li>The card's <code>Vidéo</code> line shows the stored video's name with <code>lire</code>, which plays the opening
+  video in the page before ruling.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-48-detour-lukasz-tranche-le-litige-role-lukasz/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="step-49-automatic-grammage-sachet-role-lumecav">Step 49 (automatic): Grammage sachet (role: LUMECAV)</h3>
@@ -1572,8 +1565,6 @@ Réf. CBDOO, and the labels would print without one).</p>
 - <strong>Step 25:</strong> no missing-invoice reminder job; only the <code>Commande clôturée, facture manquante.</code>
   note on a closed order.
 - <strong>Steps 1, 11, 12, 17, 19, 51, 64, 70 (bagging):</strong> outside the CRM by design.
-- <strong>Opening video (step 33):</strong> still simulated on live (<code>Lecture de la vidéo : simulation</code>) until
-  the wave 11 deploy, which records it for real (step 33's <code>Wave 11:</code> line).
 - <strong>Slack:</strong> log-only on live; notification rows are written but nothing is delivered or printed.</p>
 <p>Behaves differently from the spec or from its own messages:
 - <strong>Steps 3, 4, 20, 27 (live):</strong> real OCR reads. Unreadable quote or label files are still
@@ -2124,8 +2115,10 @@ printing). The plan below keeps <strong>one</strong> bag local so that phase E c
 <hr />
 <h2 id="phase-e-sales-movements-stockouts-steps-100-to-116">Phase E: sales, movements, stockouts (steps 100 to 116)</h2>
 <p>There is no WooCommerce webhook on this build. Sales are entered with the dashed
-<code>Simulation</code> buttons, which are present on the live build for anyone who can modify <code>Stock</code>
-(Lukasz, Karol, LUMECAV, Admin). They write real rows: use <code>TEST CITRON 01</code> only.</p>
+<code>Simulation</code> buttons. Since wave 12 (2026-09-26) they are <strong>hidden on the live build</strong> (real
+clock) and the server refuses them there (<code>Simulation désactivée en production</code>), so steps 100
+and 103 can only be walked on the local stack, which runs on the simulated clock. On live,
+check only that no <code>Simulation</code> button appears on <code>Stock</code> or <code>Mouvements</code>.</p>
 <h3 id="step-100-vente-enregistree-role-karol">Step 100: Vente enregistrée (role: Karol)</h3>
 <ul>
 <li>Do: <code>Stock</code>, tab <code>Ventes</code>. First select <code>TEST CITRON 01</code>, second <code>10 g</code>, third <code>big bud</code>, click
@@ -2427,8 +2420,9 @@ checks steps 113 and 114 (see "Known differences"), which would hide the alerts 
 - <strong>Step 79:</strong> the evaluation date prints as <code>2026-09-26</code> (ISO) instead of <code>26/09/2026</code>.
 - <strong>Step 94:</strong> refusals on <code>Stock</code> (split out of range, empty emplacement) are not shown to the user.
 - <strong>Steps 97, 111:</strong> <code>Imprimer le plan du box</code> records a plan and opens no printable sheet.
-- <strong>Step 100:</strong> no webhook; sales come from <code>Simulation</code> buttons present on the live build. The
-  <code>produit non relié</code> state does not exist.
+- <strong>Step 100:</strong> no webhook; sales come from <code>Simulation</code> buttons, which are hidden and refused on
+  the live build since wave 12, so live receives no sales at all yet. The <code>produit non relié</code>
+  state does not exist.
 - <strong>Step 101:</strong> <code>Stock théorique</code> does not subtract site sales (spec: "minus site sales").
 - <strong>Step 104:</strong> <code>remplacement</code> is offered in both movement lists although <code>LU-18</code> says no screen
   creates one.

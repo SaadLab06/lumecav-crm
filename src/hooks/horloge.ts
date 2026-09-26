@@ -65,3 +65,14 @@ async function lireReelle(): Promise<boolean> {
 export function useHorlogeReelle() {
   return useQuery({ queryKey: CLE_HORLOGE_REELLE, queryFn: lireReelle, staleTime: 5 * 60_000 });
 }
+
+/**
+ * Whether a simulation control (`SimBtn`, the mockup's `SIM()`) and the inputs that feed it
+ * may show: only once the database has confirmed the simulated clock. On the real clock
+ * (production, real data) a click would write a fake WooCommerce sale or a fake SAV movement
+ * into real stock, and while the flag is loading or failed nobody knows which clock runs, so
+ * both answer false (fail closed). The RPCs refuse on the real clock too (0724).
+ */
+export function useSimulationsOuvertes(): boolean {
+  return useHorlogeReelle().data === false;
+}

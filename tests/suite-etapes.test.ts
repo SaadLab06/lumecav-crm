@@ -168,21 +168,51 @@ describe('suiteEtapes, the user case CMD-2026-001 (both lines in Litige after co
     expect(s.prochaines.every((p) => p.dispo)).toBe(true);
   });
 
-  it('a restricted viewer gets the redacted bar only: no actor name anywhere', () => {
-    for (const role of ['LUMECAV', 'Gauthier']) {
-      const etapes = payload(role);
-      const s = suiteEtapes(etapes, role, 'Réception en cours');
-      for (const p of s.prochaines) {
-        if (etapes[p.index]?.externe) {
-          expect(p.acteurs).toBeNull();
-          expect(p.attenteDe).toBe('CBDOO');
-        }
-      }
-      const texte = JSON.stringify(s) + texteSuite(s) + s.prochaines.map(ligneSuite).join('');
-      for (const nom of NOMS.filter((n) => n !== role)) expect(texte).not.toContain(nom);
-    }
+  it('a restricted viewer is told who takes each next step (user decision of 2026-09-26)', () => {
+    // The user's own screenshot, signed in as LUMECAV, now reads "par ..." on every line.
     const lumecav = suiteEtapes(payload('LUMECAV'), 'LUMECAV', 'Réception en cours');
-    expect(ligneSuite(lumecav.prochaines[0]!)).toMatch(/^\d+ · \[Amnesia\] Litige tranché, en attente de CBDOO$/);
+    expect(lumecav.prochaines.map(ligneSuite)).toEqual([
+      '13 · [Amnesia] Litige tranché, par Lukasz',
+      '14 · [Amnesia] Nom validé, par Gauthier',
+      '24 · [Lemon Haze] Litige tranché, par Lukasz',
+      '25 · Facture reçue, par Karol ou Lukasz',
+    ]);
+    expect(texteSuite(lumecav)).toBe(
+      "Rien à faire pour vous sur cette commande pour l'instant. Étape suivante : " +
+        '13 · [Amnesia] Litige tranché, par Lukasz (+ 3 autres).',
+    );
+
+    // Gauthier still has the name to validate, and the others are named the same way.
+    const gauthier = suiteEtapes(payload('Gauthier'), 'Gauthier', 'Réception en cours');
+    expect(gauthier.prochaines.map((p) => [p.etape, p.acteurs])).toEqual([
+      ['[Amnesia] Litige tranché', ['Lukasz']],
+      ['[Lemon Haze] Litige tranché', ['Lukasz']],
+      ['Facture reçue', ['Karol', 'Lukasz']],
+    ]);
+
+    // The Parcours bar itself is unchanged: the collapsed label is still what it prints.
+    for (const p of [...lumecav.prochaines, ...gauthier.prochaines]) expect(p.attenteDe).toBe('CBDOO');
+  });
+
+  it('never lists Admin, and "Clôturée" happens by itself rather than by a person', () => {
+    // Every line ruled and labelled, invoice in: only the closure is left, and it is automatic.
+    const c = commande({ facture_fichier: 'commande/CMD-2026-001/facture/f.pdf' });
+    const lignes = [
+      ligne({ ...LEMON_PRET, nouveau: 'non', etiquettes_imprimees: '2026-09-26', sachets_etiquetes: '2026-09-26' }),
+    ];
+    for (const role of ['LUMECAV', 'Karol']) {
+      const s = suiteEtapes(payload(role, c, lignes, [REC], {}), role, c.statut);
+      expect(s.prochaines).toHaveLength(1);
+      expect(s.prochaines[0]).toMatchObject({ etape: 'Clôturée', acteurs: [], automatique: true, dispo: false });
+      expect(ligneSuite(s.prochaines[0]!)).toMatch(/^\d+ · Clôturée, automatiquement \(pas encore ouverte\)$/);
+    }
+
+    const etapes: EtapeSuite[] = [
+      { numero: 0, etape: 'X', fait: false, dispo: true, externe: false, attenteDe: 'CBDOO', qui2: ['Admin', 'Lukasz'] },
+    ];
+    const s = suiteEtapes(etapes, 'Karol', 'Payé');
+    expect(s.prochaines[0]?.acteurs).toEqual(['Lukasz']);
+    expect(ligneSuite(s.prochaines[0]!)).toBe('1 · X, par Lukasz');
   });
 
   it('the step number is the one screen U prints, "Étape N / total"', () => {
@@ -272,7 +302,7 @@ describe('suiteEtapes, fallback when nothing is yellow', () => {
     const s = suiteEtapes(etapes, 'LUMECAV', 'Payé');
     expect(s.aMoi).toBe(false);
     expect(s.prochaines).toEqual([
-      { numero: 3, index: 2, etape: 'B', acteurs: null, attenteDe: 'CBDOO', dispo: false },
+      { numero: 3, index: 2, etape: 'B', acteurs: null, automatique: false, attenteDe: 'CBDOO', dispo: false },
     ]);
     expect(ligneSuite(s.prochaines[0]!)).toBe('3 · B, en attente de CBDOO (pas encore ouverte)');
   });
@@ -474,5 +504,68 @@ describe('review fixes: the Lukasz to LUMECAV handoff after "Payée"', () => {
     expect(s.finie).toBe(false);
     expect(s.secondaires.map((p) => p.etape)).toEqual(['Facture reçue']);
     expect(s.prochaines.map((p) => [p.etape, p.acteurs])).toEqual([['[Amnesia] Prix validés', ['Lukasz']]]);
+  });
+});
+
+/* ---------------------------------------------------------------------------
+ * Wave 12, the user's decision of 2026-09-26: the redacted payload now carries who is
+ * expected on a step still to do, and still nothing else of someone else's step.
+ * ------------------------------------------------------------------------- */
+
+/** Every field of the restricted bar, sorted: number, dot flags, title, collapsed label. */
+const BARRE = ['attente', 'attenteDe', 'bloque', 'dispo', 'etape', 'externe', 'fait', 'litige', 'numero', 'sautee'];
+
+describe('the redacted payload names who is expected next, and nothing more', () => {
+  // Verified by Karol and paid by Lukasz (dates, actors, proof file), Amnesia priced by
+  // Karol (amounts), Lemon Haze still in Litige (a ruling to do), the invoice in (a file).
+  const c = commande({ facture_fichier: 'commande/CMD-2026-001/facture/f.pdf', double_check: 'OK' });
+  const lignes = [AMNESIA_PRET, LEMON];
+  const fiches = { 'l-amnesia': FICHE_PRIX_PROPOSES };
+  const RESTREINTS = ['LUMECAV', 'Gauthier'];
+
+  it('the fixture really holds dates, files, amounts and actors on the steps that get redacted', () => {
+    const complet = payload('Lukasz', c, lignes, [REC], fiches);
+    for (const role of RESTREINTS) {
+      const numeros = payload(role, c, lignes, [REC], fiches)
+        .filter((x) => x.externe)
+        .map((x) => x.numero);
+      const texte = JSON.stringify(complet.filter((x) => numeros.includes(x.numero)));
+      expect(texte).toMatch(/\d{4}-\d{2}-\d{2}/);
+      expect(texte).toContain('commande/CMD-2026-001/facture/f.pdf');
+      expect(texte).toContain('€');
+      expect(texte).toContain('"qui":"Karol"');
+    }
+  });
+
+  it('a done or skipped step carries the bar only; a step still to do adds qui2 and nothing else', () => {
+    for (const role of RESTREINTS) {
+      const externes = payload(role, c, lignes, [REC], fiches).filter((x) => x.externe);
+      const faites = externes.filter((x) => x.fait || x.sautee);
+      const aFaire = externes.filter((x) => !x.fait && !x.sautee);
+      // Both halves are populated, so neither assertion below is vacuous.
+      expect(faites.length).toBeGreaterThan(0);
+      expect(aFaire.length).toBeGreaterThan(0);
+
+      for (const x of faites) expect(Object.keys(x).sort()).toEqual(BARRE);
+      for (const x of aFaire) expect(Object.keys(x).sort()).toEqual([...BARRE, 'qui2'].sort());
+      // The expected actors are role names and nothing else.
+      for (const x of aFaire) {
+        for (const q of x.qui2 ?? []) expect([...NOMS, 'LUMECAV', 'Automatique']).toContain(q);
+      }
+    }
+  });
+
+  it('no date, no file, no amount, and no actor on a done step, anywhere in a redacted step', () => {
+    for (const role of RESTREINTS) {
+      const externes = payload(role, c, lignes, [REC], fiches).filter((x) => x.externe);
+      const texte = JSON.stringify(externes);
+      expect(texte).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+      expect(texte).not.toMatch(/\.(pdf|jpe?g|png|mp4|webm)\b|commande\/|ligne\/|reception\//);
+      expect(texte).not.toContain('€');
+
+      // Who did a done step, or who was expected on it, is never sent.
+      const faites = JSON.stringify(externes.filter((x) => x.fait || x.sautee));
+      for (const nom of [...NOMS, 'Admin', 'Automatique']) expect(faites).not.toContain(`"${nom}"`);
+    }
   });
 });

@@ -5,6 +5,7 @@ import { useAcces } from '@/lib/acces';
 import { toast } from '@/components/toastStore';
 import { TYPES_MVT } from '@/domain/constants';
 import { signeMouvement } from '@/domain/stock';
+import { useSimulationsOuvertes } from '@/hooks/horloge';
 import { useAjouterMouvement, useMouvementsFiltres, useSav, useStockRefs } from '@/hooks/stock';
 import type { FiltresMouvements, MouvementRow } from '@/hooks/stock';
 
@@ -54,6 +55,9 @@ export default function Mouvements({ embedded }: ScreenProps) {
 
   const ajouter = useAjouterMouvement();
   const sav = useSav();
+  // The CRM SAV panel stands in for the SAV webhook: on the real clock SimBtn renders
+  // nothing, so the whole panel goes and only the LU-18 marker it carried stays (0724).
+  const simulations = useSimulationsOuvertes();
 
   if (!peutVoir('N')) {
     return (
@@ -149,28 +153,30 @@ export default function Mouvements({ embedded }: ScreenProps) {
       ) : null}
 
       {peutModifier('N') ? (
-        <Block titre="CRM SAV">
+        <Block titre={simulations ? 'CRM SAV' : undefined}>
           <EnAttenteDeLukasz code="LU-18" />
-          <div className="actions" style={{ marginTop: 0 }}>
-            <select value={savType} onChange={(e) => setSavType(e.target.value)}>
-              {TYPES_MANUELS.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-            <select value={savRef} onChange={(e) => setSavRef(e.target.value)}>
-              <option value="">choisir...</option>
-              {refs.map((r) => (
-                <option key={r.ref} value={r.ref}>
-                  {r.ref}
-                </option>
-              ))}
-            </select>
-            <input type="number" placeholder="g" style={{ maxWidth: 80 }} value={savG} onChange={(e) => setSavG(e.target.value)} />
-            <input type="text" placeholder="réf. client" style={{ maxWidth: 120 }} value={savClient} onChange={(e) => setSavClient(e.target.value)} />
-            <SimBtn onClick={() => void saisirSav()}>Saisie CRM SAV (webhook)</SimBtn>
-          </div>
+          {simulations ? (
+            <div className="actions" style={{ marginTop: 0 }}>
+              <select value={savType} onChange={(e) => setSavType(e.target.value)}>
+                {TYPES_MANUELS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              <select value={savRef} onChange={(e) => setSavRef(e.target.value)}>
+                <option value="">choisir...</option>
+                {refs.map((r) => (
+                  <option key={r.ref} value={r.ref}>
+                    {r.ref}
+                  </option>
+                ))}
+              </select>
+              <input type="number" placeholder="g" style={{ maxWidth: 80 }} value={savG} onChange={(e) => setSavG(e.target.value)} />
+              <input type="text" placeholder="réf. client" style={{ maxWidth: 120 }} value={savClient} onChange={(e) => setSavClient(e.target.value)} />
+              <SimBtn onClick={() => void saisirSav()}>Saisie CRM SAV (webhook)</SimBtn>
+            </div>
+          ) : null}
         </Block>
       ) : null}
 

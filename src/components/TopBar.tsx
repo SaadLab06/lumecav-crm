@@ -101,7 +101,7 @@ export function TopBar() {
         <b>{jour.data ?? ''}</b>
       </div>
 
-      <div className="ctl" style={{ marginLeft: 'auto' }}>
+      <div className="ctl outils">
         <button
           type="button"
           className="tool"

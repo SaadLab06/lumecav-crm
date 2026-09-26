@@ -860,13 +860,10 @@ This parcel first gets the blurry label (unreadable path), then the good one.
 - [ ] Pass   Notes: ____
 
 ### Step 33: Vidéo d'ouverture (the spec requires it before linking) (role: LUMECAV)
-- Do: same page, block `Vidéo d'ouverture` (appears once a label photo exists), click
-  `Enregistrer la Vidéo`. The block shows `● Enregistrement en cours`. Click `Arrêter la Vidéo`.
-- Expect: a chip `video_REC-2026-001.mp4` with a `lire` link (it only shows a toast
-  `Lecture de la vidéo : simulation`). The video is still simulated on live.
+- Where: same page, block `Vidéo d'ouverture` (appears once a label photo exists).
 - Negative checks: without the video, `Relier à une commande` and `Aucune commande` stay disabled
   with the tooltip `Vidéo d'ouverture d'abord`.
-- Wave 11: the video is recorded for real.
+- The video is recorded for real (wave 11, live since 2026-09-26).
   - Do: click `Enregistrer la Vidéo`. The browser asks for the camera and microphone the first
     time; then the camera view opens and recording starts at once, with a red dot, the time and
     the size so far. There is no `Annuler` while recording. Film a few seconds, click
@@ -880,9 +877,6 @@ This parcel first gets the blurry label (unreadable path), then the good one.
     menu link while filming or before `Confirmer` asks
     `Cette vidéo n'est pas encore enregistrée dans le CRM : en quittant la page, elle sera perdue. Quitter quand même ?`.
     Microphone refused: the note `Micro refusé ou absent : la vidéo est enregistrée sans le son.`
-  - The live REC-2026-001 recorded before the deploy keeps
-    `video_REC-2026-001.mp4 (simulation, aucun fichier)`, with no `lire`: there is no file behind
-    it, and it cannot be filmed again.
 - [ ] Pass   Notes: ____
 
 ### Step 30: Sélection de la réception (role: LUMECAV)
@@ -1080,9 +1074,8 @@ below.
 - Negative checks: `Problème fournisseur` and `Retour fournisseur` need the `Commentaire` field
   (toast `Commentaire obligatoire`). `Corriger cette étape` stays available until labels are
   printed. LUMECAV cannot click the ruling buttons.
-- Wave 11: the card's `Vidéo` line shows the stored video's name with `lire`, which plays the
-  opening video in the page before ruling. A parcel filmed before the deploy (the live
-  REC-2026-001) shows `video_REC-2026-001.mp4 (simulation, aucun fichier)` instead.
+- The card's `Vidéo` line shows the stored video's name with `lire`, which plays the opening
+  video in the page before ruling.
 - [ ] Pass   Notes: ____
 
 ### Step 49 (automatic): Grammage sachet (role: LUMECAV)
@@ -1318,8 +1311,6 @@ Not implemented:
 - **Step 25:** no missing-invoice reminder job; only the `Commande clôturée, facture manquante.`
   note on a closed order.
 - **Steps 1, 11, 12, 17, 19, 51, 64, 70 (bagging):** outside the CRM by design.
-- **Opening video (step 33):** still simulated on live (`Lecture de la vidéo : simulation`) until
-  the wave 11 deploy, which records it for real (step 33's `Wave 11:` line).
 - **Slack:** log-only on live; notification rows are written but nothing is delivered or printed.
 
 Behaves differently from the spec or from its own messages:
@@ -1911,8 +1902,10 @@ The box map is deferred (LU-06): the sheet is unsorted and has no slots. Placeho
 ## Phase E: sales, movements, stockouts (steps 100 to 116)
 
 There is no WooCommerce webhook on this build. Sales are entered with the dashed
-`Simulation` buttons, which are present on the live build for anyone who can modify `Stock`
-(Lukasz, Karol, LUMECAV, Admin). They write real rows: use `TEST CITRON 01` only.
+`Simulation` buttons. Since wave 12 (2026-09-26) they are **hidden on the live build** (real
+clock) and the server refuses them there (`Simulation désactivée en production`), so steps 100
+and 103 can only be walked on the local stack, which runs on the simulated clock. On live,
+check only that no `Simulation` button appears on `Stock` or `Mouvements`.
 
 ### Step 100: Vente enregistrée (role: Karol)
 - Do: `Stock`, tab `Ventes`. First select `TEST CITRON 01`, second `10 g`, third `big bud`, click
@@ -2225,8 +2218,9 @@ Not implemented, or implemented differently:
 - **Step 79:** the evaluation date prints as `2026-09-26` (ISO) instead of `26/09/2026`.
 - **Step 94:** refusals on `Stock` (split out of range, empty emplacement) are not shown to the user.
 - **Steps 97, 111:** `Imprimer le plan du box` records a plan and opens no printable sheet.
-- **Step 100:** no webhook; sales come from `Simulation` buttons present on the live build. The
-  `produit non relié` state does not exist.
+- **Step 100:** no webhook; sales come from `Simulation` buttons, which are hidden and refused on
+  the live build since wave 12, so live receives no sales at all yet. The `produit non relié`
+  state does not exist.
 - **Step 101:** `Stock théorique` does not subtract site sales (spec: "minus site sales").
 - **Step 104:** `remplacement` is offered in both movement lists although `LU-18` says no screen
   creates one.

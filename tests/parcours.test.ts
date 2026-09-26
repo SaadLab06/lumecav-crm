@@ -453,10 +453,27 @@ describe('redige, la vue restreinte', () => {
     expect(paiement?.correction).toBeUndefined();
     expect(paiement?.ligneId).toBeUndefined();
     expect(paiement?.receptionId).toBeUndefined();
+    // Done: no actor list either, it would say who paid (user decision of 2026-09-26).
+    expect(paiement?.qui2).toBeUndefined();
     // What the spec's own bar keeps: number, dot, title and the collapsed label.
     expect(paiement?.numero).toBeTypeOf('number');
     expect(paiement?.fait).toBe(true);
     expect(paiement?.attenteDe).toBe('CBDOO');
+  });
+
+  it('garde les rôles attendus sur une étape à faire qui n est pas la sienne, et rien d autre', () => {
+    // User decision of 2026-09-26: the "who is next" block names who takes a step still to
+    // do. The bar's own fields plus `qui2`, nothing more.
+    const sv = scene();
+    for (const role of ['LUMECAV', 'Gauthier']) {
+      const facture = redige(sv.etapes, role, sv.ctx).find((x) => x.etape === 'Facture reçue');
+      expect(facture?.fait).toBe(false);
+      expect(facture?.externe).toBe(true);
+      expect(facture?.qui2).toEqual(['Karol', 'Lukasz']);
+      expect(Object.keys(facture ?? {}).sort()).toEqual(
+        ['attente', 'attenteDe', 'bloque', 'dispo', 'etape', 'externe', 'fait', 'litige', 'numero', 'qui2', 'sautee'],
+      );
+    }
   });
 
   it('garde tout le détail sur ses propres étapes', () => {

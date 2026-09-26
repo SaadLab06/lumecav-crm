@@ -180,7 +180,7 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
                   setCommentaireDraft(v);
                   void hCommentaire.mutateAsync({ ligneId: l.id, commentaire: v });
                 }}
-                style={{ minWidth: 260 }}
+                style={{ minWidth: 'min(260px, 100%)' }}
               />
             ) : (
               (commentaireDraft ?? l.commentaire ?? '')

@@ -364,12 +364,15 @@ export function MfaPortail() {
         justifyContent: 'center',
         zIndex: 9000,
         padding: '1rem',
+        // A panel taller than a phone screen (the enrolment QR) scrolls instead of being cut
+        // off at the top; the child's auto margin keeps it centred whenever it fits.
+        overflowY: 'auto',
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) fermerMfa();
       }}
     >
-      <div style={{ maxWidth: 480, width: '100%' }}>
+      <div style={{ maxWidth: 480, width: '100%', margin: 'auto' }}>
         {chargement ? (
           <Block titre="Double authentification" centre>
             <p className="empty">Chargement...</p>
