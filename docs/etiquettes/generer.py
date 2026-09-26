@@ -188,7 +188,8 @@ def disposition_zebra(s):
     """Every position on one landscape design (150 x 98 mm), top-down in points.
 
     Lukasz, 2026-09-26: the strain name must be as big as possible, it is how a bag is
-    found in the box, and the batch goes right under the category. So, centred: the name
+    found in the box, and the batch goes right under the category at the same size as the
+    name ("name and batch, the 2 most important info"). So, centred: the name
     across the full width on one or two lines at the largest size that still fits, the
     category, the batch. The bottom row holds weight and bag ID on the left and the QR on
     the right, its 4-module quiet zone clear of every text block it lines up with and at
@@ -197,7 +198,6 @@ def disposition_zebra(s):
     rang_base = P_H - Z_MARGE - boite(Z_POIDS)[1]
     rang_haut = rang_base - boite(Z_POIDS)[0]
     cat_l = stringWidth(s["categorie"].upper(), "Helvetica", Z_CAT)
-    batch_l = stringWidth(s["batch"] or "", "Helvetica-Bold", Z_BATCH)
 
     for plafond in range(Z_NOM, 20, -2):
         # The larger of one line and two lines under this ceiling. Caps sit about 0.72 em
@@ -218,8 +218,11 @@ def disposition_zebra(s):
             blocs.append((y, (P_L + cat_l) / 2))
         batch_base = None
         if s["batch"]:
-            batch_base = y + 1.5 * mm + 0.75 * Z_BATCH
-            y = batch_base + boite(Z_BATCH)[1]
+            batch_l = stringWidth(s["batch"], "Helvetica-Bold", t)
+            if batch_l > largeur:
+                continue
+            batch_base = y + 1.5 * mm + 0.75 * t
+            y = batch_base + 0.22 * t
             blocs.append((y, (P_L + batch_l) / 2))
         if rang_haut < y + 2 * mm:
             continue
@@ -274,7 +277,7 @@ def construire_zebra(sachets, sortie):
         gauche, haut, cote, module = d["qr"]
         dessiner_qr(c, s["id"], gauche, P_H - haut - cote, module)
         if d["batch_base"] is not None:
-            c.setFont("Helvetica-Bold", Z_BATCH)
+            c.setFont("Helvetica-Bold", d["taille_nom"])
             c.drawCentredString(P_L / 2, P_H - d["batch_base"], s["batch"])
         base = P_H - d["rang_base"]
         if s["grammage"]:
@@ -381,6 +384,9 @@ if __name__ == "__main__":
         assert choix, f"aucun produit ne contient {motif!r}"
         produits = sorted({s["produit"] for s in choix})
         nom = re.sub(r"[^a-z0-9]+", "-", "-".join(produits).lower()).strip("-")
+        if "--un" in sys.argv:  # a single label, for a test print
+            choix = choix[:1]
+            nom += "-essai-" + choix[0]["id"].lower()
         sortie = ICI / f"etiquettes-zebra-{nom}.pdf"
         if not seulement_verifier:
             construire_zebra(choix, sortie)
