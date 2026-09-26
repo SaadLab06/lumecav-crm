@@ -85,7 +85,8 @@ Also this day: the two source-of-truth HTML files and Karol's bag label list are
 `docs/reference/sources/`; `docs/etiquettes/generer.py` builds the 1393 QR bag labels
 (`etiquettes-sachets-v2-3.pdf`, QR = bag ID S-0001 to S-1393, checked with ZXing and OpenCV).
 The Zebra is the printer actually used: `--zebra "<product>"` builds one 98 x 150 mm label per
-bag in the current CBDOO bag-label layout without the logo; White Widow V3 (88 bags) is done.
+bag in the current CBDOO bag-label layout without the logo, drawn landscape (a quarter turn
+inside the portrait page, so the printer settings stay portrait); White Widow V3 (88 bags) is done.
 Those bags are not in the CRM yet (`sachet.qr` is where their ID will go).
 
 ### Wave 11, 2026-09-26

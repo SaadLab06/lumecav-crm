@@ -9,9 +9,10 @@ Two formats:
   * A4 sheets (default): etiquettes-sachets-v2-3.pdf, 3 x 8 labels of 70 x 37 mm
     (standard 24-per-sheet adhesive sheets, no borders), every bag in the sheet's order.
   * Zebra (--zebra "<product>"): etiquettes-zebra-<product>.pdf, one 98 x 150 mm label per
-    page, laid out like the current CBDOO bag label (big product name, category, batch
-    bottom left, weight bottom right) without the logo, plus the QR and the bag ID. Pure
-    black only: a thermal printer dithers grey. Print at 100 %, label size 98 x 150 mm.
+    page with the design drawn a quarter turn (landscape, 150 x 98), laid out like the
+    current CBDOO bag label (big product name, category, batch bottom left, weight next to
+    it) without the logo, plus the QR bottom right and the bag ID. Pure black only: a
+    thermal printer dithers grey. Print at 100 %, label size 98 x 150 mm, portrait.
 
     python docs/etiquettes/generer.py                        # A4, all bags, then verify
     python docs/etiquettes/generer.py --zebra "WHITE WIDOW"  # Zebra, matching products only
@@ -51,11 +52,15 @@ TEXTE_L = ETQ_L - TEXTE_X - 4 * mm
 GRIS = Color(0.4, 0.4, 0.4)
 
 # ---------------------------------------------------------------- Zebra, 98 x 150 mm
-Z_L, Z_H = 98 * mm, 150 * mm
+# The Zebra feeds a label 98 mm across and 150 mm long, so the PDF page is 98 x 150 mm and
+# the design is drawn a quarter turn inside it: landscape like the current bag label, with
+# the same printer settings as a portrait page.
+Z_L, Z_H = 98 * mm, 150 * mm  # the page, as the printer sees it
+P_L, P_H = Z_H, Z_L  # the design, landscape: 150 x 98 mm
 Z_MARGE = 7 * mm
-# Module sizes that are whole dots on a 203 dpi Zebra (8 dots/mm): 20, 18, 16 dots. The
-# largest that fits between the text blocks, with its 4-module quiet zone, is used.
-Z_MODULES = (2.5 * mm, 2.25 * mm, 2.0 * mm)
+# Module sizes that are whole dots on a 203 dpi Zebra (8 dots/mm): 20, 18, 16, 14, 12
+# dots. The largest that fits under the name, with its 4-module quiet zone, is used.
+Z_MODULES = (2.5 * mm, 2.25 * mm, 2.0 * mm, 1.75 * mm, 1.5 * mm)
 Z_NOM, Z_CAT, Z_ID, Z_BATCH, Z_POIDS = 40, 13, 22, 44, 26  # font sizes, points
 
 
@@ -180,13 +185,13 @@ def case_zebra(index):
 
 
 def disposition_zebra(s):
-    """Every position on one Zebra label, top-down in points (y grows downwards).
+    """Every position on one landscape design (150 x 98 mm), top-down in points.
 
-    Top block: product name (up to 2 lines, shrunk to fit), category. Bottom row: batch left,
-    weight right, with the bag ID centred above it. The QR is centred in what is left,
-    each side clear by its 4-module quiet zone."""
-    largeur = Z_L - 2 * Z_MARGE
-    # One line like the current bag label when it stays readable (26 pt and up), else two.
+    Top: product name centred across the width (one line when it stays at 26 pt or more,
+    else two), category under it. Bottom right: the QR, its 4-module quiet zone clear of
+    all text and at least the margin from the label edges. Bottom left: the bag ID, then
+    batch and weight on one row, like the current bag label."""
+    largeur = P_L - 2 * Z_MARGE
     noms, t = couper(s["produit"], "Helvetica-Bold", Z_NOM, largeur, 1)
     if t < 26:
         noms, t = couper(s["produit"], "Helvetica-Bold", Z_NOM, largeur, 2)
@@ -200,27 +205,35 @@ def disposition_zebra(s):
         haut, bas = boite(Z_CAT)
         cat_base = y + 1.5 * mm + haut
         y = cat_base + bas
-    bande_haut = y
-
-    # From the bottom: the batch/weight row, then the bag ID above it.
-    rang_base = Z_H - Z_MARGE - boite(Z_BATCH)[1]
-    rang_haut = rang_base - boite(Z_BATCH)[0]
-    id_base = rang_haut - 2 * mm - boite(Z_ID)[1]
-    bande_bas = id_base - boite(Z_ID)[0]
+    bas_du_haut = y
 
     for module in Z_MODULES:
-        besoin = 29 * module  # 21 modules plus a 4-module quiet zone on each side
-        if besoin <= bande_bas - bande_haut:
+        cote, zone = 21 * module, 4 * module
+        retrait = max(zone, Z_MARGE)
+        qr_haut = P_H - retrait - cote
+        if qr_haut - zone >= bas_du_haut:
             break
     else:
         raise AssertionError(f"{s['id']}: pas la place pour le QR")
-    cote = 21 * module
-    qr_haut = (bande_haut + bande_bas - cote) / 2
+    qr_gauche = P_L - retrait - cote
+    droite = qr_gauche - zone - 2 * mm  # the left column ends here
+
+    rang_base = P_H - Z_MARGE - boite(Z_BATCH)[1]
+    id_base = rang_base - boite(Z_BATCH)[0] - 2 * mm - boite(Z_ID)[1]
+    assert id_base - boite(Z_ID)[0] >= bas_du_haut + 2 * mm, f"{s['id']}: ID sous le nom"
+    batch_l = stringWidth(s["batch"] or "", "Helvetica-Bold", Z_BATCH)
+    poids_l = stringWidth(poids_txt(s), "Helvetica-Bold", Z_POIDS)
+    assert Z_MARGE + batch_l + 4 * mm + poids_l <= droite, f"{s['id']}: batch et poids trop larges"
+    assert Z_MARGE + stringWidth(s["id"], "Helvetica-Bold", Z_ID) <= droite, f"{s['id']}: ID trop large"
     return {
         "nom": lignes_nom, "taille_nom": t, "cat_base": cat_base,
-        "qr": ((Z_L - cote) / 2, qr_haut, cote, module),
-        "id_base": id_base, "rang_base": rang_base,
+        "qr": (qr_gauche, qr_haut, cote, module),
+        "id_base": id_base, "rang_base": rang_base, "droite": droite,
     }
+
+
+def poids_txt(s):
+    return f"{s['grammage']}g" if s["grammage"] else ""
 
 
 def construire_zebra(sachets, sortie):
@@ -228,40 +241,46 @@ def construire_zebra(sachets, sortie):
     c.setTitle("Étiquettes sachets Zebra 98 x 150 mm")
     for s in sachets:
         d = disposition_zebra(s)
+        c.saveState()
+        # A quarter turn: design point (x, y) lands on page point (Z_L - y, x).
+        c.translate(Z_L, 0)
+        c.rotate(90)
         c.setFillColor(black)
         c.setFont("Helvetica-Bold", d["taille_nom"])
         for ligne, base in d["nom"]:
-            c.drawCentredString(Z_L / 2, Z_H - base, ligne)
+            c.drawCentredString(P_L / 2, P_H - base, ligne)
         if d["cat_base"] is not None:
             c.setFont("Helvetica", Z_CAT)
-            c.drawCentredString(Z_L / 2, Z_H - d["cat_base"], s["categorie"].upper())
+            c.drawCentredString(P_L / 2, P_H - d["cat_base"], s["categorie"].upper())
 
         gauche, haut, cote, module = d["qr"]
-        dessiner_qr(c, s["id"], gauche, Z_H - haut - cote, module)
+        dessiner_qr(c, s["id"], gauche, P_H - haut - cote, module)
         c.setFont("Helvetica-Bold", Z_ID)
-        c.drawCentredString(Z_L / 2, Z_H - d["id_base"], s["id"])
-
+        c.drawString(Z_MARGE, P_H - d["id_base"], s["id"])
         if s["batch"]:
             c.setFont("Helvetica-Bold", Z_BATCH)
-            c.drawString(Z_MARGE, Z_H - d["rang_base"], s["batch"])
+            c.drawString(Z_MARGE, P_H - d["rang_base"], s["batch"])
         if s["grammage"]:
             c.setFont("Helvetica-Bold", Z_POIDS)
-            c.drawRightString(Z_L - Z_MARGE, Z_H - d["rang_base"], f"{s['grammage']}g")
+            c.drawRightString(d["droite"], P_H - d["rang_base"], poids_txt(s))
+        c.restoreState()
         c.showPage()
     c.save()
 
 
 def verifier_mise_en_page_zebra(page, numero, s):
-    """No word inside the QR's quiet zone (4 modules) and none outside the margins."""
+    """No word inside the QR's quiet zone (4 modules) and none outside the margins, in
+    design coordinates: page (x, y top-down) is design (Z_H - y, x) top-down."""
     gauche, haut, cote, module = disposition_zebra(s)["qr"]
     zone = 4 * module
     qx0, qy0, qx1, qy1 = gauche - zone, haut - zone, gauche + cote + zone, haut + cote + zone
     bord = 3 * mm
     erreurs = []
-    for x0, y0, x1, y1, mot, *_ in page.get_text("words"):
+    for px0, py0, px1, py1, mot, *_ in page.get_text("words"):
+        x0, x1, y0, y1 = Z_H - py1, Z_H - py0, px0, px1
         if x0 < qx1 and x1 > qx0 and y0 < qy1 and y1 > qy0:
             erreurs.append(f"page {numero}: {mot!r} dans la zone calme du QR")
-        if x0 < bord or y0 < bord or x1 > Z_L - bord or y1 > Z_H - bord:
+        if x0 < bord or y0 < bord or x1 > P_L - bord or y1 > P_H - bord:
             erreurs.append(f"page {numero}: {mot!r} hors des marges")
     return erreurs
 
