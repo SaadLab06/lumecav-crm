@@ -19,7 +19,8 @@ data now persists in Postgres and is shared between users.
 Everything runs locally. No Supabase Cloud, no paid services, no deploy config. Every
 choice has to stay portable to a docker-compose on a VPS with env-var changes only.
 
-Source-of-truth documents, both in `C:\Users\LENOVO\Downloads\`:
+Source-of-truth documents, saved verbatim in `docs/reference/sources/` (checksums in its
+README; new versions land in `C:\Users\LENOVO\Downloads\` first, copy them in):
 - `phase-a-crm-horizontal-v2-58-2.html`, the behaviour contract, 116 numbered steps
 - `crm-lumecav-maquette-31.html`, the UI contract, 21 screens, 2733 lines
 

@@ -5,8 +5,10 @@ spreadsheet. Covers the whole chain: supplier quote, payment, parcel reception, 
 control, product naming, publishing the product page on WordPress, stock split between
 the local warehouse and a rented storage box, sales, and restock alerts.
 
-Status: **specification stage, no code yet.** The source of truth is two HTML documents
-from Lukasz (the owner), in `C:\Users\LENOVO\Downloads\`:
+Status: **built and live** (React + self-hosted Supabase, see `HANDOFF.md`). The source of
+truth is two HTML documents from Lukasz (the owner), saved verbatim in the repo under
+`docs/reference/sources/` (checksums in its README). New versions arrive in
+`C:\Users\LENOVO\Downloads\`; copy each one into that folder next to the old one:
 
 | File | What it is |
 |---|---|
