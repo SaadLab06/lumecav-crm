@@ -1949,6 +1949,13 @@ export type Database = {
         }
         Returns: undefined
       }
+      f_video_fichier: {
+        Args: {
+          p_reception_id: string
+          p_chemin: string
+        }
+        Returns: undefined
+      }
       g_analyse: {
         Args: {
           p_ligne_id: string

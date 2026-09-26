@@ -1,13 +1,21 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { storage } from '@/adapters/storage';
 import type { Role } from '@/domain/constants';
+import { messageEnvoi } from '@/lib/medias';
 import { Btn } from './Btn';
+import { ChoixMedia } from './ChoixMedia';
 
 /**
  * A file, a photo or a video, always through the storage adapter and never uploaded by
  * hand. The value held in state and written to a column is the storage path, never a URL.
  *
- * `.drop` is the mockup's dashed upload area and `.file` the chip that replaces it once
+ * Wave 11 (docs/wave11/medias.md): nothing is uploaded on selection any more. ChoixMedia
+ * offers the sources `accept` allows ("Prendre une photo" and "Filmer" live in the page,
+ * "Importer un fichier" always), shows the file back (image, playable video, or name and
+ * size with an "ouvrir" link), and uploads only on "Confirmer"; "Reprendre" drops it.
+ * The replacement button (`reprendre`) goes through the same flow.
+ *
+ * `.media` is the mockup's dashed upload area and `.file` the chip that replaces it once
  * something is attached. `next` paints the area pale yellow when this is the control the
  * person is expected to fill now.
  */
@@ -22,6 +30,11 @@ export interface FileFieldProps {
   value: string | null;
   onChange: (chemin: string | null) => void;
   label?: string;
+  /**
+   * `<input accept>` value, which also picks the live sources: `image/*` for photos,
+   * `application/pdf,image/*` for documents (a phone photo of a paper is valid, 0714),
+   * `video/*` for videos. Every call site passes one.
+   */
   accept?: string;
   disabled?: boolean;
   /** Why it is disabled, shown in `title` exactly as `Btn` does (wave 4 G2). */
@@ -53,21 +66,22 @@ export function FileField({
   reprendreCol,
   reprendreQui,
 }: FileFieldProps) {
-  const input = useRef<HTMLInputElement>(null);
   const [enCours, setEnCours] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  // The replacement flow is open (the `reprendre` button was pressed).
+  const [remplacement, setRemplacement] = useState(false);
 
+  /** ChoixMedia's `onConfirmer`: throws so the preview stays up with the message. */
   async function envoyer(fichier: File) {
-    setEnCours(true);
-    setErreur(null);
+    let chemin: string;
     try {
-      const chemin = await storage.upload(entity, id, field, fichier);
-      onChange(chemin);
+      chemin = await storage.upload(entity, id, field, fichier);
     } catch (e) {
-      setErreur(e instanceof Error ? e.message : 'Envoi impossible');
-    } finally {
-      setEnCours(false);
+      throw new Error(messageEnvoi(e));
     }
+    setRemplacement(false);
+    setErreur(null);
+    onChange(chemin);
   }
 
   async function ouvrir() {
@@ -89,20 +103,6 @@ export function FileField({
     }
   }
 
-  const selecteur = (
-    <input
-      ref={input}
-      type="file"
-      accept={accept}
-      style={{ display: 'none' }}
-      onChange={(e) => {
-        const f = e.target.files?.[0];
-        e.target.value = '';
-        if (f) void envoyer(f);
-      }}
-    />
-  );
-
   if (value) {
     const nom = value.split('/').pop() ?? value;
     const chip = (
@@ -123,34 +123,37 @@ export function FileField({
     return (
       <div className="up">
         {chip}{' '}
-        <Btn
-          kind="sec"
-          col={reprendreCol}
-          qui={reprendreQui}
-          actif={!disabled && !enCours}
-          raison={raison}
-          onClick={() => input.current?.click()}
-        >
-          {enCours ? 'Envoi en cours...' : reprendre}
-        </Btn>
-        {selecteur}
+        {remplacement && !disabled ? (
+          <ChoixMedia
+            accept={accept}
+            titre={reprendre}
+            onConfirmer={envoyer}
+            onAnnuler={() => setRemplacement(false)}
+          />
+        ) : (
+          <Btn
+            kind="sec"
+            col={reprendreCol}
+            qui={reprendreQui}
+            actif={!disabled && !enCours}
+            raison={raison}
+            onClick={() => setRemplacement(true)}
+          >
+            {reprendre}
+          </Btn>
+        )}
       </div>
     );
   }
 
   return (
-    <div>
-      <button
-        type="button"
-        className={next ? 'drop next' : 'drop'}
-        disabled={disabled || enCours}
-        title={disabled && raison ? raison : undefined}
-        onClick={() => input.current?.click()}
-      >
-        {enCours ? 'Envoi en cours...' : label}
-      </button>
-      {selecteur}
-      {erreur ? <span className="why">{erreur}</span> : null}
-    </div>
+    <ChoixMedia
+      accept={accept}
+      titre={label}
+      next={next}
+      disabled={disabled}
+      raison={raison}
+      onConfirmer={envoyer}
+    />
   );
 }

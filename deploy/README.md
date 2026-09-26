@@ -80,7 +80,8 @@ over HTTPS with:
 - **X-Content-Type-Options: nosniff**
 - **X-Frame-Options: DENY**
 - **Referrer-Policy: strict-origin-when-cross-origin**
-- **Permissions-Policy** (camera, microphone, geolocation and payment all blocked)
+- **Permissions-Policy** (camera and microphone allowed for this origin only, for the live
+  photos and the parcel opening video; geolocation and payment blocked)
 - **Content-Security-Policy** (see Caddyfile comments for rationale)
 - **Server header removed**
 

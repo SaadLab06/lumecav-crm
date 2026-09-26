@@ -122,7 +122,15 @@ export default function MonPoste({ embedded }: ScreenProps) {
       ) : null}
 
       {isPending ? <Empty>Chargement...</Empty> : null}
-      {!isPending && taches.length === 0 ? <Empty>Rien à faire pour {perso}.</Empty> : null}
+      {/* Wave 11, asked for by the user: say plainly that there is nothing to do right now,
+          and that a task shows up here the moment someone needs this person. */}
+      {!isPending && taches.length === 0 ? (
+        <Empty>
+          {perso === role
+            ? "Rien à faire pour vous en ce moment : une tâche apparaîtra ici dès qu'on aura besoin de vous."
+            : `Rien à faire pour ${perso ?? ''} en ce moment.`}
+        </Empty>
+      ) : null}
 
       {taches.map((t) => (
         <div className="task" key={t.id}>

@@ -15,6 +15,7 @@ import {
   KvLigne,
   Pill,
   Select,
+  SuiteEtapes,
   Table,
   Texte,
   Tr,
@@ -235,6 +236,10 @@ export default function FicheCommande({ embedded }: ScreenProps) {
           </div>
         </Hdr>
       ) : null}
+
+      {/* Wave 11: the person's part of this order is done, and who takes it from here.
+          Screen U shows its own copy when this screen is embedded in it. */}
+      {!embedded ? <SuiteEtapes id={c.id} /> : null}
 
       {c.statut === 'Devis reçu' && (!c.fournisseur_valide || !c.lignes_validees) ? (
         <div className="note">
@@ -626,6 +631,7 @@ export function BlocPaiement({ cmdId }: { cmdId: string }) {
                 entity="commande"
                 id={c.id}
                 field="preuve_virement"
+                accept="application/pdf,image/*"
                 value={preuveVirement}
                 onChange={setPreuveVirement}
                 label="Déposer la preuve de virement (PDF ou capture)"
@@ -1042,6 +1048,7 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
                 entity="commande"
                 id={c.id}
                 field="avoir"
+                accept="application/pdf,image/*"
                 value={avoirFichier}
                 onChange={setAvoirFichier}
                 label="Déposer l'avoir (PDF ou photo)"
@@ -1132,6 +1139,7 @@ export function BlocExpedition({ cmdId }: { cmdId: string }) {
                     entity="commande"
                     id={c.id}
                     field="tracking_capture"
+                    accept="application/pdf,image/*"
                     value={trackingCapture}
                     onChange={setTrackingCapture}
                     label="Déposer une capture"

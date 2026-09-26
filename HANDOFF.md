@@ -1,6 +1,6 @@
 # HANDOFF: LUMECAV CRM, resume here
 
-Last updated 2026-09-25 after wave 10, on branch `master` (pushed to the private repo
+Last updated 2026-09-26 after wave 11, on branch `master` (pushed to the private repo
 SaadLab06/lumecav-crm, branch `main`).
 
 Read this first, then `PLAN.md`. This file is the live status; `PLAN.md` is the contract
@@ -34,7 +34,7 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 
 ---
 
-## Current state: wave 10 deployed and LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25)
+## Current state: wave 11 deployed and LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25)
 
 | Wave | What | Status |
 |---|---|---|
@@ -50,6 +50,44 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 | 8 | Fidelity backlog, U6, C2 pass, storage bucket, deploy kit | done, both lanes **PASS** |
 | 9 | Deploy to the VPS (Hostinger KVM 4, Ubuntu 24.04, fresh OS) | done 2026-09-23, verified end to end |
 | 10 | Security audit phase 2 (d6616c7), OCR through n8n (b013020), wave 10 (507a305): invoice OCR on C, real clock, go-live script, OCR hardening | done 2026-09-25, deployed, go-live run (backup `/var/backups/lumecav/avant-mise-en-service-2026-09-25-1649.sql.gz`) |
+| 11 | Who-is-next block, real photo and video capture with review, 0722 f_video_fichier, 0723 access closed by default, Drive/WordPress/Slack research, gap list | done 2026-09-26, deployed |
+
+### Wave 11, 2026-09-26
+
+Asked for by the user after walking the flow on the live site and getting stuck on
+REC-2026-001 (both lines in Litige, nothing said the next move was Lukasz's). Reports in
+`docs/wave11/`. Both build lanes went through two review lenses and a fix pass.
+
+- **"Who is next" block** (`SuiteEtapes.tsx`, pure helper `suiteEtapes` in `parcours.ts`,
+  `tests/suite-etapes.test.ts`). A pale green block on U, C, G and H, shown once the
+  connected person has no yellow step left on the order: "Votre partie est terminée"
+  only when provable (no own step still ahead, nothing in dispute), otherwise "Rien à faire
+  pour vous pour l'instant", then the next step(s) and who takes them. LUMECAV and Gauthier
+  get only what the redacted bar carries ("en attente de CBDOO"), never a name. A
+  non-late "Facture reçue" counts as secondary so Lukasz and Karol get the message after
+  paying. One-shot toast after the person's own click. Deliberate addition beyond the mockup.
+- **Real photos and videos with review before upload** (`Camera.tsx`, `ChoixMedia.tsx`,
+  `FileField.tsx`, `src/lib/medias.ts`, `VideoOuverture.tsx`, `src/hooks/video.ts`).
+  Every file field offers "Prendre une photo" / "Filmer" / "Importer un fichier" by its
+  `accept`, shows a preview, and uploads only on "Confirmer". Step 33 now records a real
+  video in the page (MediaRecorder at about 1.5 Mbit/s, auto-stop near 48 MiB, screen wake
+  lock) and stores it through the new RPC `f_video_fichier` (0722: path must be under
+  `reception/<id>/video/` and exist in storage as a video). `f_video` stays for older rows.
+  Old simulated names show "(simulation, aucun fichier)". Caddy's Permissions-Policy now
+  allows `camera=(self), microphone=(self)`, which getUserMedia needs.
+- **0723 access closed by default.** `app.peut_voir` / `app.peut_modifier` returned NULL
+  for a caller with no profil or no acces row, so every `if not app.peut_modifier(...)`
+  guard failed open. Now coalesced to false. Proved red then green with a profile-less sub.
+- **Research**: `docs/integrations.md` (what goes to Google Drive, WordPress and Slack per
+  the spec, what is set up today: nothing, and what is needed) and `docs/gaps.md` (ranked
+  P0 to P3 list of what is missing for real daily use). Both fact-checked by a second agent.
+
+Local gotcha found this wave: Windows (WinNAT) reserved TCP 53998 to 54997, which covers
+Kong 54321 and Postgres 54322, so the stack runs with no host ports. Fix as admin:
+`net stop winnat` then `net start winnat`, then restart the stack. Workaround used here:
+`docker run -d --rm --name lumecav_proxy --network supabase_network_Lumecav -p 55921:55921 caddy:2 caddy reverse-proxy --from :55921 --to supabase_kong_Lumecav:8000`
+and point the DB tests at 55921. Gates at commit: tsc clean, eslint clean, build OK,
+vitest 18 files / 485 tests green.
 
 ### Wave 10, 2026-09-25
 

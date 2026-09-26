@@ -1401,3 +1401,172 @@ export function redige(
     };
   });
 }
+
+/* ---------------------------------------------------------------------------
+ * "Votre partie est terminée": who acts next. Wave 11, asked for by the user on
+ * 2026-09-26, beyond the 1:1 mockup.
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The fields `suiteEtapes` reads, which is a subset of `EtapeRedigee`: it runs on the list
+ * as the server sent it, so it can never name more than the payload already carries.
+ */
+export interface EtapeSuite {
+  numero: number;
+  etape: string;
+  fait: boolean;
+  dispo: boolean;
+  externe: boolean;
+  attenteDe: string;
+  sautee?: boolean;
+  qui2?: readonly string[];
+  /** Only on an unredacted step, as `redige` sends it. */
+  kind?: KindEtape;
+  /** Only on an unredacted step, as `redige` sends it. */
+  retard?: boolean;
+  /** Carried on every step, redacted or not (`EtapeRedigee.litige`). */
+  litige?: boolean;
+}
+
+export interface ProchaineEtape {
+  /** 1-based, as screen U prints "Étape N / total". */
+  numero: number;
+  /** 0-based, for the `/parcours/:id/etape/:idx` link. */
+  index: number;
+  etape: string;
+  /**
+   * Who acts, only when the payload carried the actor list. A redacted step (`externe`)
+   * has none, so this is null and `attenteDe` is all there is to show.
+   */
+  acteurs: readonly string[] | null;
+  /** The collapsed label of the restricted bar: "CBDOO", "LUMECAV ou CBDOO" or "LUMECAV". */
+  attenteDe: string;
+  /** False on the fallback: nothing is yellow and this is only the next unfinished step. */
+  dispo: boolean;
+}
+
+export interface Suite {
+  /**
+   * The connected person still has a yellow step on this order that is not secondary (a
+   * "Facture reçue" that is not late, the rule `indexU` applies to the landing).
+   */
+  aMoi: boolean;
+  /** Every yellow step that is not the person's, in column order; several at once is normal. */
+  prochaines: ProchaineEtape[];
+  /** The person's own yellow steps that were set aside as secondary, listed under the block. */
+  secondaires: ProchaineEtape[];
+  /** At least one step of this order, done or not, is the person's. Without one: no block. */
+  participe: boolean;
+  /**
+   * "Votre partie est terminée" can be said: the person did at least one step, none of
+   * theirs is still open, and nothing still pending can create new work (see `suiteEtapes`).
+   */
+  finie: boolean;
+  /** `Annulée`, or `Clôturée` with nothing yellow left: there is nothing more to do. */
+  terminee: boolean;
+  statut: string;
+}
+
+const STATUT_ANNULEE = 'Annulée';
+const STATUT_CLOTUREE = 'Clôturée';
+
+/**
+ * What comes after the connected person's part of one order, from the derived Parcours
+ * alone (never a stored state).
+ *
+ * "Mine" is the same test screen U uses for its own "can act here": the step reached the
+ * client unredacted and its own `qui2` names the person (`peutAgir`). Whether a step's
+ * actors can be named is read from the payload (`externe`), never from a role name, so a
+ * restricted viewer gets exactly the bar's `attenteDe` label and nothing wider.
+ *
+ * A "Facture reçue" that is not late is secondary, as in `indexU`: it stays yellow from
+ * payment until the invoice arrives, and would otherwise hide the handoff after "Payée".
+ * It is returned in `secondaires` instead of blocking the message.
+ *
+ * "Your part is over" (`finie`) is a strong claim, so it needs proof from the payload: the
+ * person did at least one step, none of theirs is still open (yellow or not yet reachable),
+ * and nothing pending can still create steps. A quality control or a dispute ruling can
+ * (a product sheet, labels, a ruling), and a redacted step's kind is unknown, so while one of
+ * those is open the message stays "Rien à faire pour vous pour l'instant".
+ */
+export function suiteEtapes(
+  etapes: readonly EtapeSuite[],
+  role: string | null | undefined,
+  statut: string,
+): Suite {
+  const annulee = statut === STATUT_ANNULEE;
+  const aMoi = (x: EtapeSuite) => !x.externe && peutAgir(x.qui2, role);
+  const secondaire = (x: EtapeSuite) => x.kind === 'facture' && !x.retard;
+  const ouverte = (x: EtapeSuite) => !x.fait && !x.sautee;
+  const versProchaine = (x: EtapeSuite): ProchaineEtape => ({
+    numero: x.numero + 1,
+    index: x.numero,
+    etape: x.etape,
+    acteurs: x.externe ? null : [...(x.qui2 ?? [])],
+    attenteDe: x.attenteDe,
+    dispo: x.dispo,
+  });
+
+  const participe = etapes.some(aMoi);
+  if (annulee) {
+    return { aMoi: false, prochaines: [], secondaires: [], participe, finie: false, terminee: true, statut };
+  }
+
+  const jaunesAMoi = etapes.filter((x) => x.dispo && aMoi(x));
+  const toujoursAMoi = jaunesAMoi.some((x) => !secondaire(x));
+  const jaunes = etapes.filter((x) => x.dispo && !aMoi(x));
+  const terminee = statut === STATUT_CLOTUREE && !etapes.some((x) => x.dispo);
+
+  const aFait = etapes.some((x) => aMoi(x) && x.fait && !x.sautee);
+  const aVenir = etapes.some((x) => aMoi(x) && ouverte(x));
+  const enSuspens = etapes.some(
+    (x) => ouverte(x) && (x.externe || !!x.litige || x.kind === 'litige' || x.kind === 'controle'),
+  );
+
+  let prochaines = jaunes.map(versProchaine);
+  if (!prochaines.length && !terminee) {
+    // Nothing yellow for anyone else: name the next unfinished step, flagged as not yet open.
+    const suivante = etapes.find((x) => ouverte(x) && !(x.dispo && aMoi(x)));
+    if (suivante) prochaines = [versProchaine(suivante)];
+  }
+
+  return {
+    aMoi: toujoursAMoi,
+    prochaines: terminee ? [] : prochaines,
+    secondaires: terminee ? [] : jaunesAMoi.filter(secondaire).map(versProchaine),
+    participe,
+    finie: !terminee && aFait && !aVenir && !enSuspens,
+    terminee,
+    statut,
+  };
+}
+
+/** One next step as a line of French text: number, title, then who or the waiting label. */
+export function ligneSuite(p: ProchaineEtape): string {
+  const qui = p.acteurs && p.acteurs.length ? 'par ' + p.acteurs.join(' ou ') : 'en attente de ' + p.attenteDe;
+  return `${p.numero} · ${p.etape}, ${qui}${p.dispo ? '' : ' (pas encore ouverte)'}`;
+}
+
+/** The block's title, and the start of the toast. */
+export function titreSuite(s: Suite, sujet: 'commande' | 'colis' = 'commande'): string {
+  if (s.terminee) {
+    const quoi = sujet === 'colis' ? 'Colis' : 'Commande';
+    return `${quoi} ${s.statut === STATUT_ANNULEE ? 'annulée' : 'clôturée'} : plus rien à faire.`;
+  }
+  const ici = sujet === 'colis' ? 'ce colis' : 'cette commande';
+  if (s.finie) return `Votre partie est terminée pour ${ici}.`;
+  if (s.secondaires.length) return `Rien d'urgent pour vous sur ${ici} pour l'instant.`;
+  return `Rien à faire pour vous sur ${ici} pour l'instant.`;
+}
+
+/**
+ * The message on one line, for the toast. The toast lasts 2.6 s, so it names the first
+ * next step and counts the others; the block on screen lists them all.
+ */
+export function texteSuite(s: Suite, sujet: 'commande' | 'colis' = 'commande'): string {
+  const titre = titreSuite(s, sujet);
+  const [premiere, ...autres] = s.prochaines;
+  if (s.terminee || !premiere) return titre;
+  const reste = autres.length ? ` (+ ${autres.length} autre${autres.length > 1 ? 's' : ''})` : '';
+  return `${titre} Étape suivante : ${ligneSuite(premiere)}${reste}.`;
+}

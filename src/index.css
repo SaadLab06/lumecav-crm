@@ -282,3 +282,14 @@ input.next, select.next, textarea.next { background: var(--next); border-color: 
 /* Login */
 .login { max-width: 360px; margin: 10vh auto 0 }
 .login .err { color: var(--auto); font-size: 12.5px; margin-top: 8px }
+
+/*
+ * Addition (wave 11, asked for by the user, beyond the mockup): the "Votre partie est
+ * terminée" block. Light green is "already done" in this app's colour code, so it reuses
+ * `--ok-bg` and `--sel-line` and adds no new colour.
+ */
+.block.suite { background: var(--ok-bg); border-color: var(--sel-line) }
+.block.suite h3 { margin: 0 0 4px; color: var(--ok) }
+.block.suite ul { list-style: none; margin: 4px 0 0 }
+.block.suite li { padding: 2px 0 }
+.block.suite li a { color: var(--ink); font-weight: 600 }

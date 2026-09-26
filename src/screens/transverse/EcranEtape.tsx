@@ -335,6 +335,7 @@ function EtapePhotosEch({ recId }: { recId: string }) {
             entity="reception"
             id={r.id}
             field="photos_echantillons"
+            accept="image/*"
             value={r.photos_echantillons}
             disabled={fige}
             label="Prendre les Photos échantillons"

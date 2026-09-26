@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Actions, Block, Btn, Check, EcranNonVisible, Empty, FileField, Hdr, Kv, KvLigne, Row, toast } from '@/components';
+import { Actions, Block, Btn, Check, ChoixMedia, EcranNonVisible, Empty, FileField, Hdr, Kv, KvLigne, Row, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { PHOTOS_ETIQ } from '@/domain/constants';
 import { ai } from '@/adapters';
@@ -16,9 +16,9 @@ import {
   usePhotosEch,
   useReception,
   useReceptions,
-  useVideo,
 } from '@/hooks/reception';
 import type { Reception } from '@/hooks/reception';
+import { VideoOuverture } from './VideoOuverture';
 
 /**
  * F. Réceptions. Port of `renderF` / `renderFiche`, mockup-v31-renders.js lines 325 to 369.
@@ -109,16 +109,13 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
   const photoEtiquette = usePhotoEtiquette();
   const etiquetteLue = useEtiquetteLue();
   const colisAbime = useColisAbime();
-  const video = useVideo();
   const aucuneCommande = useAucuneCommande();
   const photosEch = usePhotosEch();
   const [pickerOuvert, setPickerOuvert] = useState(false);
-  const [enregistrement, setEnregistrement] = useState(false);
-  // ai.reel: a real photo, read by the OCR then uploaded (VITE_AI_DRIVER=n8n).
-  const inputEtiquette = useRef<HTMLInputElement>(null);
+  // ai.reel: a real photo, reviewed, then read by the OCR and uploaded (VITE_AI_DRIVER=n8n).
   const [lectureEtiquette, setLectureEtiquette] = useState(false);
-  // The photo whose read or save failed, kept so it can be sent again without retaking it.
-  const [etiquetteEnEchec, setEtiquetteEnEchec] = useState<File | null>(null);
+  // "Reprendre la photo" pressed: the capture and review flow is open again (wave 11).
+  const [repriseEtiquette, setRepriseEtiquette] = useState(false);
 
   if (isPending || !data) return <p className="empty">Chargement...</p>;
   const r = data.reception;
@@ -148,54 +145,28 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
   }
 
   /**
-   * `ai.reel`: the OCR reads the photo, then it goes to storage under a unique name, then
+   * `ai.reel`, ChoixMedia's "Confirmer" once the photo has been taken (or imported) and
+   * looked at: the OCR reads it, then it goes to storage under a unique name, then
    * f_photo_etiquette (useEtiquetteLue, src/hooks/lecture.ts). When the reading service fails
    * the driver throws, nothing is stored and nothing is recorded as illisible; a retake never
    * overwrites the current photo's bytes, even a second `image.jpg`; a refused RPC removes
-   * the new object. The photo is kept for "réessayer".
+   * the new object. Any failure throws, so ChoixMedia keeps the photo on screen with the
+   * message and "Confirmer" sends it again without retaking it (the former "réessayer").
    */
-  async function photoEtiquetteReelle(fichier: File) {
-    if (!mimeDocument(fichier)) {
-      toast('Format non pris en charge : PDF, JPEG, PNG ou WebP');
-      return;
-    }
-    if (!tailleLectureOk(fichier)) {
-      toast(MESSAGE_TROP_GROS);
-      return;
-    }
+  async function confirmerEtiquette(fichier: File) {
+    if (!mimeDocument(fichier)) throw new Error('Format non pris en charge : JPEG, PNG ou WebP');
+    if (!tailleLectureOk(fichier)) throw new Error(MESSAGE_TROP_GROS);
     setLectureEtiquette(true);
     try {
       await etiquetteLue.mutateAsync({ receptionId: r.id, fichier });
-      setEtiquetteEnEchec(null);
-    } catch (e) {
-      setEtiquetteEnEchec(fichier);
-      toast(e instanceof Error ? e.message : 'Photo impossible');
+      setRepriseEtiquette(false);
     } finally {
       setLectureEtiquette(false);
     }
   }
 
-  const ouvrirEtiquette = () => (ai.reel ? inputEtiquette.current?.click() : setPickerOuvert((v) => !v));
-
-  async function demarrerVideo() {
-    setEnregistrement(true);
-    try {
-      await video.mutateAsync({ receptionId: r.id, demarrer: true });
-    } catch (e) {
-      setEnregistrement(false);
-      toast(e instanceof Error ? e.message : 'Enregistrement impossible');
-    }
-  }
-
-  async function arreterVideo() {
-    try {
-      await video.mutateAsync({ receptionId: r.id, demarrer: false });
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Arrêt impossible');
-    } finally {
-      setEnregistrement(false);
-    }
-  }
+  const etiquetteModifiable = !r.cmd_id && !r.echantillons && !ro;
+  const ouvrirEtiquette = () => (ai.reel ? setRepriseEtiquette(true) : setPickerOuvert((v) => !v));
 
   async function marquerAucuneCommande() {
     try {
@@ -228,32 +199,49 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
       {/* colonne 27 */}
       <Block ro={ro} titre="Photo étiquette d'expédition">
         {/* Mockup camera() with reprendre 'Reprendre la photo' (W6-14): once a photo is
-            taken, a sec button reopens the same picker. */}
+            taken, a sec button reopens the same picker. With a real reader (ai.reel) the
+            "picker" is ChoixMedia since wave 11: live photo or import, review, Confirmer. */}
         <div className="up">
           {r.photo_etiquette ? (
             <>
               <span className="file">{r.photo_etiquette.split('/').pop()}</span>{' '}
-              <Btn
-                kind="sec"
-                col={27}
-                qui={['LUMECAV']}
-                actif={!r.cmd_id && !r.echantillons && !lectureEtiquette}
-                onClick={ouvrirEtiquette}
-              >
-                Reprendre la photo
-              </Btn>
+              {ai.reel && repriseEtiquette ? null : (
+                <Btn
+                  kind="sec"
+                  col={27}
+                  qui={['LUMECAV']}
+                  actif={etiquetteModifiable && !lectureEtiquette}
+                  onClick={ouvrirEtiquette}
+                >
+                  Reprendre la photo
+                </Btn>
+              )}
             </>
-          ) : (
+          ) : ai.reel ? null : (
             <Btn
               col={27}
               qui={['LUMECAV']}
-              actif={!r.cmd_id && !r.echantillons && !lectureEtiquette}
+              actif={etiquetteModifiable && !lectureEtiquette}
               raison="Actif tant que la réception n'est pas reliée"
               onClick={ouvrirEtiquette}
             >
               Prendre la Photo étiquette d&apos;expédition
             </Btn>
           )}
+          {ai.reel && (!r.photo_etiquette || repriseEtiquette) ? (
+            <ChoixMedia
+              cadre={false}
+              accept="image/jpeg,image/png,image/webp"
+              principal="photo"
+              libellePhoto={r.photo_etiquette ? 'Reprendre la photo' : "Prendre la Photo étiquette d'expédition"}
+              col={27}
+              qui={['LUMECAV']}
+              disabled={!etiquetteModifiable}
+              raison="Actif tant que la réception n'est pas reliée"
+              onAnnuler={r.photo_etiquette ? () => setRepriseEtiquette(false) : undefined}
+              onConfirmer={confirmerEtiquette}
+            />
+          ) : null}
           {pickerOuvert ? (
             <div className="picker">
               {Object.entries(PHOTOS_ETIQ).map(([cle, photo]) => (
@@ -263,29 +251,7 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
               ))}
             </div>
           ) : null}
-          {ai.reel ? (
-            <input
-              ref={inputEtiquette}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              capture="environment"
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (f) void photoEtiquetteReelle(f);
-              }}
-            />
-          ) : null}
         </div>
-        {etiquetteEnEchec && !lectureEtiquette && !r.cmd_id && !r.echantillons ? (
-          <div className="up" style={{ marginTop: 6 }}>
-            <span className="file">{etiquetteEnEchec.name}</span>{' '}
-            <button type="button" className="lnk" onClick={() => void photoEtiquetteReelle(etiquetteEnEchec)}>
-              réessayer
-            </button>
-          </div>
-        ) : null}
         {lectureEtiquette ? <p className="wait" style={{ marginTop: 10 }}>Lecture en cours...</p> : null}
         {r.photo_etiquette ? (
           <Kv>
@@ -322,6 +288,7 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
               entity="reception"
               id={r.id}
               field="photo_carton"
+              accept="image/*"
               value={r.photo_carton}
               disabled={ro || !!r.cmd_id || r.echantillons}
               label="Prendre la photo du carton"
@@ -337,29 +304,7 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
 
       {/* colonne 33 : vidéo d'ouverture, avant de relier ou de marquer Échantillons */}
       {!r.cmd_id && r.photo_etiquette ? (
-        <Block ro={!(!ro && !r.video)} titre="Vidéo d'ouverture">
-          {r.video ? (
-            <VideoFichier video={r.video} />
-          ) : enregistrement || r.enregistrement ? (
-            <>
-              <span className="rec-video">&#9679; Enregistrement en cours</span>
-              <Actions>
-                <Btn col={33} qui={['LUMECAV']} onClick={() => void arreterVideo()}>
-                  Arrêter la Vidéo
-                </Btn>
-              </Actions>
-            </>
-          ) : (
-            <>
-              <Actions>
-                <Btn col={33} qui={['LUMECAV']} onClick={() => void demarrerVideo()}>
-                  Enregistrer la Vidéo
-                </Btn>
-              </Actions>
-              <AideVideo />
-            </>
-          )}
-        </Block>
+        <VideoOuverture r={r} modifiable={!ro} raison="Pas les droits pour la vidéo d'ouverture" />
       ) : null}
 
       {/* colonnes 30, 32 */}
@@ -372,6 +317,7 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
                   entity="reception"
                   id={r.id}
                   field="photos_echantillons"
+                  accept="image/*"
                   value={r.photos_echantillons}
                   label="Prendre les Photos échantillons"
                   onChange={(chemin) => {
@@ -437,26 +383,4 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
 export type { Reception };
 
 /* Mockup `renderGVideo` (renders 372-380) is one block that F's fiche colis and G both
- * render; these are the two pieces of it both screens share. */
-
-/** The stored video with its `lire` op, which the mockup only simulates. */
-export function VideoFichier({ video }: { video: string }) {
-  return (
-    <span className="file">
-      {video}{' '}
-      <button type="button" className="op" onClick={() => toast('Lecture de la vidéo : simulation')}>
-        lire
-      </button>
-    </span>
-  );
-}
-
-/** The paragraph under "Enregistrer la Vidéo". */
-export function AideVideo() {
-  return (
-    <p className="small muted" style={{ margin: '8px 0 0' }}>
-      Ouvre le colis en filmant, avant de le relier à une commande : c&apos;est le contenu qui dit de quelle commande
-      il s&apos;agit.
-    </p>
-  );
-}
+ * render: `VideoOuverture`, with `VideoFichier` and `AideVideo`, in ./VideoOuverture.tsx. */

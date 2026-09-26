@@ -15,8 +15,10 @@
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin
-		# No camera, microphone, geolocation or payment APIs used by this app.
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		# Camera and microphone for this origin only: the warehouse takes photos and films the
+		# parcel opening video live in the page (wave 11, docs/wave11/medias.md). No frame or
+		# other origin gets them. No geolocation or payment API is used.
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=()"
 		# CSP rationale:
 		#   script-src 'self'          Vite bundles all JS into hashed files; no CDN, no eval.
 		#   style-src 'unsafe-inline'  React style= props and Supabase Auth UI use inline styles.

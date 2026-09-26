@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Actions, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, FileField, Hdr, Kv, KvLigne, Row, TitreEcran, toast } from '@/components';
+import { Actions, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, FileField, Hdr, Kv, KvLigne, Row, SuiteEtapes, TitreEcran, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { CARACS } from '@/domain/constants';
 import { etapeH, grammageTxt, questionsPour, sachetsTxt } from '@/domain/verdict';
@@ -124,6 +124,10 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
           </div>
         </Hdr>
       ) : null}
+
+      {/* Wave 11: once the verdict closes the person's last step on this order, say so and
+          name who takes over (Lukasz for a Litige). Screen U shows its own copy. */}
+      {!embedded ? <SuiteEtapes id={l.cmd_id} /> : null}
 
       <Block ro>
         <Kv>
@@ -619,6 +623,7 @@ function PhotoBlock({ l, actif, peut, nouveau }: { l: Ligne; actif: boolean; peu
         entity="ligne"
         id={l.id}
         field="photo_produit"
+        accept="image/*"
         value={l.photo_produit}
         disabled={!peut || (!actif && !!l.pret_a_produire)}
         label="Prendre la Photo produit ouvert"

@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Block, Btn, Dot, EcranNonVisible, Empty, Hdr, Pill, Row, TitreEcran, Who, toast } from '@/components';
+import { Block, Btn, Dot, EcranNonVisible, Empty, Hdr, Pill, Row, SuiteEtapes, TitreEcran, Who, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { useSession } from '@/lib/session';
@@ -203,6 +203,10 @@ export default function Parcours({ embedded }: ScreenProps) {
           ) : null}
         </div>
       </Hdr>
+
+      {/* Wave 11: once the connected person has no yellow step left, say so and name the
+          next step(s) and who takes them, as the redacted payload allows. */}
+      <SuiteEtapes id={d.id} />
 
       <div className="ubar">
         <button

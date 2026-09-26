@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Actions, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, FileField, Hdr, Kv, KvLigne, Row, TitreEcran, toast } from '@/components';
+import { Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, FileField, Hdr, Kv, KvLigne, Row, SuiteEtapes, TitreEcran, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import {
@@ -14,13 +13,13 @@ import {
   useReception,
   useReceptionDeCommande,
   useReceptionsLiees,
-  useVideo,
 } from '@/hooks/reception';
 import type { Ligne, Reception } from '@/hooks/reception';
 import { etapeH, sachetsTxt } from '@/domain/verdict';
 import type { LigneEtape } from '@/domain/verdict';
 import { analyseFaite, colisAttendu, comparerLignesG, echOK } from './regles';
-import { AideVideo, FicheColis, VideoFichier } from './Receptions';
+import { FicheColis } from './Receptions';
+import { VideoOuverture } from './VideoOuverture';
 
 /**
  * G. Réception de commande. Port of `renderGVideo` / `renderGEch` / `renderGLigne` /
@@ -106,6 +105,10 @@ function ReceptionOuverte({ recId, embedded }: { recId: string } & ScreenProps) 
           </div>
         </Hdr>
       ) : null}
+
+      {/* Wave 11: this reception is linked to an order, so say when the person's part of it
+          is done and who takes the next step. Screen U shows its own copy when embedded. */}
+      {!embedded ? <SuiteEtapes id={c.id} /> : null}
 
       {/* colonne 33 */}
       <Video r={r} peut={peut} enCours={enCours} />
@@ -209,60 +212,14 @@ export function BlocLigneG({ ligneId, recId }: { ligneId: string; recId?: string
   );
 }
 
+/** Step 33: the real recording, review and upload live in ./VideoOuverture (wave 11). */
 function Video({ r, peut, enCours }: { r: Reception; peut: boolean; enCours: boolean }) {
-  const video = useVideo();
-  const [enregistrement, setEnregistrement] = useState(false);
-
-  async function demarrer() {
-    setEnregistrement(true);
-    try {
-      await video.mutateAsync({ receptionId: r.id, demarrer: true });
-    } catch (e) {
-      setEnregistrement(false);
-      toast(e instanceof Error ? e.message : 'Enregistrement impossible');
-    }
-  }
-
-  async function arreter() {
-    try {
-      await video.mutateAsync({ receptionId: r.id, demarrer: false });
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Arrêt impossible');
-    } finally {
-      setEnregistrement(false);
-    }
-  }
-
   return (
-    <Block ro={!(peut && enCours) || !!r.video} titre="Vidéo d'ouverture">
-      {r.video ? (
-        <VideoFichier video={r.video} />
-      ) : enregistrement || r.enregistrement ? (
-        <>
-          <span className="rec-video">&#9679; Enregistrement en cours</span>
-          <Actions>
-            <Btn col={33} qui={['LUMECAV']} onClick={() => void arreter()}>
-              Arrêter la Vidéo
-            </Btn>
-          </Actions>
-        </>
-      ) : (
-        <>
-          <Actions>
-            <Btn
-              col={33}
-              qui={['LUMECAV']}
-              actif={enCours}
-              raison="Actif tant que Statut commande = Réception en cours"
-              onClick={() => void demarrer()}
-            >
-              Enregistrer la Vidéo
-            </Btn>
-          </Actions>
-          <AideVideo />
-        </>
-      )}
-    </Block>
+    <VideoOuverture
+      r={r}
+      modifiable={peut && enCours}
+      raison={enCours ? "Pas les droits pour la vidéo d'ouverture" : 'Actif tant que Statut commande = Réception en cours'}
+    />
   );
 }
 
@@ -316,6 +273,7 @@ function Echantillons({ r, peut }: { r: Reception; peut: boolean }) {
                 entity="reception"
                 id={r.id}
                 field="ech_colis_photo"
+                accept="image/*"
                 value={e.photo ?? null}
                 disabled={!lum || !!e.photo}
                 label="Prendre les Photos échantillons"
@@ -478,6 +436,7 @@ function LigneG({
             entity="ligne"
             id={l.id}
             field="analyse_fichier"
+            accept="application/pdf,image/*"
             value={l.analyse_fichier}
             disabled={l.analyse !== 'Reçue OK' || clos}
             raison="Actif si Analyse Fournisseur OK ? = Reçue OK"

@@ -1,0 +1,42 @@
+/*
+ * Live capture and the preview before upload (ChoixMedia, Camera; wave 11).
+ * Built from the tokens in src/index.css and adding no colour: `.media` is the mockup's
+ * dashed `.drop` area turned into a container, since it now holds several buttons.
+ *
+ * The warehouse uses a phone, so under 640 px the source buttons stack full width with a
+ * 44 px touch height, and the camera and the preview take the whole width of the content
+ * column. That column is what the app shell leaves: its side menu stays 150 px wide below
+ * 980 px (src/index.css), about 170 to 225 px on a 375 px phone, until docs/gaps.md P0-4 is
+ * fixed.
+ */
+.media { border: 1.5px dashed #9aa295; background: #fff; border-radius: 8px; padding: 12px 14px; font-size: 13px; color: var(--muted); min-width: min(320px, 100%); max-width: 560px }
+.media.next { background: var(--next); border-color: var(--next-line); color: var(--ink) }
+.media.off { background: #fafbf9 }
+.media .mt { margin-bottom: 8px }
+.media-nu { max-width: 560px }
+
+.media .sources, .media-nu .sources, .camera .commandes, .media .commandes, .media-nu .commandes {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px
+}
+.sources .btn, .commandes .btn { width: 100%; justify-content: center; min-height: 44px }
+.media-nu .sources { margin-top: 10px }
+
+.camera { margin-top: 4px }
+.camera .vivant { position: relative; background: #111; border-radius: 8px; overflow: hidden }
+.camera video { display: block; width: 100%; max-height: 62vh; object-fit: contain; background: #111 }
+.camera .chrono { position: absolute; top: 8px; left: 8px }
+.camera .attente-camera { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 13px }
+
+.apercu { display: flex; flex-direction: column; gap: 6px; margin-top: 4px }
+.apercu img, .apercu video { display: block; width: 100%; max-height: 62vh; object-fit: contain; background: #111; border-radius: 8px }
+.apercu .file { align-self: flex-start; flex-wrap: wrap }
+
+.erreur-media { color: var(--auto) }
+
+.video-lecteur { display: block; width: 100%; max-width: 560px; max-height: 62vh; margin-top: 8px; background: #111; border-radius: 8px }
+
+@media (max-width: 640px) {
+  .media, .media-nu { max-width: none; width: 100% }
+  .sources .btn, .commandes .btn { font-size: 15px; padding: 11px 14px }
+  .media .sources, .media-nu .sources, .camera .commandes, .media .commandes, .media-nu .commandes { grid-template-columns: 1fr }
+}

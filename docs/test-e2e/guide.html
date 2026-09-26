@@ -378,6 +378,29 @@ says <code>Date</code>, and menu <code>Commandes</code> shows no order older tha
 <ul>
 <li class="chk"><input type="checkbox" data-k="p1/what-is-different-on-the-live-build/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
+<h3 id="after-the-wave-11-deploy-photos-files-and-the-opening-video">After the wave 11 deploy: photos, files and the opening video</h3>
+<p>Wave 11 (2026-09-26, <code>docs/wave11/medias.md</code>) changes every photo and file field and makes the
+opening video real. It is <strong>not on live yet</strong>: it arrives with the next deploy. Until then the steps
+read as written. After it, read the <code>Wave 11:</code> line of steps 13, 18, 23, 27, 28, 32, 33, 37, 39,
+45, 48 and 58 instead of their <code>Do</code>.</p>
+<ul>
+<li><strong>Every file field is three moves: choose, look, confirm.</strong> The step's label
+  (<code>Déposer la preuve de virement (PDF ou capture)</code>, <code>Prendre la photo du carton</code>,
+  <code>Uploader l'analyse</code>...) becomes a title above the buttons, no longer a button. The buttons are
+  <code>Prendre une photo</code> (the camera, in the page) and <code>Importer un fichier</code> (the file picker: on a
+  computer, use it with the test files). The chosen file is shown back: the photo, a video with its
+  controls, or a PDF's name and size with <code>ouvrir</code>. <strong>Nothing is stored until <code>Confirmer</code></strong>;
+  <code>Reprendre</code> drops the file and goes back to the buttons. After <code>Confirmer</code>, the chip appears as
+  before.</li>
+<li><strong>A wrong format or a file over 50 MB</strong> is refused as soon as it is chosen, with a red line under
+  the buttons (not a toast), for example
+  <code>Format non pris en charge : photo (JPEG, PNG, WebP, HEIC), vidéo (MP4, MOV, WebM) ou PDF.</code></li>
+<li><strong>Replacing</strong> (<code>Reprendre la photo</code>, <code>Remplacer</code>) opens the same buttons, plus <code>Annuler</code>.</li>
+<li><strong>The camera</strong> asks for the browser's permission the first time. If it is refused or missing,
+  the page says why in French and points to <code>Importer un fichier</code>.</li>
+<li><strong>On a phone</strong> the side menu keeps 150 px (<code>docs/gaps.md</code> P0-4), so on a 375 px screen the camera
+  view, the preview and the buttons are narrow until that is fixed.</li>
+</ul>
 <h3 id="accounts-and-how-to-switch">Accounts and how to switch</h3>
 <p>Six accounts: <code>lukasz</code>, <code>karol</code>, <code>lumecav</code>, <code>gauthier</code>, <code>jay</code>, <code>admin</code>. Each step says which
 <strong>role</strong> to log in as.</p>
@@ -767,7 +790,10 @@ two-factor prompt.
   <code>Vérifié</code> -&gt; <code>Payé</code>.
 - Negative checks: without a proof, the button's tooltip says
   <code>Actif seulement si la Preuve de virement est chargée</code>. Karol's <code>Retour</code> reads <code>Retour : payer</code>
-  and is <strong>enabled</strong> (no Slack): do not click it.<br><input type="checkbox" data-k="p1/step-13-marquer-comme-paye-role-karol/1"> Pass   <input class="note" placeholder="Notes"></p>
+  and is <strong>enabled</strong> (no Slack): do not click it.
+- Wave 11: in 3, <code>Déposer la preuve de virement (PDF ou capture)</code> is the title: click
+  <code>Importer un fichier</code>, pick <code>Preuve_virement_GV-2026-014.pdf</code>, check its name and size, click
+  <code>Confirmer</code>. The chip appears only then.<br><input type="checkbox" data-k="p1/step-13-marquer-comme-paye-role-karol/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="step-14-automatic-livraison-attendue-payment-7-days-role-karol-or-lukasz">Step 14 (automatic): Livraison attendue = payment + 7 days (role: Karol or Lukasz)</h3>
 <ul>
 <li>Do: look at the <code>Paiement</code> block and the kanban card.</li>
@@ -821,6 +847,8 @@ two-factor prompt.
 <li>Negative checks: Karol's <code>Retour</code> (<code>Retour : expedier</code>) is greyed out with
   <code>Impossible: un message Slack est parti</code>. If you skip this step, <code>Expédiée</code> turns grey with
   <code>sautée : colis reçu sans expédition marquée</code> once the parcel is linked at step 31.</li>
+<li>Wave 11: <code>Déposer une capture</code> is a title with <code>Prendre une photo</code> and <code>Importer un fichier</code>
+  under it; left empty here, as before.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-18-optional-in-the-spec-do-it-here-marquer-comme-expedie-role-karol/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="step-19-supplier-sends-the-invoice-role-none">Step 19: Supplier sends the invoice (role: none)</h3>
@@ -907,7 +935,10 @@ amount of the order in the production database.
   <code>Montant</code>, <code>Motif</code>, <code>Date</code>) with the row, and <code>Montant net : 6 500 €</code>. The Slack to #achats is
   information only: no task. The avoir file is not read by the OCR.
 - Negative checks: <code>Ajouter</code> without file or amount shows <code>Fichier et montant obligatoires.</code>.
-  Karol's <code>Retour</code> is refused (<code>Impossible: un message Slack est parti</code>).<br><input type="checkbox" data-k="p1/step-23-optional-add-an-avoir-role-karol/1"> Pass   <input class="note" placeholder="Notes"></p>
+  Karol's <code>Retour</code> is refused (<code>Impossible: un message Slack est parti</code>).
+- Wave 11: in 2, under the title <code>Déposer l'avoir (PDF ou photo)</code>, click <code>Importer un fichier</code>,
+  pick <code>Avoir_GreenValley_2026-014.pdf</code>, click <code>Confirmer</code> (the file counts only then), then fill
+  <code>Montant</code>, <code>Motif</code> and <code>Date</code>.<br><input type="checkbox" data-k="p1/step-23-optional-add-an-avoir-role-karol/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="step-24-delivery-late-retard-role-lukasz-or-karol">Step 24: Delivery late (Retard) (role: Lukasz or Karol)</h3>
 <ul>
 <li>Do (live): nothing to click. The orange <code>Retard N j</code> badge appears on the kanban card, and
@@ -961,7 +992,15 @@ amount of the order in the production database.
     <code>Reprendre la photo</code> is disabled (<code>Actif tant que la réception n'est pas reliée</code>).
 - Local: the button opens a row of canned names (<code>etiquette_green_valley.jpg</code>,
   <code>etiquette_alpine_hemp.jpg</code>, <code>etiquette_expediteur_inconnu.jpg</code>, <code>etiquette_floue.jpg</code>); chips
-  have no time stamp.<br><input type="checkbox" data-k="p1/step-27-photo-etiquette-dexpedition-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></p>
+  have no time stamp.
+- Wave 11: 1. Two buttons: <code>Prendre la Photo étiquette d'expédition</code> (camera in the page) and
+  <code>Importer un fichier</code> (pick <code>etiquette_floue.jpg</code>). The photo is shown back; <code>Confirmer</code> reads
+  it, then stores it (<code>Lecture en cours...</code>). 2. <code>Reprendre la photo</code> opens the same two buttons
+  (plus <code>Annuler</code>, which keeps the first photo); pick <code>etiquette_green_valley.jpg</code>, <code>Confirmer</code>.
+  Chips and Journal as above. <code>Mauvais_format.txt</code> gives the red line
+  <code>Format non pris en charge : photo (JPEG, PNG, WebP, HEIC), vidéo (MP4, MOV, WebM) ou PDF.</code>,
+  nothing read or stored. Reading service down: the photo stays on screen with the error under it
+  (no <code>réessayer</code> link any more): click <code>Confirmer</code> again, no retake needed.<br><input type="checkbox" data-k="p1/step-27-photo-etiquette-dexpedition-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="step-28-optional-colis-abime-role-lumecav">Step 28 (optional): Colis abîmé (role: LUMECAV)</h3>
 <ul>
 <li>Do (main path): leave the checkbox <code>Colis abîmé</code> unticked. To test it, use the samples parcel of
@@ -969,6 +1008,8 @@ amount of the order in the production database.
 <li>Expect: once ticked, the carton photo is mandatory: <code>Relier à une commande</code> and
   <code>Aucune commande</code> stay disabled until it is uploaded (tooltip <code>Photo du carton obligatoire</code>). No
   Slack at this point (matches spec).</li>
+<li>Wave 11: <code>Prendre la photo du carton</code> is the title: <code>Prendre une photo</code> or <code>Importer un fichier</code>
+  (<code>Photo_carton.jpg</code>), then <code>Confirmer</code>. The photo counts as uploaded only after <code>Confirmer</code>.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-28-optional-colis-abime-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="step-29-automatic-ai-reads-the-label-role-lumecav">Step 29 (automatic): AI reads the label (role: LUMECAV)</h3>
@@ -995,6 +1036,23 @@ amount of the order in the production database.
   <code>Lecture de la vidéo : simulation</code>). The video is still simulated on live.</li>
 <li>Negative checks: without the video, <code>Relier à une commande</code> and <code>Aucune commande</code> stay disabled
   with the tooltip <code>Vidéo d'ouverture d'abord</code>.</li>
+<li>Wave 11: the video is recorded for real.</li>
+<li>Do: click <code>Enregistrer la Vidéo</code>. The browser asks for the camera and microphone the first
+    time; then the camera view opens and recording starts at once, with a red dot, the time and
+    the size so far. There is no <code>Annuler</code> while recording. Film a few seconds, click
+    <code>Arrêter la Vidéo</code>. The video plays back in the page: check it, then click <code>Confirmer</code>
+    (<code>Envoi en cours...</code>, keep the page open). <code>Importer une vidéo</code> takes a clip filmed with the
+    phone's own camera app instead (50 MB at most, about 25 s of 1080p).</li>
+<li>Expect: toast <code>Vidéo d'ouverture enregistrée</code>; a chip
+    <code>YYYYMMDDhhmmss_video_YYYYMMDD-hhmmss.webm</code> (<code>.mp4</code> on an iPhone) with <code>lire</code>, which plays the
+    stored video in the page. Journal (<code>Objet</code> = the parcel): <code>Vidéo d'ouverture enregistrée</code>.</li>
+<li>Negative checks: <code>Reprendre</code> asks <code>Supprimer cette vidéo et recommencer ?</code> first. Clicking a
+    menu link while filming or before <code>Confirmer</code> asks
+    <code>Cette vidéo n'est pas encore enregistrée dans le CRM : en quittant la page, elle sera perdue. Quitter quand même ?</code>.
+    Microphone refused: the note <code>Micro refusé ou absent : la vidéo est enregistrée sans le son.</code></li>
+<li>The live REC-2026-001 recorded before the deploy keeps
+    <code>video_REC-2026-001.mp4 (simulation, aucun fichier)</code>, with no <code>lire</code>: there is no file behind
+    it, and it cannot be filmed again.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-33-video-douverture-the-spec-requires-it-before-linking-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="step-30-selection-de-la-reception-role-lumecav">Step 30: Sélection de la réception (role: LUMECAV)</h3>
@@ -1036,7 +1094,10 @@ amount of the order in the production database.
   <code>Évaluer les échantillons · REC-2026-002</code> (step 79, outside this part).
 - Negative checks: before the photo, <code>Corriger : il y a une commande</code> (step
   <code>Relier à une commande</code>) turns it back into a normal parcel. After the photo the parcel's blocks
-  are read-only.<br><input type="checkbox" data-k="p1/step-32-optional-detour-aucune-commande-a-samples-only-parcel-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></p>
+  are read-only.
+- Wave 11: the label photo as in step 27, the carton photo as in step 28, the video as in step 33.
+  In 3, under the title <code>Prendre les Photos échantillons</code>, <code>Prendre une photo</code> or
+  <code>Importer un fichier</code> (<code>Photo_echantillon_1.jpg</code>), then <code>Confirmer</code>.<br><input type="checkbox" data-k="p1/step-32-optional-detour-aucune-commande-a-samples-only-parcel-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="step-37-echantillons-dans-le-colis-role-lumecav">Step 37: Échantillons dans le colis ? (role: LUMECAV)</h3>
 <ul>
 <li>Do: page <code>Réception de commande REC-2026-001</code>, block <code>Échantillons dans le colis ?</code> (Parcours
@@ -1048,6 +1109,8 @@ amount of the order in the production database.
 <li>Expect: nothing on the products can be touched before this answer. With <code>oui</code>: toast
   <code>Échantillons : tâche dans le Mon poste de Lukasz</code>; tasks Lukasz
   <code>Échantillons dans le colis CMD-001</code>, LUMECAV <code>Évaluer les échantillons · REC-2026-001 CMD-001</code>.</li>
+<li>Wave 11: with <code>oui</code>, under the title <code>Prendre les Photos échantillons</code>, <code>Prendre une photo</code> or
+  <code>Importer un fichier</code> (<code>Photo_echantillon_2.jpg</code>), then <code>Confirmer</code>.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-37-echantillons-dans-le-colis-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="step-34-the-sorted-product-list-role-lumecav">Step 34: The sorted product list (role: LUMECAV)</h3>
@@ -1094,6 +1157,9 @@ amount of the order in the production database.
 <li>Expect: a chip and a <code>Remplacer</code> button. <code>Contrôler</code> becomes active on Amnesia (needs <code>présent</code>
   plus an analysis that is <code>Manquante</code>, or <code>Reçue OK</code> with a file). The analysis file is stored,
   not read by the OCR.</li>
+<li>Wave 11: <code>Uploader l'analyse</code> is the title: click <code>Importer un fichier</code> (or <code>Prendre une photo</code>
+  of a paper analysis), pick <code>Analyse_Amnesia.pdf</code>, check its name and size (<code>ouvrir</code> opens the
+  local copy), click <code>Confirmer</code>. <code>Remplacer</code> opens the same buttons, plus <code>Annuler</code>.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-39-upload-de-lanalyse-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="steps-40-to-52-on-the-main-order">Steps 40 to 52 on the main order</h3>
@@ -1221,6 +1287,9 @@ below.</p>
   <code>Prendre la Photo produit ouvert</code>, pick <code>Photo_produit_Amnesia.jpg</code>. Then click
   <code>Valider le contrôle qualité</code> (active once the photo exists).</li>
 <li>Expect: the photo chip, then the verdict (step 46).</li>
+<li>Wave 11: under the title <code>Prendre la Photo produit ouvert</code>, <code>Prendre une photo</code> or
+  <code>Importer un fichier</code> (<code>Photo_produit_Amnesia.jpg</code>), check the photo, <code>Confirmer</code>. Then
+  <code>Valider le contrôle qualité</code>.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-45-photo-produit-ouvert-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="step-46-automatic-verdict-pret-a-produire-role-lumecav">Step 46 (automatic): Verdict Prêt à produire (role: LUMECAV)</h3>
@@ -1252,6 +1321,9 @@ below.</p>
 <li>Negative checks: <code>Problème fournisseur</code> and <code>Retour fournisseur</code> need the <code>Commentaire</code> field
   (toast <code>Commentaire obligatoire</code>). <code>Corriger cette étape</code> stays available until labels are
   printed. LUMECAV cannot click the ruling buttons.</li>
+<li>Wave 11: the card's <code>Vidéo</code> line shows the stored video's name with <code>lire</code>, which plays the
+  opening video in the page before ruling. A parcel filmed before the deploy (the live
+  REC-2026-001) shows <code>video_REC-2026-001.mp4 (simulation, aucun fichier)</code> instead.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-48-detour-lukasz-tranche-le-litige-role-lukasz/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="step-49-automatic-grammage-sachet-role-lumecav">Step 49 (automatic): Grammage sachet (role: LUMECAV)</h3>
@@ -1333,6 +1405,8 @@ shown as <code>Nom à définir</code>, <code>Batch</code> N+1.</p>
   (<code>Photo_produit_Amnesia.jpg</code> for Amnesia).</li>
 <li>Expect: <strong>no <code>Valider le contrôle qualité</code> button here</strong> for a new product (matches spec): the
   page moves on to the characteristics.</li>
+<li>Wave 11: under the title <code>Prendre la Photo produit ouvert</code>, <code>Prendre une photo</code> or
+  <code>Importer un fichier</code> (<code>Photo_produit_LemonHaze.jpg</code>), check the photo, <code>Confirmer</code>.</li>
 <li class="chk"><input type="checkbox" data-k="p1/step-58-nouveau-produit-photo-produit-ouvert-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></li>
 </ul>
 <h3 id="step-59-caracteristiques-role-lumecav">Step 59: Caractéristiques (role: LUMECAV)</h3>
@@ -1498,7 +1572,8 @@ Réf. CBDOO, and the labels would print without one).</p>
 - <strong>Step 25:</strong> no missing-invoice reminder job; only the <code>Commande clôturée, facture manquante.</code>
   note on a closed order.
 - <strong>Steps 1, 11, 12, 17, 19, 51, 64, 70 (bagging):</strong> outside the CRM by design.
-- <strong>Opening video (step 33):</strong> still simulated on live (<code>Lecture de la vidéo : simulation</code>).
+- <strong>Opening video (step 33):</strong> still simulated on live (<code>Lecture de la vidéo : simulation</code>) until
+  the wave 11 deploy, which records it for real (step 33's <code>Wave 11:</code> line).
 - <strong>Slack:</strong> log-only on live; notification rows are written but nothing is delivered or printed.</p>
 <p>Behaves differently from the spec or from its own messages:
 - <strong>Steps 3, 4, 20, 27 (live):</strong> real OCR reads. Unreadable quote or label files are still

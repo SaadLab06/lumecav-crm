@@ -7,6 +7,7 @@ import { peutCorrigerLitige } from '@/domain/parcours';
 import { useAcces } from '@/lib/acces';
 import { useICorriger, useITrancher, useLitiges } from '@/hooks/reception';
 import type { LigneLitige } from '@/hooks/reception';
+import { VideoFichier } from './VideoOuverture';
 
 /**
  * I. Litiges. Port of `renderI`, mockup-v31-renders.js lines 546 to 565.
@@ -117,7 +118,7 @@ function CarteLitige({ x }: { x: LigneLitige }) {
         <KvLigne k="Photo produit ouvert">
           <span className="file">{l.photo_produit?.split('/').pop() ?? ''}</span>
         </KvLigne>
-        <KvLigne k="Vidéo">{r?.video ? <span className="file">{r.video}</span> : ''}</KvLigne>
+        <KvLigne k="Vidéo">{r?.video ? <VideoFichier video={r.video} /> : ''}</KvLigne>
         {l.commentaire_lukasz ? <KvLigne k="Commentaire Lukasz">{l.commentaire_lukasz}</KvLigne> : null}
         <KvLigne k="Fournisseur">{f?.nom ?? c.fournisseur_lu ?? ''}</KvLigne>
       </Kv>

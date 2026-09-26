@@ -8,6 +8,12 @@ Every French label in backticks below was checked against the React source (`src
 SQL functions in the database. Where the app differs from the spec, or a label could not be found, it is
 said plainly, and the full list is repeated at the end.
 
+> **Superseded for the file, photo and video steps.** Wave 11 (2026-09-26, `docs/wave11/medias.md`)
+> turns every file field into choose, look, `Confirmer` (`Prendre une photo` / `Importer un fichier`,
+> a preview, nothing stored before `Confirmer`) and records the step 33 opening video for real. For
+> steps 13, 18, 23, 27, 28, 32, 33, 37, 39, 45, 48 and 58, follow the `Wave 11:` lines of
+> `docs/test-e2e/parts/01-steps-1-70.md` (built into `docs/test-e2e/guide.html`) instead of this file.
+
 ---
 
 ## Before you start

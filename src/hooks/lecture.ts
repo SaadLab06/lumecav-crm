@@ -44,9 +44,10 @@ export function nomUnique(f: File, maintenant: Date = new Date()): File {
  * After a stored file's RPC failed. Only when PostgREST answered (the error has a code): the
  * transaction rolled back, so nothing points at the new object. A network failure may hide a
  * commit, and removing the object then would leave the column pointing at nothing. A refused
- * delete is ignored: the object is an orphan, not a loss.
+ * delete is ignored: the object is an orphan, not a loss. Also used by step 33's video
+ * (./video.ts).
  */
-async function retirerApresRefus(chemin: string, error: { code?: string; message: string }): Promise<never> {
+export async function retirerApresRefus(chemin: string, error: { code?: string; message: string }): Promise<never> {
   if (error.code) await storage.remove(chemin).catch(() => undefined);
   if (error.message.includes('MFA requise')) declencherStepUp();
   throw new Error(error.message);
