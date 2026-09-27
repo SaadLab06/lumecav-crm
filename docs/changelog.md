@@ -4,17 +4,13 @@ Received 2026-09-26, compared on 2026-09-27. Files: `pipeline-stock-v1-10.html` 
 columns) and `crm-stock-maquette-06.html` (5 screens), both in `docs/reference/sources/`.
 
 These are **new documents, not new versions** of the spec or the mockup. The pipeline's
-footer says it is read alongside the reception pipeline v2-58 "qu'elle ne modifie pas", and
-that it replaces a stock-v1-09 we never received. It rewrites the stock half of v2-58
-(phases D and E) on top of one rule: nobody edits stock, every event appends a row to
-Mouvements, stock is the sum of the rows, a mistake is fixed by an inverse row.
+footer says it is read alongside the reception pipeline v2-58. It rewrites the stock half
+of v2-58 (phases D and E) on top of one rule: nobody edits stock, every event appends a row
+to Mouvements, stock is the sum of the rows, a mistake is fixed by an inverse row.
 
-**Nothing here is decided yet.** The pipeline marks six places in red ("Change par rapport
-à la pipeline réception", columns 2, 3, 4, 7, 15, 17) as "à trancher par Lukasz avant de
-mettre à jour la v2-58". Until he rules, v2-58 stays the contract and the live code stays
-as it is.
-
-The footer also names the reception mockup as "v33". The latest we hold is maquette 31.
+**For stock, the stock pipeline is the contract** (decided 2026-09-27). Where it
+contradicts v2-58, it wins. The six red "Change par rapport à la pipeline réception" boxes
+(columns 2, 3, 4, 7, 15, 17) mark exactly those places.
 
 ## What changes against the live build
 

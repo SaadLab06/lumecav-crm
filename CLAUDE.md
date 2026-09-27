@@ -14,8 +14,11 @@ truth is two HTML documents from Lukasz (the owner), saved verbatim in the repo 
 |---|---|
 | `phase-a-crm-horizontal-v2-58-2.html` | The spec. A horizontal swimlane board: 116 numbered steps (one per grid column) x 10 actor lanes. This is the contract. |
 | `crm-lumecav-maquette-31.html` | A clickable mockup. Single-file vanilla JS, 21 screens keyed A to U, in-memory demo data, nothing persists. |
+| `pipeline-stock-v1-10.html` | The stock spec, same swimlane layout, 22 columns, fields 52 to 74. **Wins over v2-58 for stock** (phases D and E): one append-only Mouvements ledger, 13 movement types. |
+| `crm-stock-maquette-06.html` | The stock mockup: 5 screens (Stock, Mouvements, Scan, Mon poste, Simulations). All content is in its script. |
 
-Both are in French. Analysis output lives in `docs/`. Lukasz ships new numbered versions
+Also kept there, outside the CRM's scope: `table-export-etiquettes-lumecav-v1.html` (the
+production PC's "Étiquettes du jour" print button). All are in French. Analysis output lives in `docs/`. Lukasz ships new numbered versions
 regularly, so always confirm you are reading the highest version number present.
 `docs/changelog.md` tracks what changed between versions.
 
