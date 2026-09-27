@@ -24,13 +24,21 @@
  * through the whole pipeline by the Admin account, whose "Admin can click everything" rule
  * makes one session enough. afterAll removes every row the run created and puts the two id
  * counters back, so the database is left at the clean seeded baseline: CMD-2026-013 at
- * Expédié, 0 receptions, 99 sachets.
+ * Expédié, 0 receptions, the seeded sachets.
+ *
+ * Stock pipeline v10 (0725, 0726): a line that becomes Prêt à produire with its weight and its
+ * Réf. CBDOO writes one Réception row to the append-only ledger, and a correction writes the
+ * inverse row. So each correction below is also checked on the ledger: after the correction
+ * and Retour, the line counts exactly once, as it did before. Those rows point at the
+ * throwaway lines, so afterAll removes them first, under the one bypass the append-only
+ * trigger allows (a transaction-local app.purge = 'on', through the db container).
  *
  * The tests are ordered on purpose. Each one is the correction of the step the previous
  * ones reached, which is also the only way to reach it: this is a Parcours, one order
  * handled one step at a time.
  */
 
+import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const API = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.LUMECAV_API ?? 'http://127.0.0.1:54321';
@@ -101,6 +109,26 @@ async function ecrireService(chemin: string, corps: Rangee): Promise<void> {
 
 async function supprimer(chemin: string): Promise<void> {
   await fetch(`${API}/rest/v1/${chemin}`, { method: 'DELETE', headers: entetesService() });
+}
+
+/** The ledger rows of the throwaway lines: append-only, so only the purge bypass deletes them. */
+function purgerRegistre(lignes: string[]): void {
+  const ids = lignes.filter((l) => /^[0-9a-f-]{36}$/.test(l));
+  if (!ids.length) return;
+  execFileSync('docker', ['exec', '-i', 'supabase_db_Lumecav', 'psql', '-U', 'postgres', '-q', '-v', 'ON_ERROR_STOP=1'], {
+    input: `begin;
+      select set_config('app.purge', 'on', true);
+      delete from public.mouvement where ligne_id in (${ids.map((i) => `'${i}'`).join(',')});
+      commit;`,
+    encoding: 'utf8',
+  });
+}
+
+/** Signed grams of the Réception rows of one line, oldest first, and their net. */
+async function receptions(ligne: string): Promise<{ lignes: number[]; net: number }> {
+  const rows = await lire(`mouvement?select=quantite_g&type=eq.R%C3%A9ception&ligne_id=eq.${ligne}&order=n`);
+  const lignes = rows.map((r) => Number(r.quantite_g));
+  return { lignes, net: lignes.reduce((t, g) => t + g, 0) };
 }
 
 /** `version` is expected to move: see the file header. */
@@ -177,6 +205,7 @@ afterAll(async () => {
   // order then cascades to ligne and on to fiche_produit, which releases the ligne to
   // reception foreign key and lets the receptions go.
   await ecrireService(`reception?id=in.(${[rec1, rec2].filter(Boolean).join(',')})`, { cmd_id: null });
+  purgerRegistre([l1, l2, l3]);
   await supprimer(`commande?id=eq.${CMD}`);
   if (rec1) await supprimer(`reception?id=eq.${rec1}`);
   if (rec2) await supprimer(`reception?id=eq.${rec2}`);
@@ -367,6 +396,11 @@ describe('tranche réception (0300)', () => {
     await allerRetour(`ligne?select=*&id=eq.${l1}`, 'h_corriger_controle', { p_ligne_id: l1 });
   });
 
+  it('h_corriger_controle puis Retour : la ligne compte une fois au registre, comme avant', async () => {
+    // Validated (+1000), corrected (inverse -1000), the correction undone (+1000 again).
+    expect(await receptions(l1)).toEqual({ lignes: [1000, -1000, 1000], net: 1000 });
+  });
+
   it('i_corriger rend le verdict, litige_tranche_le et commentaire_lukasz', async () => {
     await rpc('g_presence', { p_ligne_id: l2, p_valeur: 'présent' });
     await rpc('g_analyse', { p_ligne_id: l2, p_valeur: 'Reçue OK' });
@@ -385,6 +419,11 @@ describe('tranche réception (0300)', () => {
     expect(avant.litige_tranche_le).not.toBeNull();
 
     await allerRetour(`ligne?select=*&id=eq.${l2}`, 'i_corriger', { p_ligne_id: l2 });
+  });
+
+  it('i_corriger puis Retour : la ligne tranchée compte une fois au registre, comme avant', async () => {
+    // Nothing while the dispute was open; ruled accepted (+1000), corrected, undone.
+    expect(await receptions(l2)).toEqual({ lignes: [1000, -1000, 1000], net: 1000 });
   });
 });
 
@@ -422,6 +461,13 @@ describe('tranche produits (0401)', () => {
     expect(sansVersion(await uneRangee(`ligne?select=*&id=eq.${l3}`))).toEqual(
       sansVersion(avantLigne),
     );
+  });
+
+  it('k_corriger_fiche puis Retour : la Réf. CBDOO rendue compte une fois au registre, sous PURPLE HAZE', async () => {
+    // No row before the name; named (+1000), the ref freed by the correction, given back by Retour.
+    expect(await receptions(l3)).toEqual({ lignes: [1000, -1000, 1000], net: 1000 });
+    const refs = await lire(`mouvement?select=ref_cbdoo&ligne_id=eq.${l3}`);
+    expect([...new Set(refs.map((r) => r.ref_cbdoo))]).toEqual(['PURPLE HAZE']);
   });
 
   it('k_corriger_fiche depuis Fiche rédigée', async () => {

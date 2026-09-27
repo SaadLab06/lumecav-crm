@@ -17,6 +17,11 @@
 --    views hidden without Stock (L), the retour_client task lien, a special bag never empty,
 --    Corriger reopens exactly the Oui's bags, the composition of the day is deterministic,
 --    the twin task closed whatever its title, a Retour of the QC writes the inverse row.
+-- 6. 0728 (wave 13.4 reviews): one answer per bag, two variations of one product, J0
+--    Réception rows, the variety lock, special bags at J0, formes per product, the SAV
+--    ticket and the Annulation cap, J0 lock order, pre-J0 answers, Réachat months, per
+--    variety correction, special label tasks, the 10 % banner, Box produit rupture tasks,
+--    unknown labels, the Box produit ID, the date a bag came local.
 --
 -- pg_temp.comme(role, sql) runs one statement as that seeded user (or the service role), the
 -- way PostgREST would, and returns its result as text; errors propagate. pg_temp.essai does
@@ -57,6 +62,21 @@ end $$;
 create function pg_temp.faire(p_role text, p_sql text) returns void language plpgsql as $$
 begin
   perform pg_temp.comme(p_role, p_sql);
+end $$;
+
+-- Like pg_temp.comme, but an error comes back as '<sqlstate>:<message>' instead of raising.
+create function pg_temp.valeur(p_role text, p_sql text) returns text language plpgsql as $$
+declare v_res text;
+begin
+  perform pg_temp.entrer(p_role);
+  begin
+    execute 'select ' || p_sql into v_res;
+  exception when others then
+    v_res := sqlstate || ':' || sqlerrm;
+  end;
+  perform set_config('role', 'none', true);
+  perform set_config('request.jwt.claims', '', true);
+  return v_res;
 end $$;
 
 create function pg_temp.essai(p_role text, p_sql text) returns text language plpgsql as $$
@@ -256,12 +276,28 @@ select is((select source || '/' || forme || '/' || auteur::text from public.mouv
 -- Columns 6 and 7: 3 bags emptied (Non, Non, Oui), small 20 g, trim 5 g.
 select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T10-37')$$);
 select pg_temp.faire('LUMECAV', $$public.m_repondre_non('T10-37')$$);
+select is(split_part(pg_temp.essai('LUMECAV', $$select public.m_repondre_non('T10-37')$$), ':', 1), 'P0002',
+  'H1: a second answer on the same bag is refused (Non twice)');
+select is((select count(*)::int from public.fin_de_sachet where sachet_id = 'T10-37'), 1, 'H1: one answer recorded');
 select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T10-38')$$);
 select pg_temp.faire('LUMECAV', $$public.m_repondre_non('T10-38')$$);
 select is((select count(*)::int from public.mouvement where ref_cbdoo = 'ZZ AMNESIA HAZE' and source = 'Scan'), 0,
   'col 6: Non writes no row');
 select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T10-39')$$);
 select pg_temp.faire('LUMECAV', $$public.m_repondre_oui('T10-39', 20, 5)$$);
+select is(split_part(pg_temp.essai('LUMECAV', $$select public.m_repondre_oui('T10-39', 20, 5)$$), ':', 1), 'P0002',
+  'H1: a second Oui on the same bag is refused');
+select is((select count(*)::int from public.mouvement where ref_cbdoo = 'ZZ AMNESIA HAZE' and source = 'Scan'), 3,
+  'H1: Small bud and Trim written once');
+select is((select array_agg(titre || ' | ' || ref || ' | ' || lien::text order by ref) from public.tache
+            where ouverte and pour = 'LUMECAV' and type = 'etiquette_speciale' and ref like 'ZZ AMNESIA HAZE-%'),
+  array['Imprimer et coller l''étiquette QR du sachet small bud de ZZ AMNESIA HAZE | ZZ AMNESIA HAZE-SM | {"arg": "ref:ZZ AMNESIA HAZE", "screen": "L"}',
+        'Imprimer et coller l''étiquette QR du sachet trim de ZZ AMNESIA HAZE | ZZ AMNESIA HAZE-TR | {"arg": "ref:ZZ AMNESIA HAZE", "screen": "L"}'],
+  'F4: a new special bag gives LUMECAV a label task');
+select pg_temp.faire('LUMECAV', format('public.q_tache_fait(%L)',
+  (select id from public.tache where ouverte and type = 'etiquette_speciale' and ref = 'ZZ AMNESIA HAZE-SM')));
+select is((select array_agg(ref::text) from public.tache where ouverte and type = 'etiquette_speciale' and ref like 'ZZ AMNESIA HAZE-%'),
+  array['ZZ AMNESIA HAZE-TR'], 'F4: Fait closes the label task');
 select is((select array_agg(type || ' ' || quantite_g || ' ' || forme order by n) from public.mouvement
             where ref_cbdoo = 'ZZ AMNESIA HAZE' and source = 'Scan'),
   array['Fin de sachet -30 big bud', 'Small bud 20 small bud', 'Trim 5 trim'],
@@ -371,9 +407,14 @@ create temp table avant_oui as
     from public.reference r where r.ref_cbdoo = 'ZZ AMNESIA HAZE';
 select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T10-40')$$);
 select pg_temp.faire('LUMECAV', $$public.m_repondre_oui('T10-40', 10, 2)$$);
+-- F3: another variety's bag is answered in between; the correction is per variety.
+select pg_temp.faire('LUMECAV', $$public.m_scan_local('T11-1')$$);
+select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T11-1')$$);
+select pg_temp.faire('LUMECAV', $$public.m_repondre_non('T11-1')$$);
 create temp table oui as select mouvements from public.fin_de_sachet where sachet_id = 'T10-40' and reponse = 'Oui';
 select is((select cardinality(mouvements) from oui), 3, 'Oui on T10-40: three rows written');
-select pg_temp.faire('LUMECAV', $$public.m_corriger_dernier_oui('T10-40')$$);
+select is(pg_temp.essai('LUMECAV', $$select public.m_corriger_dernier_oui('T10-40')$$), 'ok',
+  'F3: the Oui is corrected although another variety''s bag was answered since');
 select is((select count(*)::int from public.mouvement where inverse_de in (select unnest(mouvements) from oui)), 3,
   'Corriger: one inverse row per row of the Oui');
 select is((select count(*)::int from public.mouvement where n in (select unnest(mouvements) from oui)), 3,
@@ -484,6 +525,10 @@ values ('c0000000-0000-4000-8000-000000000007', 'CMD-TEST-V10', 'Sans sac', 2.5,
 -- a new product labelled before its name: its bag still carries no Réf. CBDOO
 insert into public.sachet (id, ligne_id, batch, n, total, poids_g, ref_cbdoo, qr, lieu)
 values ('T17-1', 'c0000000-0000-4000-8000-000000000008', 'T17', 1, 1, 500, null, 'QR-T17-1', 'Au box');
+update public.ligne set controle_le = '2026-09-19', photo_produit = 'p.jpg' where id = 'c0000000-0000-4000-8000-000000000007';
+-- M3: a special bag labelled and weighed at J0 (the J0 tool's contract) counts its weight.
+insert into public.sachet (id, ligne_id, batch, n, total, poids_g, ref_cbdoo, qr, imprime_le, lieu, special)
+values ('S-T2000', null, null, null, null, 42, 'ZZ AUTRE', 'S-T2000', '2026-09-20', 'En stock local', 'smallbud');
 select ok(app.j0_stock('2026-09-20', 'Lukasz') > 0, 'J0 replayed');
 select is((pg_temp.st('ZZ SANS SAC')).theorique_g, 2500, 'J0: a validated line without bags counts its 2.5 kg');
 select is((pg_temp.st('ZZ SANS SAC')).physique_g, 0, 'J0: no bag yet, physique catches up at the labels');
@@ -492,7 +537,127 @@ select is((pg_temp.st('ZZ NOMME')).theorique_g, 500, 'J0: a bag printed before t
 select is((select count(*)::int from public.v_stock where theorique_g <> physique_g
              and ref_cbdoo not in ('ZZ SANS SAC', 'ZZ NOUVEAU', 'ZZ NOMME', 'ZZ LITIGE')), 0,
   'J0: théorique = physique for every variety whose bags are all printed with their ref');
+select is((select type || ' ' || quantite_g || ' ' || reference from public.mouvement
+            where ligne_id = 'c0000000-0000-4000-8000-000000000007'),
+  'Réception 2500 J0 20/09/2026 · Batch T16', 'M1: J0 writes a Réception row tied to the line without bags');
+select pg_temp.faire('LUMECAV', $$public.h_corriger_controle('c0000000-0000-4000-8000-000000000007')$$);
+select is((pg_temp.st('ZZ SANS SAC')).theorique_g, 0, 'M1: Corriger le contrôle inverts the J0 Réception');
+select pg_temp.faire('LUMECAV', $$public.h_valider_controle('c0000000-0000-4000-8000-000000000007')$$);
+select is((pg_temp.st('ZZ SANS SAC')).theorique_g, 2500, 'M1: validated again, the line counts once');
+select is((pg_temp.st('ZZ AUTRE')).small_bud_g, 42, 'M3: a special bag labelled at J0 counts its weighed grams');
+select is((pg_temp.st('ZZ AMNESIA HAZE')).small_bud_g, 0,
+  'M3: an older special bag (cumulative deposit weight) is not counted at J0');
 rollback to savepoint j0_bis;
+release savepoint j0_bis;
+
+-- ===========================================================================================
+-- 6. 0728.
+-- ===========================================================================================
+
+-- H2: two variations of one product in one order both write; the same call twice writes once.
+select is(pg_temp.comme('service_role', $$public.vente_export('T48700',
+  '[{"id_woo":"T5102","variation_g":10,"quantite":1},{"id_woo":"T5102","variation_g":20,"quantite":1}]')$$)::jsonb,
+  '{"ecrites":2,"en_attente":0,"deja":0}'::jsonb, 'H2: two variations of one product, two lines');
+select is(pg_temp.comme('service_role', $$public.vente_export('T48700',
+  '[{"id_woo":"T5102","variation_g":10,"quantite":1},{"id_woo":"T5102","variation_g":20,"quantite":1}]')$$)::jsonb,
+  '{"ecrites":0,"en_attente":0,"deja":2}'::jsonb, 'H2: the same export twice writes once');
+select is((select -sum(quantite_g)::int from public.mouvement where reference = 'T48700'), 30, 'H2: 10 g + 20 g exported');
+
+-- M2: the single writer locks the variety's row until the end of the transaction.
+select ok(app.ecrire_mouvement('2026-09-20', 'ZZ VERROU', 'big bud', 5, 'Inventaire', 'Inventaire', 'x', 'Lukasz', 'verrou') is not null,
+  'M2: a row for ZZ VERROU');
+select is((select xmax::text from public.reference where ref_cbdoo = 'ZZ VERROU'), (txid_current() % 4294967296)::text,
+  'M2: the reference row is locked by this transaction');
+
+-- L1: the J0 lock is taken before the "already written" check.
+select ok((select strpos(prosrc, 'pg_advisory_xact_lock') < strpos(prosrc, 'J0 déjà écrit') from pg_proc
+            where oid = 'app.j0_stock'::regproc), 'L1: j0_stock locks before it checks');
+
+-- M6: an unknown Réf. CBDOO on a customer return.
+select is(split_part(pg_temp.essai('LUMECAV', $$select public.f_retour_client('T49000',
+  '[{"ref_cbdoo":"ZZ FANTOME","grammes":5,"revendable":true}]')$$), ':', 1), '22023', 'M6: unknown Réf. CBDOO refused');
+select is((select count(*)::int from public.reference where ref_cbdoo = 'ZZ FANTOME'), 0, 'M6: no phantom reference');
+
+-- M7: the formes a product holds.
+insert into public.reference (ref_cbdoo) values ('SMALL BUD ZZ'), ('TRIM ZZ');
+select is(pg_temp.essai('Karol', $$select public.n_ajouter_mouvement('TRIM ZZ', 'big bud', 10, 'x')$$),
+  '22023:Forme big bud impossible pour TRIM ZZ : un produit trim n''a que du trim', 'M7: Inventaire big bud on a Trim product refused');
+select is(pg_temp.essai('Karol', $$select public.n_ajouter_mouvement('SMALL BUD ZZ', 'trim', 10, 'fond')$$), 'ok',
+  'M7: trim on a Small bud product accepted');
+select is(pg_temp.essai('Karol', $$select public.n_ajouter_mouvement('ZZ AMNESIA HAZE', 'trim', 1, 'fond')$$), 'ok',
+  'M7: trim on a big bud variety accepted');
+select is(split_part(pg_temp.essai('service_role', $$select public.n_sav('Cadeau', 'SMALL BUD ZZ', 5, 'x', 'big bud')$$), ':', 1),
+  '22023', 'M7: SAV big bud on a Small bud product refused');
+select is(split_part(pg_temp.essai('LUMECAV', $$select public.f_retour_client('T49001',
+  '[{"ref_cbdoo":"TRIM ZZ","grammes":5,"revendable":true,"forme":"small bud"}]')$$), ':', 1), '22023',
+  'M7: a small bud return on a Trim product refused');
+
+-- M8: the SAV ticket writes once.
+create temp table tk as select pg_temp.comme('service_role', $$public.n_sav('Cadeau', 'ZZ AUTRE', 5, 'T-TK', null, 'TK-1')$$) as n1;
+select is(pg_temp.valeur('service_role', $$public.n_sav('Cadeau', 'ZZ AUTRE', 5, 'T-TK', null, 'TK-1')$$), (select n1 from tk),
+  'M8: a repeated ticket returns the same N° mouvement');
+select is((select count(*)::int from public.mouvement where ticket_sav = 'TK-1'), 1, 'M8: one row for the ticket');
+select is((select count(*)::int from public.instruction_expedition where commande = 'T-TK'), 1, 'M8: one CRM Expédition instruction');
+
+-- M8: an Annulation vente never exceeds what the order exported.
+select pg_temp.faire('service_role', $$public.vente_export('T48800', '[{"id_woo":"TZZ999","variation_g":30,"quantite":1}]')$$);
+select is(pg_temp.essai('service_role', $$select public.n_sav('Annulation vente', 'ZZ AUTRE', 20, 'T48800')$$), 'ok',
+  'M8: 20 g of 30 g cancelled');
+select is(split_part(pg_temp.essai('service_role', $$select public.n_sav('Annulation vente', 'ZZ AUTRE', 15, 'T48800')$$), ':', 1),
+  '55000', 'M8: 15 g more would exceed the 30 g exported');
+select is(pg_temp.essai('service_role', $$select public.n_sav('Annulation vente', 'ZZ AUTRE', 10, 'T48800')$$), 'ok',
+  'M8: the last 10 g are accepted');
+
+-- L2: an answer from before the variety's J0 cannot be corrected.
+insert into public.fin_de_sachet (ref_cbdoo, batch, sachet_id, date, qui, reponse, created_at)
+values ('GELATO', '137C', '137C-1', '2026-08-20', 'LUMECAV', 'Non', timestamptz '2026-08-20 08:00:00+00');
+select is(pg_temp.essai('LUMECAV', $$select public.m_corriger_dernier_oui('137C-1')$$),
+  '55000:Impossible : cette réponse date d''avant le J0 de la variété', 'L2: a pre-J0 answer is not corrected');
+
+-- F1: Réachat, months left to December counted with the current one (13 - month).
+select is((select distinct mois_restants from public.v_reachat), 4, 'F1: read on 20 September, 4 months left');
+
+-- F5: the 10 % rule shows in the Derniers sachets banner.
+select is((pg_temp.st('GELATO')).derniers_sachets, false, 'F5: GELATO, 10 bags, no banner');
+update public.reference set derniers_sachets_le = '2026-09-19' where ref_cbdoo = 'GELATO';
+select is((pg_temp.st('GELATO')).derniers_sachets, true, 'F5: the 10 % alert raises the banner');
+
+-- F6: a rupture puts every Box produit holding the variety in alert, for Karol and Lukasz.
+update public.reference set rupture_le = null, coupee_le = null where ref_cbdoo = 'ZZ AUTRE';
+select app.declencher_rupture('ZZ AUTRE', 'test');
+select is((select array_agg(pour::text || ' | ' || titre || ' | ' || lien::text order by pour::text) from public.tache
+            where ouverte and type = 'box_alerte' and ref = (select id from public.box_produit where id_woo = 'TBOX1')),
+  array['Karol | ZZ Box contient ZZ AUTRE, en rupture : retirer le Box du site ou changer sa composition | {"screen": "P"}',
+        'Lukasz | ZZ Box contient ZZ AUTRE, en rupture : retirer le Box du site ou changer sa composition | {"screen": "P"}'],
+  'F6: box_alerte for Karol and Lukasz');
+select pg_temp.faire('Karol', format('public.q_tache_fait(%L)',
+  (select id from public.tache where ouverte and pour = 'Karol' and type = 'box_alerte'
+    and ref = (select id from public.box_produit where id_woo = 'TBOX1'))));
+select is((select count(*)::int from public.tache where ouverte and type = 'box_alerte'
+            and ref = (select id from public.box_produit where id_woo = 'TBOX1')), 0, 'F6: the twins close together');
+
+-- F8: an unknown label is answered.
+select is(pg_temp.comme('LUMECAV', $$public.m_scan_local('INCONNU-1')$$)::jsonb,
+  '{"refus": true, "message": "Étiquette inconnue"}'::jsonb, 'F8: Au local, unknown label');
+select is(pg_temp.comme('LUMECAV', $$public.m_scan_vide('INCONNU-1')$$)::jsonb,
+  '{"refus": true, "message": "Étiquette inconnue"}'::jsonb, 'F8: Sachet vide, unknown label');
+
+-- F10: the ID produit WooCommerce of a Box produit.
+select is(split_part(pg_temp.essai('Karol', format('select public.p_box_id_woo(%L, %L)',
+  (select id from public.box_produit where id_woo = 'TBOX1'), 'T5102')), ':', 1), '23505', 'F10: an ID a variety carries is refused');
+select pg_temp.faire('Karol', format('public.p_box_id_woo(%L, %L)', (select id from public.box_produit where id_woo = 'TBOX1'), 'TBOX2'));
+select is((select count(*)::int from public.box_produit where id_woo = 'TBOX2'), 1, 'F10: the Box produit carries the new ID');
+select pg_temp.faire('Karol', 'public.retour()');
+select is((select count(*)::int from public.box_produit where id_woo = 'TBOX1'), 1, 'F10: Retour puts the previous ID back');
+select is(split_part(pg_temp.essai('Karol', $$select public.l_id_woo('ZZ RESTE', 'TBOX1')$$), ':', 1), '23505',
+  'l_id_woo refuses an ID a Box produit carries');
+
+-- F11: the date a bag came local, and its undo.
+select pg_temp.faire('LUMECAV', $$public.m_scan_local('T11-2')$$);
+select is((select lieu || ' ' || local_le from public.sachet where id = 'T11-2'), 'En stock local 2026-09-20', 'F11: local_le set');
+select pg_temp.faire('LUMECAV', 'public.retour()');
+select is((select lieu || ' ' || coalesce(local_le::text, '-') from public.sachet where id = 'T11-2'), 'Au box -',
+  'F11: Retour clears local_le');
 
 -- The real clock refuses the simulation callers, never the service role.
 update app.horloge set reel = true;

@@ -3,7 +3,10 @@
  *
  * Migration 0706: screen M's "Annuler le dernier scan" (public.m_annuler_dernier, mockup
  * A.mAnnulerDernier) and screen L's "Annulée sur le site" (public.l_vente_annuler, mockup
- * A.lVenteAnnuler). Migration 0708: "Corriger la réponse Oui / Non"
+ * A.lVenteAnnuler). Stock pipeline v10 (0726) dropped l_vente_annuler: a cancelled order is
+ * now an "Annulation vente" row that Jay's CRM SAV writes through public.n_sav (column 9),
+ * tested at the end of this file and in tests/stock.test.ts. Migration 0708: "Corriger la
+ * réponse Oui / Non"
  * (public.m_corriger_dernier_oui, mockup A.mCorrigerFin) keeps the bag empty and asks
  * the question again. That block lives here, not in its own file, because both RPCs
  * check "nothing else scanned since" against the whole table, and vitest runs files in
@@ -20,6 +23,7 @@
  * the seeded baseline.
  */
 
+import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const API = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.LUMECAV_API ?? 'http://127.0.0.1:54321';
@@ -32,7 +36,6 @@ type Rangee = Record<string, unknown>;
 
 const jetons: Record<string, string> = {};
 let sachets: Rangee[] = [];
-let vente: Rangee | null = null;
 let journalAvant = 0;
 let actionLogAvant = 0;
 let finsAvant: string[] = [];
@@ -109,7 +112,6 @@ beforeAll(async () => {
     'sachet?select=id,lieu,vide_le,ferme_oui,version&lieu=eq.En%20stock%20local&special=is.null&ref_cbdoo=not.is.null&order=id&limit=3',
   );
   if (sachets.length < 3) throw new Error('Il faut trois sachets En stock local dans la graine.');
-  vente = (await lire('vente?select=id,etat&etat=eq.enregistr%C3%A9e&order=date.desc,id&limit=1'))[0] ?? null;
 
   journalAvant = Number((await lire('journal?select=id&order=id.desc&limit=1'))[0]?.id ?? 0);
   actionLogAvant = Number((await lire('action_log?select=id&order=id.desc&limit=1'))[0]?.id ?? 0);
@@ -119,7 +121,6 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!jetons.LUMECAV) return;
   for (const s of sachets) await ecrireService(`sachet?id=eq.${String(s.id)}`, s);
-  if (vente) await ecrireService(`vente?id=eq.${String(vente.id)}`, { etat: vente.etat });
   const gardeFins = finsAvant.length ? `id=not.in.(${finsAvant.join(',')})` : 'id=not.is.null';
   await supprimer(`fin_de_sachet?${gardeFins}`);
   await supprimer(`journal?id=gt.${journalAvant}`);
@@ -188,17 +189,72 @@ describe('m_corriger_dernier_oui', () => {
   });
 });
 
-describe('l_vente_annuler', () => {
-  it('marks a recorded sale annulée, once', async () => {
-    if (!vente) throw new Error('Aucune vente enregistrée dans la graine.');
-    expect(await rpc('Karol', 'l_vente_annuler', { p_vente_id: vente.id })).toBeNull();
-    const [v] = await lire(`vente?select=etat&id=eq.${String(vente.id)}`);
-    expect(v).toEqual({ etat: 'annulée' });
-    expect(await rpc('Karol', 'l_vente_annuler', { p_vente_id: vente.id })).toMatch(/pas enregistrée/);
+/*
+ * "Annulée sur le site" in v10: Jay cancels in the CRM SAV, n_sav writes Annulation vente (+),
+ * only for an order already exported (pipeline column 9). The two cases below run in a
+ * transaction that is rolled back (psql through the db container), so nothing is left behind.
+ */
+function psqlAnnule(corps: string): string[] {
+  const sortie = execFileSync(
+    'docker',
+    ['exec', '-i', 'supabase_db_Lumecav', 'psql', '-U', 'postgres', '-d', 'postgres', '-tA', '-q', '-v', 'ON_ERROR_STOP=1'],
+    { input: `begin;\n${corps}\nrollback;\n`, encoding: 'utf8' },
+  );
+  return sortie.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('R:')).map((l) => l.slice(2));
+}
+
+/** One statement as the service role (the future n8n webhook); its result or ERR:<sqlstate>. */
+const COMME_SERVICE = `
+create function pg_temp.service(p_sql text) returns text language plpgsql as $f$
+declare v text;
+begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform set_config('role', 'service_role', true);
+  begin
+    execute p_sql into v;
+  exception when others then
+    v := 'ERR:' || sqlstate;
+  end;
+  perform set_config('role', 'none', true);
+  perform set_config('request.jwt.claims', '', true);
+  return v;
+end $f$;`;
+
+describe('Annulation vente (n_sav), successeur de l_vente_annuler', () => {
+  it("l_vente_annuler n'existe plus", async () => {
+    expect(await rpc('Karol', 'l_vente_annuler', { p_vente_id: '00000000-0000-4000-8000-000000000000' })).toMatch(/l_vente_annuler/);
   });
 
-  it('refuses a role without the right to modify screen L', async () => {
-    if (!vente) throw new Error('Aucune vente enregistrée dans la graine.');
-    expect(await rpc('Gauthier', 'l_vente_annuler', { p_vente_id: vente.id })).toMatch(/Réservé à Stock/);
+  it('refuses a role without the right to modify screen N (Mouvements)', async () => {
+    expect(await rpc('Gauthier', 'n_sav', { p_type: 'Annulation vente', p_ref: 'AMNESIA', p_grammes: 10, p_reference: '48211' }))
+      .toMatch(/Réservé à Mouvements/);
+  });
+
+  it('annule une commande exportée : + les grammes de la vente', () => {
+    const r = psqlAnnule(`${COMME_SERVICE}
+      select 'R:export=' || pg_temp.service($q$select public.vente_export('ZV-ANNUL', '[{"id_woo":"5103","variation_g":10,"quantite":1}]')::text$q$);
+      select 'R:annul=' || (pg_temp.service($q$select public.n_sav('Annulation vente', 'ZKITTLEZ', 10, 'ZV-ANNUL')::text$q$) ~ '^[0-9]+$');
+      select 'R:net=' || sum(quantite_g) from public.mouvement where reference = 'ZV-ANNUL';`);
+    expect(r).toEqual(['export={"deja": 0, "ecrites": 1, "en_attente": 0}', 'annul=true', 'net=0']);
+  });
+
+  // Finding F1 (docs/wave13/13.2b-tests.md), closed by 0728 (M8): what an order cancels, per
+  // variety and forme, is capped at what that order exported, so the v2-58 guard "a sale is
+  // cancelled once" holds again.
+  it("refuse une deuxième annulation de la même commande (une vente s'annule une fois)", () => {
+    const r = psqlAnnule(`${COMME_SERVICE}
+      select pg_temp.service($q$select public.vente_export('ZV-ANNUL', '[{"id_woo":"5103","variation_g":10,"quantite":1}]')::text$q$);
+      select pg_temp.service($q$select public.n_sav('Annulation vente', 'ZKITTLEZ', 10, 'ZV-ANNUL')::text$q$);
+      select 'R:deuxieme=' || pg_temp.service($q$select public.n_sav('Annulation vente', 'ZKITTLEZ', 10, 'ZV-ANNUL')::text$q$);
+      select 'R:net=' || sum(quantite_g) from public.mouvement where reference = 'ZV-ANNUL';`);
+    expect(r).toEqual(['deuxieme=ERR:55000', 'net=0']);
+  });
+
+  it('refuse une annulation plus grande que la vente exportée (15 g sur 10 g)', () => {
+    const r = psqlAnnule(`${COMME_SERVICE}
+      select pg_temp.service($q$select public.vente_export('ZV-ANNUL', '[{"id_woo":"5103","variation_g":10,"quantite":1}]')::text$q$);
+      select 'R:trop=' || pg_temp.service($q$select public.n_sav('Annulation vente', 'ZKITTLEZ', 15, 'ZV-ANNUL')::text$q$);
+      select 'R:net=' || sum(quantite_g) from public.mouvement where reference = 'ZV-ANNUL';`);
+    expect(r).toEqual(['trop=ERR:55000', 'net=-10']);
   });
 });

@@ -32,6 +32,8 @@ let lumecav = '';
 let gauthier = '';
 let rec = '';
 let journalAvant = 0;
+/** Set once the watermarks are read: afterAll cleans up only then. */
+let filigranes = false;
 let actionLogAvant = 0;
 let compteurAvant: Rangee[] = [];
 const deposes: string[] = [];
@@ -100,6 +102,7 @@ beforeAll(async () => {
   const a = await lire('action_log?select=id&order=id.desc&limit=1');
   actionLogAvant = Number(a[0]?.id ?? 0);
   compteurAvant = await lire('reception_seq?select=*');
+  filigranes = true;
 
   const cree = await appel(lumecav, 'f_nouvelle');
   if (!cree.ok) throw new Error(`f_nouvelle refusée : ${cree.corps}`);
@@ -107,6 +110,9 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
+  // Without its watermarks (the stack refused the sign-in), the cleanup below would delete
+  // every journal and action_log row, the seeded ones included.
+  if (!filigranes) return;
   if (deposes.length) {
     await fetch(`${API}/storage/v1/object/fichiers`, {
       method: 'DELETE',

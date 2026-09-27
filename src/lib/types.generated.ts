@@ -186,6 +186,7 @@ export type Database = {
           id: string
           lignes: Json | null
           par: Database["public"]["Enums"]["role_app"] | null
+          seq: number
         }
         Insert: {
           box_produit_id: string
@@ -194,6 +195,7 @@ export type Database = {
           id?: string
           lignes?: Json | null
           par?: Database["public"]["Enums"]["role_app"] | null
+          seq?: never
         }
         Update: {
           box_produit_id?: string
@@ -202,6 +204,7 @@ export type Database = {
           id?: string
           lignes?: Json | null
           par?: Database["public"]["Enums"]["role_app"] | null
+          seq?: never
         }
         Relationships: [
           {
@@ -490,13 +493,19 @@ export type Database = {
           batch: string | null
           created_at: string
           date: string | null
+          demarrage: boolean
           ecart_g: number | null
           id: string
+          j0_avant: boolean | null
+          le_avant: string | null
+          mouvements: number[] | null
           qui: Database["public"]["Enums"]["role_app"] | null
           ref_cbdoo: string | null
           reponse: string | null
           sachet_id: string | null
           sachets: number | null
+          sachets_fermes: string[] | null
+          seq_avant: number | null
           small_g: number | null
           trim_g: number | null
         }
@@ -505,13 +514,19 @@ export type Database = {
           batch?: string | null
           created_at?: string
           date?: string | null
+          demarrage?: boolean
           ecart_g?: number | null
           id?: string
+          j0_avant?: boolean | null
+          le_avant?: string | null
+          mouvements?: number[] | null
           qui?: Database["public"]["Enums"]["role_app"] | null
           ref_cbdoo?: string | null
           reponse?: string | null
           sachet_id?: string | null
           sachets?: number | null
+          sachets_fermes?: string[] | null
+          seq_avant?: number | null
           small_g?: number | null
           trim_g?: number | null
         }
@@ -520,13 +535,19 @@ export type Database = {
           batch?: string | null
           created_at?: string
           date?: string | null
+          demarrage?: boolean
           ecart_g?: number | null
           id?: string
+          j0_avant?: boolean | null
+          le_avant?: string | null
+          mouvements?: number[] | null
           qui?: Database["public"]["Enums"]["role_app"] | null
           ref_cbdoo?: string | null
           reponse?: string | null
           sachet_id?: string | null
           sachets?: number | null
+          sachets_fermes?: string[] | null
+          seq_avant?: number | null
           small_g?: number | null
           trim_g?: number | null
         }
@@ -559,6 +580,30 @@ export type Database = {
           id?: string
           nom?: string
           tel?: string | null
+        }
+        Relationships: []
+      }
+      instruction_expedition: {
+        Row: {
+          commande: string | null
+          created_at: string
+          date: string
+          id: string
+          message: string
+        }
+        Insert: {
+          commande?: string | null
+          created_at?: string
+          date: string
+          id?: string
+          message: string
+        }
+        Update: {
+          commande?: string | null
+          created_at?: string
+          date?: string
+          id?: string
+          message?: string
         }
         Relationships: []
       }
@@ -782,6 +827,89 @@ export type Database = {
       }
       mouvement: {
         Row: {
+          auteur: Database["public"]["Enums"]["acteur"]
+          commentaire: string | null
+          created_at: string
+          date: string
+          forme: string
+          inverse_de: number | null
+          ligne_id: string | null
+          n: number
+          quantite_g: number
+          ref_cbdoo: string
+          reference: string | null
+          sachet_id: string | null
+          source: string
+          ticket_sav: string | null
+          type: string
+        }
+        Insert: {
+          auteur: Database["public"]["Enums"]["acteur"]
+          commentaire?: string | null
+          created_at?: string
+          date: string
+          forme: string
+          inverse_de?: number | null
+          ligne_id?: string | null
+          n?: never
+          quantite_g: number
+          ref_cbdoo: string
+          reference?: string | null
+          sachet_id?: string | null
+          source: string
+          ticket_sav?: string | null
+          type: string
+        }
+        Update: {
+          auteur?: Database["public"]["Enums"]["acteur"]
+          commentaire?: string | null
+          created_at?: string
+          date?: string
+          forme?: string
+          inverse_de?: number | null
+          ligne_id?: string | null
+          n?: never
+          quantite_g?: number
+          ref_cbdoo?: string
+          reference?: string | null
+          sachet_id?: string | null
+          source?: string
+          ticket_sav?: string | null
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mouvement_inverse_de_fkey"
+            columns: ["inverse_de"]
+            isOneToOne: true
+            referencedRelation: "mouvement"
+            referencedColumns: ["n"]
+          },
+          {
+            foreignKeyName: "mouvement_ligne_id_fkey"
+            columns: ["ligne_id"]
+            isOneToOne: false
+            referencedRelation: "ligne"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mouvement_ligne_id_fkey"
+            columns: ["ligne_id"]
+            isOneToOne: false
+            referencedRelation: "ligne_lisible"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mouvement_sachet_id_fkey"
+            columns: ["sachet_id"]
+            isOneToOne: false
+            referencedRelation: "sachet"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mouvement_v58: {
+        Row: {
           batch: string | null
           col: string | null
           commentaire: string | null
@@ -828,7 +956,7 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "mouvement_sachet_id_fkey"
+            foreignKeyName: "mouvement_v58_sachet_id_fkey"
             columns: ["sachet_id"]
             isOneToOne: false
             referencedRelation: "sachet"
@@ -1088,49 +1216,103 @@ export type Database = {
           a_recommander_le: string | null
           coupee_le: string | null
           created_at: string
+          dernier_oui_j0: boolean
           dernier_oui_le: string | null
           dernier_oui_seq: number
           derniers_sachets_le: string | null
           emplacement: string | null
+          id_woo: string | null
           option_small_bud: string | null
           promo: boolean
           ref_cbdoo: string
           relance_ramener_le: string | null
           remise_en_ligne_le: string | null
           rupture_le: string | null
+          taux_recommande: number | null
           version: number
         }
         Insert: {
           a_recommander_le?: string | null
           coupee_le?: string | null
           created_at?: string
+          dernier_oui_j0?: boolean
           dernier_oui_le?: string | null
           dernier_oui_seq?: number
           derniers_sachets_le?: string | null
           emplacement?: string | null
+          id_woo?: string | null
           option_small_bud?: string | null
           promo?: boolean
           ref_cbdoo: string
           relance_ramener_le?: string | null
           remise_en_ligne_le?: string | null
           rupture_le?: string | null
+          taux_recommande?: number | null
           version?: number
         }
         Update: {
           a_recommander_le?: string | null
           coupee_le?: string | null
           created_at?: string
+          dernier_oui_j0?: boolean
           dernier_oui_le?: string | null
           dernier_oui_seq?: number
           derniers_sachets_le?: string | null
           emplacement?: string | null
+          id_woo?: string | null
           option_small_bud?: string | null
           promo?: boolean
           ref_cbdoo?: string
           relance_ramener_le?: string | null
           remise_en_ligne_le?: string | null
           rupture_le?: string | null
+          taux_recommande?: number | null
           version?: number
+        }
+        Relationships: []
+      }
+      retour_attendu: {
+        Row: {
+          commande: string
+          date: string
+          par: Database["public"]["Enums"]["acteur"] | null
+        }
+        Insert: {
+          commande: string
+          date: string
+          par?: Database["public"]["Enums"]["acteur"] | null
+        }
+        Update: {
+          commande?: string
+          date?: string
+          par?: Database["public"]["Enums"]["acteur"] | null
+        }
+        Relationships: []
+      }
+      retour_client: {
+        Row: {
+          commande: string
+          created_at: string
+          date: string
+          id: string
+          lignes: Json
+          par: Database["public"]["Enums"]["acteur"] | null
+        }
+        Insert: {
+          commande: string
+          created_at?: string
+          date: string
+          id?: string
+          lignes: Json
+          par?: Database["public"]["Enums"]["acteur"] | null
+        }
+        Update: {
+          commande?: string
+          created_at?: string
+          date?: string
+          id?: string
+          lignes?: Json
+          par?: Database["public"]["Enums"]["acteur"] | null
         }
         Relationships: []
       }
@@ -1144,6 +1326,7 @@ export type Database = {
           imprime_le: string | null
           lieu: string
           ligne_id: string | null
+          local_le: string | null
           n: number | null
           plan_id: string | null
           poids_g: number
@@ -1165,6 +1348,7 @@ export type Database = {
           imprime_le?: string | null
           lieu: string
           ligne_id?: string | null
+          local_le?: string | null
           n?: number | null
           plan_id?: string | null
           poids_g: number
@@ -1186,6 +1370,7 @@ export type Database = {
           imprime_le?: string | null
           lieu?: string
           ligne_id?: string | null
+          local_le?: string | null
           n?: number | null
           plan_id?: string | null
           poids_g?: number
@@ -1269,7 +1454,57 @@ export type Database = {
         }
         Relationships: []
       }
-      vente: {
+      vente_exportee: {
+        Row: {
+          box_produit_id: string | null
+          commande: string
+          created_at: string
+          date: string
+          id: string
+          id_woo: string
+          option: string | null
+          quantite: number
+          ref_cbdoo: string | null
+          statut: string
+          variation_g: number | null
+        }
+        Insert: {
+          box_produit_id?: string | null
+          commande: string
+          created_at?: string
+          date: string
+          id?: string
+          id_woo: string
+          option?: string | null
+          quantite?: number
+          ref_cbdoo?: string | null
+          statut: string
+          variation_g?: number | null
+        }
+        Update: {
+          box_produit_id?: string | null
+          commande?: string
+          created_at?: string
+          date?: string
+          id?: string
+          id_woo?: string
+          option?: string | null
+          quantite?: number
+          ref_cbdoo?: string | null
+          statut?: string
+          variation_g?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vente_exportee_box_produit_id_fkey"
+            columns: ["box_produit_id"]
+            isOneToOne: false
+            referencedRelation: "box_produit"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vente_v58: {
         Row: {
           box_produit_id: string | null
           created_at: string
@@ -1311,7 +1546,7 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "vente_box_produit_id_fkey"
+            foreignKeyName: "vente_v58_box_produit_id_fkey"
             columns: ["box_produit_id"]
             isOneToOne: false
             referencedRelation: "box_produit"
@@ -1661,12 +1896,51 @@ export type Database = {
           },
         ]
       }
-      v_stock_ref: {
+      v_reachat: {
         Row: {
-          box_g: number | null
-          local_g: number | null
+          a_racheter_g: number | null
+          categorie: string | null
+          mois_restants: number | null
+          necessaire_g: number | null
+          physique_g: number | null
           ref_cbdoo: string | null
-          total_g: number | null
+          taux_recommande: number | null
+          transit_g: number | null
+          vendus_mois_g: number | null
+        }
+        Relationships: []
+      }
+      v_stock: {
+        Row: {
+          a_ramener: boolean | null
+          a_recommander: boolean | null
+          a_risque: boolean | null
+          batches: string[] | null
+          box_g: number | null
+          categorie: string | null
+          dernier_oui_j0: boolean | null
+          dernier_oui_le: string | null
+          derniers_sachets: boolean | null
+          ecart_g: number | null
+          en_rupture: boolean | null
+          forme: string | null
+          id_woo: string | null
+          jours_restants: number | null
+          local_g: number | null
+          nb_box: number | null
+          nb_local: number | null
+          nb_vide: number | null
+          option_small_bud: string | null
+          physique_g: number | null
+          ref_cbdoo: string | null
+          rupture_estimee_le: string | null
+          rupture_le: string | null
+          small_bud_g: number | null
+          sorties_depuis_oui_g: number | null
+          theorique_g: number | null
+          trim_g: number | null
+          vendables_g: number | null
+          vitesse_g_jour: number | null
         }
         Relationships: []
       }
@@ -1942,6 +2216,13 @@ export type Database = {
         }
         Returns: undefined
       }
+      f_retour_client: {
+        Args: {
+          p_commande: string
+          p_lignes: Json
+        }
+        Returns: undefined
+      }
       f_video: {
         Args: {
           p_reception_id: string
@@ -2069,6 +2350,10 @@ export type Database = {
           p_ligne_id: string
         }
         Returns: undefined
+      }
+      horloge_reelle: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
       }
       i_corriger: {
         Args: {
@@ -2232,6 +2517,13 @@ export type Database = {
         }
         Returns: undefined
       }
+      l_id_woo: {
+        Args: {
+          p_ref: string
+          p_id_woo: string
+        }
+        Returns: number
+      }
       l_option_small_bud_creee: {
         Args: {
           p_ref: string
@@ -2271,9 +2563,18 @@ export type Database = {
         }
         Returns: undefined
       }
-      l_vente_annuler: {
+      l_sac_entame: {
         Args: {
-          p_vente_id: string
+          p_ref: string
+          p_poids: number
+          p_sachet_id: string
+        }
+        Returns: undefined
+      }
+      l_taux_recommande: {
+        Args: {
+          p_ref: string
+          p_taux: number
         }
         Returns: undefined
       }
@@ -2338,29 +2639,28 @@ export type Database = {
       n_ajouter_mouvement: {
         Args: {
           p_ref: string
-          p_type: string
+          p_forme: string
           p_grammes: number
           p_commentaire: string
+        }
+        Returns: number
+      }
+      n_annoncer_retour: {
+        Args: {
+          p_commande: string
         }
         Returns: undefined
       }
       n_sav: {
         Args: {
-          p_ref: string
           p_type: string
-          p_grammes: number
-          p_reference_client: string
-        }
-        Returns: undefined
-      }
-      n_sav_impl: {
-        Args: {
           p_ref: string
-          p_type: string
           p_grammes: number
-          p_reference_client: string
+          p_reference: string
+          p_forme?: string
+          p_ticket?: string
         }
-        Returns: undefined
+        Returns: number
       }
       o_ajouter_nom: {
         Args: {
@@ -2386,6 +2686,13 @@ export type Database = {
       o_retirer_nom: {
         Args: {
           p_nom_id: string
+        }
+        Returns: undefined
+      }
+      p_box_id_woo: {
+        Args: {
+          p_box_id: string
+          p_id_woo: string
         }
         Returns: undefined
       }
@@ -2507,27 +2814,12 @@ export type Database = {
         }
         Returns: undefined
       }
-      vente_webhook: {
+      vente_export: {
         Args: {
-          p_num_site: string
-          p_ref_cbdoo: string
-          p_grammes: number
-          p_id_woo?: string
-          p_option_vente?: string
-          p_box_produit_id?: string
+          p_commande: string
+          p_lignes: Json
         }
-        Returns: undefined
-      }
-      vente_webhook_impl: {
-        Args: {
-          p_num_site: string
-          p_ref_cbdoo: string
-          p_grammes: number
-          p_id_woo?: string
-          p_option_vente?: string
-          p_box_produit_id?: string
-        }
-        Returns: undefined
+        Returns: Json
       }
       verifier_cloture: {
         Args: {

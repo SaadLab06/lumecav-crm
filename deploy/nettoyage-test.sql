@@ -41,7 +41,8 @@
 --                   names exactly these references (refs)
 --   nom_propose     names created for a test line ('proposé par LUMECAV'); a name from
 --                   Gauthier's list attached to a test batch is FREED (batch back to null)
---   tache           Mon poste tasks of those orders, parcels, lines or test-only references
+--   tache           Mon poste tasks of those orders, parcels, lines or test-only references,
+--                   and the label tasks of targeted special bags
 --   notification    outbox rows of those orders, parcels or lines
 --   journal         rows of those orders, parcels or lines, 'Sachet <id>' rows of the
 --                   targeted bags, 'Stock <ref>' rows of test-only references, and
@@ -306,6 +307,8 @@ begin
   t_tache := array(select id::text from public.tache
                     where cmd_id = any(t_commande) or reception_id = any(t_reception)
                        or ligne_id::text = any(t_ligne) or ref = any(v_refs_test)
+                       -- 0728: the label task of a special bag carries the bag id
+                       or (type = 'etiquette_speciale' and ref = any(t_sachet))
                     order by 1);
   t_notif := array(select id::text from public.notification
                     where cmd_id = any(t_commande) or reception_id = any(t_reception) or ligne_id::text = any(t_ligne)

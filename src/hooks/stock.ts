@@ -4,43 +4,20 @@ import { supabase } from '@/lib/supabase';
 import { invaliderParcours } from './transverse';
 import type { Categorie } from '@/domain/constants';
 import { GRAMMAGE } from '@/domain/constants';
-import {
-  alertesFinVariete,
-  ventesDepuisOui,
-  aRamener as calculerARamener,
-  compositionActive,
-  fermetureGroupe,
-  repartitionProposee,
-  ruptureEstimee,
-  stockParRef,
-  vendable,
-} from '@/domain/stock';
-import type {
-  CompositionDatee,
-  DernierOui,
-  MouvementStock,
-  ResultatAlerteFinVariete,
-  SachetVendable,
-  VenteStock,
-} from '@/domain/stock';
+import { compositionActive, repartitionProposee } from '@/domain/stock';
+import type { CompositionDatee } from '@/domain/stock';
 import { CLE_AUJOURDHUI, useAujourdhui } from './horloge';
 
 /**
- * Data access for screens L, M, N, P (steps 94 to 116).
+ * Data access for screens L, M, N, P and the "Retour client" block of F (stock pipeline v10,
+ * mockup 06).
  *
- * Every derived number (local/box grams, vendable, rupture estimate, the two "fin de
- * variété" triggers, the local/box split proposal) is computed here, in the browser, by
- * the dependency free functions in `src/domain/stock.ts`, from plain rows read through
- * ordinary `supabase-js` queries. This mirrors PLAN.md section 0's architecture: one pure
- * implementation, usable from the browser, a future Edge Function and vitest alike. The
- * `app.*` SQL mirrors in `supabase/migrations/0501_rpc_stock.sql` exist only so the guarded
- * write RPCs can re-check their own guards server side; they are not exposed over
- * PostgREST (`supabase/config.toml` exposes `public` only) and this file never calls them
- * directly except through the `public.*` RPC wrappers below.
+ * Every stock figure comes from the `v_stock` view, computed once in SQL (wave 13, plan
+ * decision 3): this file reads it and never recomputes a stock number. The ledger itself is
+ * `mouvement`, append-only; the only way to write to it is one of the RPCs below.
  *
- * `supabase.rpc()` is typed against `src/lib/types.generated.ts`, generated before this
- * slice's RPCs existed. Every RPC call goes through `appeler()`, which isolates the one
- * `as never` cast this needs to a single place, same pattern as `src/hooks/produits.ts`.
+ * Every RPC call goes through `appeler()`, which isolates the one `as never` cast
+ * `supabase.rpc()` needs for a function name held in a string.
  */
 
 async function appeler<T = null>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -49,18 +26,34 @@ async function appeler<T = null>(fn: string, args: Record<string, unknown>): Pro
   return data as T;
 }
 
+/**
+ * PostgREST returns at most `max_rows` (1000) rows per request, silently. Every stock read
+ * that can grow past that (bags: J0 alone adds about 1 300; ledger; exports) goes through
+ * this: pages of 1000 on a stable order until a short page, or until `max` rows.
+ */
+const PAGE = 1000;
+
+type Page<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+
+async function lirePages<T>(page: (de: number, a: number) => Page<T>, max = Number.POSITIVE_INFINITY): Promise<T[]> {
+  const tout: T[] = [];
+  for (let de = 0; de < max; de += PAGE) {
+    const a = Math.min(de + PAGE, max) - 1;
+    const { data, error } = await page(de, a);
+    if (error) throw new Error(error.message);
+    const lot = data ?? [];
+    tout.push(...lot);
+    if (lot.length < a - de + 1) break;
+  }
+  return tout;
+}
+
 /* ---------- the simulated "today" ---------- */
 
-/**
- * `app.aujourd_hui()`, read through the one public wrapper. Steps 94 to 116 all key off
- * this rather than the host's wall clock, so seeded sales stay 30-day-window coherent.
- *
- * It now lives in `src/hooks/horloge.ts`, because every other slice reads the same clock
- * (wave 4 finding 7). Re-exported so this slice's call sites keep working.
- */
+/** Re-exported from `src/hooks/horloge.ts` so this slice's call sites keep one import. */
 export { CLE_AUJOURDHUI, useAujourdhui };
 
-/** Dev only: "Jour suivant", port of the mockup's nextDay(), scoped to steps 107/108/110. */
+/** Dev only: "Jour suivant", on the simulated clock. */
 export function useJourSuivant() {
   const client = useQueryClient();
   return useMutation({
@@ -71,23 +64,251 @@ export function useJourSuivant() {
   });
 }
 
-/* ---------- raw rows, fetched in bulk and combined client side ---------- */
+/* ---------- query keys, all under 'stock' so one invalidation refreshes them ---------- */
 
-export interface MouvementRow {
-  ref_cbdoo: string;
-  batch: string | null;
-  sachet_id: string | null;
-  type: string;
-  lieu: string | null;
-  grammes: number;
-  special: boolean;
-  date: string;
-  qui: string | null;
-  commentaire: string | null;
-  col: string | null;
+export const CLE_V_STOCK = ['stock', 'v_stock'] as const;
+export const CLE_REACHAT = ['stock', 'reachat'] as const;
+export const CLE_MOUVEMENTS = ['stock', 'mouvements'] as const;
+export const CLE_SACHETS = ['stock', 'sachets'] as const;
+export const CLE_REFERENCES = ['stock', 'references'] as const;
+export const CLE_LIGNES = ['stock', 'lignes'] as const;
+export const CLE_FIN_DE_SACHET = ['stock', 'fins'] as const;
+export const CLE_BOX_PRODUITS = ['stock', 'box-produits'] as const;
+export const CLE_PLANS_BOX = ['stock', 'plans-box'] as const;
+export const CLE_VENTES_EXPORTEES = ['stock', 'ventes-exportees'] as const;
+export const CLE_EXPEDITION = ['stock', 'expedition'] as const;
+export const CLE_RETOURS_ATTENDUS = ['stock', 'retours-attendus'] as const;
+
+/* ---------- v_stock: one row per Réf. CBDOO ---------- */
+
+/** One `v_stock` row. A view column is always nullable to the type generator; the view
+ * coalesces every figure, so the nulls kept here are the meaningful ones. */
+export interface StockVariete {
+  ref: string;
+  forme: string;
+  categorie: string | null;
+  batches: string[];
+  theoriqueG: number;
+  physiqueG: number;
+  vendablesG: number;
+  ecartG: number;
+  localG: number;
+  boxG: number;
+  nbLocal: number;
+  nbBox: number;
+  nbVide: number;
+  /** Stock of the small bud option (ledger, forme small bud). Null: never had one. */
+  smallBudG: number | null;
+  /** Stock of the trim (ledger, forme trim). Null: never had one. */
+  trimG: number | null;
+  sortiesDepuisOuiG: number;
+  dernierOuiLe: string | null;
+  dernierOuiJ0: boolean;
+  /** Grams per day over 30 days, null without sales. */
+  vitesse: number | null;
+  joursRestants: number | null;
+  ruptureEstimeeLe: string | null;
+  aRisque: boolean;
+  enRupture: boolean;
+  derniersSachets: boolean;
+  aRamener: boolean;
+  aRecommander: boolean;
+  /** When the rupture alert fired (`reference.rupture_le`). */
+  ruptureLe: string | null;
+  optionSmallBud: string | null;
+  idWoo: string | null;
 }
 
-interface SachetRow {
+export function useStock() {
+  return useQuery({
+    queryKey: CLE_V_STOCK,
+    queryFn: async (): Promise<StockVariete[]> => {
+      const data = await lirePages((de, a) => supabase.from('v_stock').select('*').order('ref_cbdoo').range(de, a));
+      return data
+        .filter((r) => r.ref_cbdoo)
+        .map((r) => ({
+          ref: r.ref_cbdoo as string,
+          forme: r.forme ?? 'big bud',
+          categorie: r.categorie,
+          batches: r.batches ?? [],
+          theoriqueG: r.theorique_g ?? 0,
+          physiqueG: r.physique_g ?? 0,
+          vendablesG: r.vendables_g ?? 0,
+          ecartG: r.ecart_g ?? 0,
+          localG: r.local_g ?? 0,
+          boxG: r.box_g ?? 0,
+          nbLocal: r.nb_local ?? 0,
+          nbBox: r.nb_box ?? 0,
+          nbVide: r.nb_vide ?? 0,
+          smallBudG: r.small_bud_g,
+          trimG: r.trim_g,
+          sortiesDepuisOuiG: r.sorties_depuis_oui_g ?? 0,
+          dernierOuiLe: r.dernier_oui_le,
+          dernierOuiJ0: r.dernier_oui_j0 ?? true,
+          vitesse: r.vitesse_g_jour,
+          joursRestants: r.jours_restants,
+          ruptureEstimeeLe: r.rupture_estimee_le,
+          aRisque: Boolean(r.a_risque),
+          enRupture: Boolean(r.en_rupture),
+          derniersSachets: Boolean(r.derniers_sachets),
+          aRamener: Boolean(r.a_ramener),
+          aRecommander: Boolean(r.a_recommander),
+          ruptureLe: r.rupture_le,
+          optionSmallBud: r.option_small_bud,
+          idWoo: r.id_woo,
+        }));
+    },
+  });
+}
+
+/** The mockup's `marqueursTxt(ref)`: rupture or derniers sachets, then the two list markers. */
+export function marqueursStock(v: StockVariete): string[] {
+  const m: string[] = [];
+  if (v.enRupture) m.push('rupture');
+  else if (v.derniersSachets) m.push('derniers sachets');
+  if (v.aRamener) m.push('à ramener du box');
+  if (v.aRecommander) m.push('à recommander');
+  return m;
+}
+
+/* ---------- v_reachat, column 17 ---------- */
+
+export interface LigneReachat {
+  ref: string;
+  categorie: string | null;
+  vendusMoisG: number;
+  moisRestants: number;
+  necessaireG: number;
+  physiqueG: number;
+  transitG: number;
+  aRacheterG: number;
+  tauxRecommande: number | null;
+}
+
+export function useReachat() {
+  return useQuery({
+    queryKey: CLE_REACHAT,
+    queryFn: async (): Promise<LigneReachat[]> => {
+      const data = await lirePages((de, a) => supabase.from('v_reachat').select('*').order('ref_cbdoo').range(de, a));
+      return data
+        .filter((r) => r.ref_cbdoo)
+        .map((r) => ({
+          ref: r.ref_cbdoo as string,
+          categorie: r.categorie,
+          vendusMoisG: r.vendus_mois_g ?? 0,
+          moisRestants: r.mois_restants ?? 0,
+          necessaireG: r.necessaire_g ?? 0,
+          physiqueG: r.physique_g ?? 0,
+          transitG: r.transit_g ?? 0,
+          aRacheterG: r.a_racheter_g ?? 0,
+          tauxRecommande: r.taux_recommande,
+        }));
+    },
+  });
+}
+
+/* ---------- the ledger ---------- */
+
+export interface MouvementRow {
+  n: number;
+  date: string;
+  ref_cbdoo: string;
+  forme: string;
+  quantite_g: number;
+  type: string;
+  source: string;
+  reference: string | null;
+  auteur: string;
+  commentaire: string | null;
+  sachet_id: string | null;
+  inverse_de: number | null;
+}
+
+const COLONNES_MOUVEMENT =
+  'n, date, ref_cbdoo, forme, quantite_g, type, source, reference, auteur, commentaire, sachet_id, inverse_de';
+
+export interface FiltresMouvements {
+  ref?: string;
+  type?: string;
+  source?: string;
+  /** Période, inclusive ISO dates. */
+  du?: string;
+  au?: string;
+  /** Any of these types (the Ventes tab). */
+  types?: readonly string[];
+}
+
+/** Rows shown before "Afficher plus". */
+export const LIGNES_PAR_PAGE = 200;
+
+/**
+ * Ledger rows, newest first (the mockup's `S.mvts.slice().reverse()`), filtered in the
+ * database. `limite` rows at most, paged past PostgREST's row cap; `plus` says whether older
+ * rows exist beyond them (the screens show an "Afficher plus" button).
+ */
+export function useMouvements(filtres: FiltresMouvements = {}, limite = LIGNES_PAR_PAGE) {
+  return useQuery({
+    queryKey: [...CLE_MOUVEMENTS, filtres, limite],
+    queryFn: async (): Promise<{ lignes: MouvementRow[]; plus: boolean }> => {
+      const lignes = await lirePages((de, a) => {
+        let requete = supabase.from('mouvement').select(COLONNES_MOUVEMENT);
+        if (filtres.ref) requete = requete.eq('ref_cbdoo', filtres.ref);
+        if (filtres.type) requete = requete.eq('type', filtres.type);
+        if (filtres.source) requete = requete.eq('source', filtres.source);
+        if (filtres.du) requete = requete.gte('date', filtres.du);
+        if (filtres.au) requete = requete.lte('date', filtres.au);
+        if (filtres.types) requete = requete.in('type', [...filtres.types]);
+        return requete.order('n', { ascending: false }).range(de, a);
+      }, limite + 1);
+      return { lignes: lignes.slice(0, limite), plus: lignes.length > limite };
+    },
+  });
+}
+
+/** Plan decision 2: until the J0 Inventaire rows exist (reference 'J0 DD/MM/YYYY'),
+ * théorique is 0 and the Stock tab says so. `undefined` while loading. */
+export function useJ0Ecrit() {
+  return useQuery({
+    queryKey: [...CLE_MOUVEMENTS, 'j0'],
+    queryFn: async (): Promise<boolean> => {
+      const { data, error } = await supabase
+        .from('mouvement')
+        .select('n')
+        .eq('type', 'Inventaire')
+        .like('reference', 'J0 %')
+        .limit(1);
+      if (error) throw new Error(error.message);
+      return (data ?? []).length > 0;
+    },
+  });
+}
+
+/**
+ * Every variety name the person can see: `v_stock` (screen L) plus the ledger (N or L).
+ * Jay holds N but not L, and still picks a variety in the CRM SAV panel.
+ */
+export function useVarietes(): string[] {
+  const stock = useStock();
+  const duLedger = useQuery({
+    queryKey: [...CLE_MOUVEMENTS, 'varietes'],
+    // Every variety enters the ledger through its J0 Inventaire or a Réception: reading those
+    // two types, paged, lists them all without reading the whole ledger.
+    queryFn: async (): Promise<string[]> => {
+      const data = await lirePages((de, a) =>
+        supabase.from('mouvement').select('ref_cbdoo').in('type', ['Inventaire', 'Réception']).order('n').range(de, a),
+      );
+      return data.map((m) => m.ref_cbdoo);
+    },
+  });
+  return useMemo(
+    () => [...new Set([...(stock.data ?? []).map((v) => v.ref), ...(duLedger.data ?? [])])].sort(),
+    [stock.data, duLedger.data],
+  );
+}
+
+/* ---------- bags ---------- */
+
+export interface SachetRow {
   id: string;
   ligne_id: string | null;
   batch: string | null;
@@ -99,141 +320,226 @@ interface SachetRow {
   lieu: string;
   emplacement: string | null;
   plan_id: string | null;
+  /** Date of the move to local (col 3), set by m_scan_local. */
+  local_le: string | null;
   vide_le: string | null;
   ferme_oui: string | null;
   special: string | null;
-  /** Set once the last bag's remainder was weighed (step 115): mockup `x.restePese`. */
   reste_pese: unknown;
 }
 
-interface VenteRow {
-  id: string;
-  date: string;
-  num_site: string | null;
-  ref_cbdoo: string;
-  grammes: number;
-  etat: string | null;
-  box_produit_id: string | null;
-  option_vente: string | null;
+const COLONNES_SACHET =
+  'id, ligne_id, batch, n, total, poids_g, ref_cbdoo, qr, lieu, emplacement, plan_id, local_le, vide_le, ferme_oui, special, reste_pese';
+
+/** Every bag, paged (J0 alone adds about 1 300). */
+function useSachets() {
+  return useQuery({
+    queryKey: CLE_SACHETS,
+    queryFn: async (): Promise<SachetRow[]> =>
+      lirePages((de, a) => supabase.from('sachet').select(COLONNES_SACHET).order('id').range(de, a)),
+  });
 }
+
+/** One variety's bags, special ones included, filtered in the database. */
+export function useSachetsRef(ref: string) {
+  const q = useQuery({
+    queryKey: [...CLE_SACHETS, 'ref', ref],
+    queryFn: async (): Promise<SachetRow[]> =>
+      lirePages((de, a) => supabase.from('sachet').select(COLONNES_SACHET).eq('ref_cbdoo', ref).order('id').range(de, a)),
+  });
+  return q.data ?? [];
+}
+
+/** The special small bud and trim bags (field 63), filtered in the database. */
+export function useSachetsSpeciaux() {
+  const q = useQuery({
+    queryKey: [...CLE_SACHETS, 'speciaux'],
+    queryFn: async (): Promise<SachetRow[]> =>
+      lirePages((de, a) => supabase.from('sachet').select(COLONNES_SACHET).not('special', 'is', null).order('id').range(de, a)),
+  });
+  return q.data ?? [];
+}
+
+/** `aDeposer()`: bags at the box that no printed plan covers yet (Plan tab, step 111). */
+export function useADeposer() {
+  const sachets = useSachets();
+  return useMemo(() => (sachets.data ?? []).filter((s) => s.lieu === 'Au box' && !s.special && !s.plan_id), [sachets.data]);
+}
+
+/** Scan candidates, special bags excluded, sorted like the mockup's `renderScan`. */
+export function useSachetsCandidats(mode: 'local' | 'vide', batch: string | null) {
+  const sachets = useSachets();
+  return useMemo(() => {
+    let liste = (sachets.data ?? []).filter((s) => !s.special);
+    if (mode === 'local') {
+      if (batch) liste = liste.filter((s) => s.batch === batch);
+      return [...liste].sort((a, b) => (a.lieu === 'Au box' ? 0 : 1) - (b.lieu === 'Au box' ? 0 : 1) || (a.id < b.id ? -1 : 1));
+    }
+    return [...liste].sort((a, b) => (a.lieu === 'En stock local' ? 0 : 1) - (b.lieu === 'En stock local' ? 0 : 1) || (a.id < b.id ? -1 : 1));
+  }, [sachets.data, mode, batch]);
+}
+
+/* ---------- references (the flags v_stock does not carry) ---------- */
 
 interface ReferenceRow {
   ref_cbdoo: string;
   emplacement: string | null;
-  derniers_sachets_le: string | null;
-  rupture_le: string | null;
   coupee_le: string | null;
   remise_en_ligne_le: string | null;
-  option_small_bud: string | null;
-  promo: boolean;
-  relance_ramener_le: string | null;
-  a_recommander_le: string | null;
-  dernier_oui_le: string | null;
-  dernier_oui_seq: number;
+  taux_recommande: number | null;
 }
 
-interface LigneStockRow {
+export function useReferences() {
+  return useQuery({
+    queryKey: CLE_REFERENCES,
+    queryFn: async (): Promise<ReferenceRow[]> => {
+      return lirePages((de, a) =>
+        supabase.from('reference').select('ref_cbdoo, emplacement, coupee_le, remise_en_ligne_le, taux_recommande').order('ref_cbdoo').range(de, a),
+      );
+    },
+  });
+}
+
+/* ---------- fins de sachet (fields 64 to 69) ---------- */
+
+export interface FinDeSachetRow {
   id: string;
-  cmd_id: string;
+  ref_cbdoo: string | null;
+  sachet_id: string | null;
+  date: string | null;
+  qui: string | null;
+  reponse: string | null;
+  small_g: number | null;
+  trim_g: number | null;
+  attendu_g: number | null;
+  ecart_g: number | null;
+  sachets: number | null;
+  demarrage: boolean;
+  mouvements: number[] | null;
+}
+
+const COLONNES_FIN = 'id, ref_cbdoo, sachet_id, date, qui, reponse, small_g, trim_g, attendu_g, ecart_g, sachets, demarrage, mouvements';
+
+/** One variety's fins de sachet, newest first. */
+export function useFinsDeSachet(ref: string) {
+  return useQuery({
+    queryKey: [...CLE_FIN_DE_SACHET, ref],
+    queryFn: async (): Promise<FinDeSachetRow[]> =>
+      lirePages((de, a) =>
+        supabase.from('fin_de_sachet').select(COLONNES_FIN).eq('ref_cbdoo', ref).order('created_at', { ascending: false }).order('id').range(de, a),
+      ),
+  });
+}
+
+/* ---------- Ventes tab: exported lines and the CRM Expédition instructions ---------- */
+
+export interface VenteExporteeRow {
+  id: string;
+  date: string;
+  commande: string;
+  id_woo: string;
+  variation_g: number | null;
+  quantite: number;
+  option: string | null;
+  ref_cbdoo: string | null;
+  box_produit_id: string | null;
+  statut: string;
+}
+
+export function useVentesExportees() {
+  return useQuery({
+    queryKey: CLE_VENTES_EXPORTEES,
+    queryFn: async (): Promise<VenteExporteeRow[]> =>
+      lirePages((de, a) =>
+        supabase
+          .from('vente_exportee')
+          .select('id, date, commande, id_woo, variation_g, quantite, option, ref_cbdoo, box_produit_id, statut')
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(de, a),
+      ),
+  });
+}
+
+export function useInstructionsExpedition() {
+  return useQuery({
+    queryKey: CLE_EXPEDITION,
+    queryFn: async () =>
+      lirePages((de, a) =>
+        supabase
+          .from('instruction_expedition')
+          .select('id, date, commande, message')
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(de, a),
+      ),
+  });
+}
+
+/** Column 13: the returns Jay announced, not yet received on screen F. */
+export function useRetoursAttendus() {
+  return useQuery({
+    queryKey: CLE_RETOURS_ATTENDUS,
+    queryFn: async () =>
+      lirePages((de, a) => supabase.from('retour_attendu').select('commande, date, par').order('date').order('commande').range(de, a)),
+  });
+}
+
+/* ---------- batches (steps 94, 97): the lines that were bagged ---------- */
+
+interface LigneStockSelect {
+  id: string;
   ref_fournisseur: string;
   ref_cbdoo: string | null;
   batch: string | null;
-  categorie: string | null;
-  prix_achat_g: number | null;
-  grammage_sachet: number | null;
-  repartition: { local?: number; box?: number; par?: string; quand?: string } | null;
   etiquettes_imprimees: string | null;
-  date_creation_ligne: string | null;
-  created_at: string;
-  fournisseur_nom: string | null;
 }
 
-export const CLE_MOUVEMENTS = ['stock', 'mouvements'] as const;
-export const CLE_SACHETS = ['stock', 'sachets'] as const;
-export const CLE_VENTES = ['stock', 'ventes'] as const;
-export const CLE_REFERENCES = ['stock', 'references'] as const;
-export const CLE_LIGNES = ['stock', 'lignes'] as const;
-export const CLE_FIN_DE_SACHET = ['stock', 'fins'] as const;
-export const CLE_BOX_PRODUITS = ['stock', 'box-produits'] as const;
-export const CLE_PLANS_BOX = ['stock', 'plans-box'] as const;
-
-function useMouvements() {
-  return useQuery({
-    queryKey: CLE_MOUVEMENTS,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('mouvement')
-        .select('ref_cbdoo, batch, sachet_id, type, lieu, grammes, special, date, qui, commentaire, col')
-        .order('date', { ascending: false });
-      if (error) throw new Error(error.message);
-      return (data ?? []) as MouvementRow[];
-    },
-  });
+export interface BatchAffiche {
+  ligneId: string;
+  batch: string;
+  refAffiche: string;
+  nbSachets: number;
+  range: boolean;
 }
 
-function useSachets() {
-  return useQuery({
-    queryKey: CLE_SACHETS,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('sachet')
-        .select('id, ligne_id, batch, n, total, poids_g, ref_cbdoo, qr, lieu, emplacement, plan_id, vide_le, ferme_oui, special, reste_pese');
-      if (error) throw new Error(error.message);
-      return (data ?? []) as SachetRow[];
-    },
+/** Every labelled batch with at least one bag, "rangé" once a bag of it was scanned local. */
+export function useBatchsStock() {
+  const sachets = useSachets();
+  const lignes = useQuery({
+    queryKey: CLE_LIGNES,
+    queryFn: async () =>
+      lirePages((de, a) =>
+        supabase
+          .from('ligne_lisible')
+          .select('id, ref_fournisseur, ref_cbdoo, batch, etiquettes_imprimees')
+          .not('batch', 'is', null)
+          .order('id')
+          .range(de, a)
+          .returns<LigneStockSelect[]>(),
+      ),
   });
-}
-
-function useVentes() {
-  return useQuery({
-    queryKey: CLE_VENTES,
-    queryFn: async () => {
-      // `option_vente` is a column this slice's own migration adds (0501_rpc_stock.sql):
-      // src/lib/types.generated.ts predates it and this slice does not own that file, so
-      // the row is cast through unknown rather than waiting on a regeneration.
-      const { data, error } = await supabase
-        .from('vente')
-        .select('id, date, num_site, ref_cbdoo, grammes, etat, box_produit_id, option_vente')
-        .order('date', { ascending: false });
-      if (error) throw new Error(error.message);
-      return (data ?? []) as unknown as VenteRow[];
-    },
-  });
-}
-
-function useReferences() {
-  return useQuery({
-    queryKey: CLE_REFERENCES,
-    queryFn: async () => {
-      const { data, error } = await supabase.from('reference').select('*');
-      if (error) throw new Error(error.message);
-      return (data ?? []) as ReferenceRow[];
-    },
-  });
+  return useMemo(() => {
+    const tous = sachets.data ?? [];
+    return (lignes.data ?? [])
+      .filter((l) => l.etiquettes_imprimees && tous.some((s) => s.ligne_id === l.id))
+      .map((l): BatchAffiche => {
+        const sa = tous.filter((s) => s.ligne_id === l.id);
+        return {
+          ligneId: l.id,
+          batch: l.batch ?? '',
+          refAffiche: l.ref_cbdoo && l.ref_cbdoo !== 'Nom à proposer' ? l.ref_cbdoo : l.ref_fournisseur,
+          nbSachets: sa.length,
+          range: sa.some((s) => s.lieu === 'En stock local'),
+        };
+      });
+  }, [lignes.data, sachets.data]);
 }
 
 /**
- * The projected row `useLignesStock` reads, before the fournisseur name is merged in.
- *
- * Typed explicitly because the read goes through `ligne_lisible` (migration 0704), and a
- * view column is always nullable to the type generator: Postgres cannot prove NOT NULL
- * through a view. The view selects straight from `ligne`, so a column that is NOT NULL in
- * the table is NOT NULL here; only `prix_achat_g`, which the view redacts outside screen
- * A, can genuinely arrive null, and it is nullable in the table too.
- */
-interface LigneStockSelect extends Omit<LigneStockRow, 'fournisseur_nom' | 'repartition'> {
-  repartition: unknown;
-}
-
-/**
- * Supplier name per order id, for the lines read from `ligne_lisible`.
- *
- * Two plain reads merged here, the way `src/hooks/reception.ts` does it, rather than a
- * `commande:cmd_id ( fournisseur:fournisseur_id ( nom ) )` embed: PostgREST resolves an
- * embed through the FK, so from `ligne_lisible` it joins the base `commande` table, whose
- * SELECT policy needs screen A, and LUMECAV got an empty supplier name (wave 8 R8-1).
- * `commande_lisible` has no row filter and `fournisseur` is readable with screen C, which
- * LUMECAV, Karol and Lukasz all have.
+ * Supplier name per order id. Two plain reads rather than an embed: from `ligne_lisible`
+ * PostgREST would join the base `commande` table, whose SELECT policy needs screen A, and
+ * LUMECAV got an empty supplier name (wave 8 R8-1).
  */
 async function fournisseursParCommande(cmdIds: readonly string[]): Promise<Map<string, string>> {
   if (!cmdIds.length) return new Map();
@@ -256,287 +562,8 @@ async function fournisseursParCommande(cmdIds: readonly string[]): Promise<Map<s
   return resultat;
 }
 
-function useLignesStock() {
-  return useQuery({
-    queryKey: CLE_LIGNES,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('ligne_lisible')
-        .select(
-          'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, prix_achat_g, grammage_sachet, repartition, etiquettes_imprimees, date_creation_ligne, created_at',
-        )
-        .not('batch', 'is', null)
-        .returns<LigneStockSelect[]>();
-      if (error) throw new Error(error.message);
-      const lignes = data ?? [];
-      const fournisseurs = await fournisseursParCommande(lignes.map((l) => l.cmd_id));
-      return lignes.map(
-        (l) =>
-          ({
-            id: l.id,
-            cmd_id: l.cmd_id,
-            ref_fournisseur: l.ref_fournisseur,
-            ref_cbdoo: l.ref_cbdoo,
-            batch: l.batch,
-            categorie: l.categorie,
-            prix_achat_g: l.prix_achat_g,
-            grammage_sachet: l.grammage_sachet,
-            repartition: l.repartition as LigneStockRow['repartition'],
-            etiquettes_imprimees: l.etiquettes_imprimees,
-            date_creation_ligne: l.date_creation_ligne,
-            created_at: l.created_at,
-            fournisseur_nom: fournisseurs.get(l.cmd_id) ?? null,
-          }) satisfies LigneStockRow,
-      );
-    },
-  });
-}
-
-/**
- * The reference's last lot: mockup `dernierBatchRef(ref)`, lines carrying a batch sorted by
- * `etiquettesImprimees || dateCreationLigne` descending. `app.verifier_fin_variete` picks
- * the same line with the same ordering (0706), `created_at` breaking ties on both sides,
- * so the 10 % threshold computed here and the one the server fires on agree (NEW-8).
- */
-function dernierLigneRef(lignes: readonly LigneStockRow[], ref: string): LigneStockRow | null {
-  const cle = (l: LigneStockRow) => l.etiquettes_imprimees ?? l.date_creation_ligne ?? '';
-  const triees = lignes
-    .filter((l) => l.ref_cbdoo === ref && l.batch)
-    .sort((a, b) => {
-      if (cle(a) !== cle(b)) return cle(a) < cle(b) ? 1 : -1;
-      return a.created_at < b.created_at ? 1 : -1;
-    });
-  return triees[0] ?? null;
-}
-
-export interface BatchAffiche {
-  ligneId: string;
-  batch: string;
-  refAffiche: string;
-  nbSachets: number;
-  range: boolean;
-}
-
-/** The batches list at the bottom of screen L's Stock tab: every labelled batch with at
- * least one bag, "rangé" once a bag of it has been scanned local. Port of the mockup's
- * `batchs` list in `renderL`. */
-export function useBatchsStock() {
-  const lignes = useLignesStock();
-  const sachets = useSachets();
-  return useMemo(() => {
-    const batchs = (lignes.data ?? []).filter((l) => l.etiquettes_imprimees && (sachets.data ?? []).some((s) => s.ligne_id === l.id));
-    return batchs.map((l): BatchAffiche => {
-      const sa = (sachets.data ?? []).filter((s) => s.ligne_id === l.id);
-      return {
-        ligneId: l.id,
-        batch: l.batch ?? '',
-        refAffiche: l.ref_cbdoo && l.ref_cbdoo !== 'Nom à proposer' ? l.ref_cbdoo : l.ref_fournisseur,
-        nbSachets: sa.length,
-        range: sa.some((s) => s.lieu === 'En stock local'),
-      };
-    });
-  }, [lignes.data, sachets.data]);
-}
-
-function useFinsDeSachet() {
-  return useQuery({
-    queryKey: CLE_FIN_DE_SACHET,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('fin_de_sachet')
-        .select('id, ref_cbdoo, batch, sachet_id, date, qui, reponse, small_g, trim_g, attendu_g, ecart_g, sachets')
-        .order('created_at', { ascending: false });
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    },
-  });
-}
-
-interface BoxCompositionRow {
-  id: string;
-  date: string;
-  par: string | null;
-  lignes: { ref_cbdoo: string; grammes: number }[];
-}
-
-interface BoxProduitRow {
-  id: string;
-  nom: string | null;
-  id_woo: string | null;
-  compositions: BoxCompositionRow[];
-}
-
-function useBoxProduitsBruts() {
-  return useQuery({
-    queryKey: CLE_BOX_PRODUITS,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('box_produit')
-        .select('id, nom, id_woo, box_composition ( id, date, par, lignes )');
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((b) => ({
-        id: b.id,
-        nom: b.nom,
-        id_woo: b.id_woo,
-        compositions: ((b.box_composition ?? []) as { id: string; date: string; par: string | null; lignes: unknown }[]).map(
-          (c) => ({ id: c.id, date: c.date, par: c.par, lignes: (c.lignes ?? []) as { ref_cbdoo: string; grammes: number }[] }),
-        ),
-      })) as BoxProduitRow[];
-    },
-  });
-}
-
-/* ---------- L. Stock: the aggregate table, one row per Réf. CBDOO ---------- */
-
-export interface LigneStockAffichee {
-  ref: string;
-  totalG: number;
-  localG: number;
-  boxG: number;
-  theoriqueG: number;
-  vendableG: number;
-  nbLocal: number;
-  nbBox: number;
-  nbVides: number;
-  emplacement: string | null;
-  dernierBatch: string | null;
-  categorie: Categorie | null;
-  smallBudG: number | null;
-  vitesse: number | null;
-  jours: number | null;
-  dateRupture: string | null;
-  risque: boolean;
-  enRupture: boolean;
-  ruptureLe: string | null;
-  coupeeLe: string | null;
-  aRamener: boolean;
-  aRecommander: boolean;
-  promo: boolean;
-  /** Step 113. `declenchee` is false once `reference.derniers_sachets_le` is set. */
-  finVariete: ResultatAlerteFinVariete;
-  /** The "Dernier achat" column of "À recommander": supplier, their ref, price and batch. */
-  dernierAchat: { fournisseur: string; refFournisseur: string; prixG: number | null; batch: string } | null;
-  /** `reference.option_small_bud`: null, `demandée` or `créée`. */
-  optionSmallBud: string | null;
-}
-
-/** Karol's own running total (step 101): bagged at reception minus site/box sales, samples,
- * losses and replacements, plus customer returns. Independently maintained from "stock
- * physique"; conflict C6, nothing here reconciles the two. */
-function stockTheorique(mouvements: readonly MouvementRow[], ref: string): number {
-  let total = 0;
-  for (const m of mouvements) {
-    if (m.ref_cbdoo !== ref || m.special) continue;
-    if (m.type === 'entrée box') total += m.grammes;
-    else if (m.type === 'sortie échantillon' || m.type === 'perte' || m.type === 'remplacement') total -= m.grammes;
-    else if (m.type === 'retour client') total += m.grammes;
-  }
-  return total;
-}
-
-export function useStockRefs() {
-  const aujourdhui = useAujourdhui();
-  const mouvements = useMouvements();
-  const sachets = useSachets();
-  const ventes = useVentes();
-  const references = useReferences();
-  const lignes = useLignesStock();
-
-  const isPending =
-    aujourdhui.isPending || mouvements.isPending || sachets.isPending || ventes.isPending || references.isPending || lignes.isPending;
-
-  const data = useMemo<LigneStockAffichee[]>(() => {
-    if (isPending || !aujourdhui.data) return [];
-    const today = aujourdhui.data;
-    const stocks = stockParRef((mouvements.data ?? []) as MouvementStock[]);
-    const refs = new Set<string>();
-    for (const r of Object.keys(stocks)) refs.add(r);
-    for (const s of sachets.data ?? []) if (s.ref_cbdoo && !s.special) refs.add(s.ref_cbdoo);
-
-    return [...refs].map((ref) => {
-      const stock = stocks[ref] ?? { local: 0, box: 0, total: 0 };
-      const refSachets = (sachets.data ?? []).filter((s) => s.ref_cbdoo === ref && !s.special);
-      const refVentes = (ventes.data ?? []).filter((v) => v.ref_cbdoo === ref) as VenteStock[];
-      const reference = (references.data ?? []).find((r) => r.ref_cbdoo === ref) ?? null;
-      const dernierOui: DernierOui | null = reference?.dernier_oui_le
-        ? { date: reference.dernier_oui_le, seq: reference.dernier_oui_seq }
-        : null;
-      const vendableG = vendable(
-        refSachets.map((s): SachetVendable => ({ poids_g: s.poids_g, ferme_oui: s.ferme_oui, special: s.special })),
-        refVentes,
-        dernierOui,
-      );
-      const rupture = ruptureEstimee(stock.total, refVentes, today);
-      const dernierLigne = dernierLigneRef(lignes.data ?? [], ref);
-      const categorie = (dernierLigne?.categorie as Categorie | null) ?? null;
-      const smallBud = (sachets.data ?? []).find((s) => s.ref_cbdoo === ref && s.special === 'smallbud') ?? null;
-
-      // Step 113. The last lot's bagged weight is the printed weight of its own bags, which
-      // is what `alertesFinVariete` compares the sellable grams against. No batched line
-      // means no lot, 0 g, as in the SQL twin, where a null batch matches nothing.
-      const poidsLotG = dernierLigne
-        ? refSachets.filter((s) => s.batch === dernierLigne.batch).reduce((total, s) => total + s.poids_g, 0)
-        : 0;
-
-      return {
-        ref,
-        totalG: stock.total,
-        localG: stock.local,
-        boxG: stock.box,
-        theoriqueG: stockTheorique(mouvements.data ?? [], ref),
-        vendableG,
-        nbLocal: refSachets.filter((s) => s.lieu === 'En stock local').length,
-        nbBox: refSachets.filter((s) => s.lieu === 'Au box').length,
-        nbVides: refSachets.filter((s) => s.lieu === 'Vide').length,
-        emplacement: reference?.emplacement ?? null,
-        dernierBatch: dernierLigne?.batch ?? null,
-        categorie,
-        smallBudG: smallBud?.poids_g ?? null,
-        vitesse: rupture.vitesse,
-        jours: rupture.jours,
-        dateRupture: rupture.date,
-        risque: rupture.risque,
-        enRupture: Boolean(reference?.rupture_le) && !reference?.coupee_le,
-        ruptureLe: reference?.rupture_le ?? null,
-        coupeeLe: reference?.coupee_le ?? null,
-        aRamener: calculerARamener(rupture.risque, stock.local, stock.box, categorie ?? 'Cher'),
-        aRecommander: rupture.risque && stock.box <= 0,
-        promo: Boolean(reference?.promo),
-        dernierAchat: dernierLigne
-          ? {
-              fournisseur: dernierLigne.fournisseur_nom ?? '',
-              refFournisseur: dernierLigne.ref_fournisseur,
-              prixG: dernierLigne.prix_achat_g,
-              batch: dernierLigne.batch ?? '',
-            }
-          : null,
-        optionSmallBud: reference?.option_small_bud ?? null,
-        finVariete: alertesFinVariete(
-          vendableG,
-          poidsLotG,
-          refSachets.filter((s) => s.lieu !== 'Vide').length,
-          Boolean(reference?.derniers_sachets_le),
-        ),
-      };
-    });
-  }, [isPending, aujourdhui.data, mouvements.data, sachets.data, ventes.data, references.data, lignes.data]);
-
-  return { data, isPending };
-}
-
-/* ---------- L. one reference / one batch ---------- */
-
-export function useSachetsRef(ref: string | null) {
-  const sachets = useSachets();
-  return useMemo(() => (sachets.data ?? []).filter((s) => s.ref_cbdoo === ref), [sachets.data, ref]);
-}
-
-export function useMouvementsRef(ref: string | null) {
-  const mouvements = useMouvements();
-  return useMemo(() => (mouvements.data ?? []).filter((m) => m.ref_cbdoo === ref), [mouvements.data, ref]);
-}
-
-/** `ligne_lisible` columns `useLigneBatch` reads, typed for the same reason as `LigneStockSelect`. */
+/** `ligne_lisible` columns `useLigneBatch` reads: a view column is always nullable to the
+ * type generator, so the projection is typed here. */
 interface LigneBatchSelect {
   id: string;
   cmd_id: string;
@@ -556,17 +583,13 @@ export function useLigneBatch(ligneId: string | null) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('ligne_lisible')
-        .select(
-          'id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, grammage_sachet, pret_a_produire, repartition',
-        )
+        .select('id, cmd_id, ref_fournisseur, ref_cbdoo, batch, categorie, grammage_sachet, pret_a_produire, repartition')
         .eq('id', ligneId as string)
         .returns<LigneBatchSelect[]>()
         .maybeSingle();
       if (error) throw new Error(error.message);
       if (!data) return null;
-      // A separate read, not an embed: see `fournisseursParCommande` (R8-1).
       const fournisseurs = await fournisseursParCommande([data.cmd_id]);
-      // The batch fiche prints the reference's emplacement (mockup 2336, wave 6 W6-10).
       // `ligne` carries no FK to `reference`, the two are joined on the CBDOO reference.
       const { data: reference } = data.ref_cbdoo
         ? await supabase.from('reference').select('emplacement').eq('ref_cbdoo', data.ref_cbdoo).maybeSingle()
@@ -604,140 +627,96 @@ export function useSachetsBatch(ligneId: string | null) {
   });
 }
 
-/** The proposed local/box split for a not-yet-overridden batch: PLAN.md step 94. */
+/** The proposed local/box split for a not-yet-overridden batch: step 94. */
 export function repartitionProposeePourBatch(categorie: Categorie | null, grammageSachet: number | null, nombreSachets: number) {
   return repartitionProposee(categorie ?? 'Cher', grammageSachet ?? GRAMMAGE[categorie ?? 'Cher'], nombreSachets);
 }
 
-/* ---------- L / M. À ramener, à recommander, fin de variété ---------- */
-
-export function useListes() {
-  const refs = useStockRefs();
-  const aRamener = useMemo(() => refs.data.filter((r) => r.aRamener), [refs.data]);
-  const aRecommander = useMemo(() => refs.data.filter((r) => r.aRecommander), [refs.data]);
-  return { aRamener, aRecommander, isPending: refs.isPending };
-}
-
-/**
- * `bandeauDerniers()`, mockup line 2277, shown on L and M: every reference in the
- * "derniers sachets" state with its count of non-empty bags (`nonVides(ref)`).
- *
- * The mockup keeps `S.derniersSachets` apart from `S.alertes10`, and only the 2-bag trigger
- * fills it. `app.verifier_fin_variete` records both triggers in one column,
- * `reference.derniers_sachets_le`, so the 2-bag condition is applied again here: the flag
- * is set and at most two bags are left. That is the state a mockup entry describes, since
- * it is only ever created at two bags or fewer and the count only falls until a new lot,
- * scanned local, clears the flag (`m_scan_local`).
- */
-export function useDerniersSachets() {
-  const references = useReferences();
-  const sachets = useSachets();
-  return useMemo(() => {
-    const flagges = (references.data ?? [])
-      .filter((r) => r.derniers_sachets_le)
-      .sort((a, b) => ((a.derniers_sachets_le ?? '') < (b.derniers_sachets_le ?? '') ? -1 : 1));
-    return flagges
-      .map((r) => ({
-        ref: r.ref_cbdoo,
-        restants: (sachets.data ?? []).filter((s) => s.ref_cbdoo === r.ref_cbdoo && !s.special && s.lieu !== 'Vide').length,
-      }))
-      .filter((d) => d.restants <= 2);
-  }, [references.data, sachets.data]);
-}
-
-/** One row of L's "Fonds de sachet par variété" table (mockup line 2308, wave 4 L1). */
-export interface FondDeSachet {
-  ref: string;
-  sachetSmall: string | null;
-  smallG: number | null;
-  vendusOption: number;
-  stockOptionG: number;
-  sachetTrim: string | null;
-  trimG: number | null;
-  /** null, `demandée` or `créée`. */
-  option: string | null;
-}
-
-export function useFondsDeSachet() {
-  const sachets = useSachets();
-  const ventes = useVentes();
-  const references = useReferences();
-
-  return useMemo<FondDeSachet[]>(() => {
-    const speciaux = (sachets.data ?? []).filter((s) => s.special);
-    const refs = [...new Set(speciaux.map((s) => s.ref_cbdoo).filter((r): r is string => !!r))];
-    return refs.map((ref) => {
-      const sb = speciaux.find((s) => s.ref_cbdoo === ref && s.special === 'smallbud') ?? null;
-      const tr = speciaux.find((s) => s.ref_cbdoo === ref && s.special === 'trim') ?? null;
-      const refVentes = (ventes.data ?? []).filter((v) => v.ref_cbdoo === ref) as VenteStock[];
-      const vendusOption = ventesDepuisOui(refVentes, null, 'smallbud');
-      return {
-        ref,
-        sachetSmall: sb?.qr ?? null,
-        smallG: sb?.poids_g ?? null,
-        vendusOption,
-        // `stockOption(ref,'smallbud')` at mockup helper line 94.
-        stockOptionG: sb ? Math.max(0, sb.poids_g - vendusOption) : 0,
-        sachetTrim: tr?.qr ?? null,
-        trimG: tr?.poids_g ?? null,
-        option: (references.data ?? []).find((r) => r.ref_cbdoo === ref)?.option_small_bud ?? null,
-      };
-    });
-  }, [sachets.data, ventes.data, references.data]);
-}
-
-/** `aDeposer()`, mockup helper line 110: bags at the box that no printed plan covers yet. */
-export function useADeposer() {
-  const sachets = useSachets();
-  return useMemo(
-    () => (sachets.data ?? []).filter((s) => s.lieu === 'Au box' && !s.plan_id),
-    [sachets.data],
-  );
-}
-
-/** The last printed box plan, for the "Dernier plan imprimé le" line (wave 4 L3). */
+/** The last printed box plan, for the "Dernier plan imprimé le" line. */
 export function useDernierPlanBox() {
   return useQuery({
     queryKey: CLE_PLANS_BOX,
     queryFn: async (): Promise<{ date: string | null } | null> => {
-      const { data, error } = await supabase
-        .from('plan_box')
-        .select('date')
-        .order('created_at', { ascending: false })
-        .limit(1);
+      const { data, error } = await supabase.from('plan_box').select('date').order('created_at', { ascending: false }).limit(1);
       if (error) throw new Error(error.message);
       return data?.[0] ?? null;
     },
   });
 }
 
-/* ---------- M. Scan ---------- */
+/* ---------- P. Box produit ---------- */
 
-/** One row of the scan candidate list, which is also what the result block reads back. */
-export type SachetCandidat = SachetRow;
-
-export function useSachetsCandidats(mode: 'local' | 'vide', batch: string | null) {
-  const sachets = useSachets();
-  return useMemo(() => {
-    let liste = (sachets.data ?? []).filter((s) => !s.special);
-    if (mode === 'local') {
-      if (batch) liste = liste.filter((s) => s.batch === batch);
-      return [...liste].sort((a, b) => (a.lieu === 'Au box' ? 0 : 1) - (b.lieu === 'Au box' ? 0 : 1) || (a.id < b.id ? -1 : 1));
-    }
-    return [...liste].sort((a, b) => (a.lieu === 'En stock local' ? 0 : 1) - (b.lieu === 'En stock local' ? 0 : 1) || (a.id < b.id ? -1 : 1));
-  }, [sachets.data, mode, batch]);
+interface BoxCompositionRow {
+  id: string;
+  date: string;
+  par: string | null;
+  lignes: { ref_cbdoo: string; grammes: number }[];
 }
+
+export interface BoxProduitAffiche {
+  id: string;
+  nom: string;
+  idWoo: string | null;
+  composition: BoxCompositionRow | null;
+  historique: readonly BoxCompositionRow[];
+}
+
+function useBoxProduitsBruts() {
+  return useQuery({
+    queryKey: CLE_BOX_PRODUITS,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('box_produit').select('id, nom, id_woo, box_composition ( id, date, par, lignes )');
+      if (error) throw new Error(error.message);
+      return (data ?? []).map((b) => ({
+        id: b.id,
+        nom: b.nom ?? '',
+        id_woo: b.id_woo,
+        compositions: ((b.box_composition ?? []) as { id: string; date: string; par: string | null; lignes: unknown }[]).map(
+          (c): BoxCompositionRow => ({ id: c.id, date: c.date, par: c.par, lignes: (c.lignes ?? []) as BoxCompositionRow['lignes'] }),
+        ),
+      }));
+    },
+  });
+}
+
+/** The composition of `box` active on `date`, the same rule `app.derniere_composition` uses. */
+export function compositionDuJour(historique: readonly BoxCompositionRow[], date: string): BoxCompositionRow | null {
+  const datees: CompositionDatee[] = historique.map((c) => ({ date: c.date, lignes: c.lignes }));
+  const active = compositionActive(datees, date);
+  return active ? (historique.find((c) => c.date === active.date && c.lignes === active.lignes) ?? null) : null;
+}
+
+export function useBoxProduits() {
+  const boxes = useBoxProduitsBruts();
+  const aujourdhui = useAujourdhui();
+
+  const data = useMemo<BoxProduitAffiche[]>(() => {
+    if (!aujourdhui.data) return [];
+    return (boxes.data ?? []).map((b) => ({
+      id: b.id,
+      nom: b.nom,
+      idWoo: b.id_woo,
+      composition: compositionDuJour(b.compositions, aujourdhui.data),
+      historique: b.compositions,
+    }));
+  }, [boxes.data, aujourdhui.data]);
+
+  return { data, isPending: boxes.isPending || aujourdhui.isPending };
+}
+
+/* ---------- mutations ---------- */
 
 function useInvalidateStock() {
   const client = useQueryClient();
   return () => {
     void client.invalidateQueries({ queryKey: ['stock'] });
     // A stock write records an action_log row and can open or close a tache, so the
-    // Retour button and the task counts go stale with it (wave 6 NEW-2). The Parcours
-    // keys are harmless extra work: no step kind derives from `sachet` or `mouvement`.
+    // Retour button and the task counts go stale with it.
     invaliderParcours(client);
   };
 }
+
+/* M. Scan */
 
 interface ScanResultat {
   refus: boolean;
@@ -748,6 +727,28 @@ interface ScanResultat {
   ref?: string;
   force?: boolean;
   groupe?: number;
+}
+
+/** What a Oui or a Non wrote, read back from the database for the result block. */
+export interface FinEcrite {
+  fin: FinDeSachetRow | null;
+  lignes: MouvementRow[];
+}
+
+async function lireFinEcrite(sachetId: string): Promise<FinEcrite> {
+  const { data: fins, error } = await supabase
+    .from('fin_de_sachet')
+    .select(COLONNES_FIN)
+    .eq('sachet_id', sachetId)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error) throw new Error(error.message);
+  const fin = fins?.[0] ?? null;
+  const ns = fin?.mouvements ?? [];
+  if (!ns.length) return { fin, lignes: [] };
+  const { data: lignes, error: eM } = await supabase.from('mouvement').select(COLONNES_MOUVEMENT).in('n', ns).order('n');
+  if (eM) throw new Error(eM.message);
+  return { fin, lignes: lignes ?? [] };
 }
 
 export function useScanLocal() {
@@ -769,8 +770,10 @@ export function useScanVide() {
 export function useRepondreOui() {
   const invalider = useInvalidateStock();
   return useMutation({
-    mutationFn: ({ sachetId, small, trim }: { sachetId: string; small: number; trim: number }) =>
-      appeler('m_repondre_oui', { p_sachet_id: sachetId, p_small: small, p_trim: trim }),
+    mutationFn: async ({ sachetId, small, trim }: { sachetId: string; small: number; trim: number }) => {
+      await appeler('m_repondre_oui', { p_sachet_id: sachetId, p_small: small, p_trim: trim });
+      return lireFinEcrite(sachetId);
+    },
     onSuccess: invalider,
   });
 }
@@ -783,9 +786,8 @@ export function useRepondreNon() {
   });
 }
 
-/** "Corriger la réponse Oui / Non", mockup A.mCorrigerFin: takes the last answer back and
- * asks the question again; the bag stays Vide (0708). Resolves to the question to ask, in
- * m_scan_vide's shape. */
+/** "Corriger la réponse Oui / Non": the last answer is taken back (a Oui by inverse rows),
+ * the bag stays Vide and the question is asked again. Resolves in m_scan_vide's shape. */
 export function useCorrigerDernierOui() {
   const invalider = useInvalidateStock();
   return useMutation({
@@ -794,9 +796,7 @@ export function useCorrigerDernierOui() {
   });
 }
 
-/** "Annuler le dernier scan", mockup A.mAnnulerDernier: puts the last bag scanned empty
- * back to local. The server refuses once anything else was scanned or the bag was closed
- * by a Oui (0706). */
+/** "Annuler le dernier scan": puts the last bag scanned empty back to local. */
 export function useAnnulerDernierScan() {
   const invalider = useInvalidateStock();
   return useMutation({
@@ -805,45 +805,13 @@ export function useAnnulerDernierScan() {
   });
 }
 
-/** Pure preview of `fermer_groupe`'s arithmetic, so the Scan screen can show the exit
- * movement and the écart before the person clicks Valider. Server side, `m_repondre_oui`
- * recomputes the same thing from the same rows: this is a preview, never the source of truth. */
-export function previsualiserFermeture(
-  sachetsGroupe: readonly { poidsG: number }[],
-  ventesDepuisOuiG: number,
-  small: number,
-  trim: number,
-) {
-  return fermetureGroupe(sachetsGroupe, ventesDepuisOuiG, small, trim);
-}
+/* N. Mouvements: Inventaire (column 18), CRM SAV (9 to 12), retour annoncé (13) */
 
-
-/* ---------- N. Mouvements ---------- */
-
-export interface FiltresMouvements {
-  ref?: string;
-  type?: string;
-  du?: string;
-  au?: string;
-}
-
-export function useMouvementsFiltres(filtres: FiltresMouvements) {
-  const mouvements = useMouvements();
-  return useMemo(() => {
-    let liste = mouvements.data ?? [];
-    if (filtres.ref) liste = liste.filter((m) => m.ref_cbdoo === filtres.ref);
-    if (filtres.type) liste = liste.filter((m) => m.type === filtres.type);
-    if (filtres.du) liste = liste.filter((m) => m.date >= filtres.du!);
-    if (filtres.au) liste = liste.filter((m) => m.date <= filtres.au!);
-    return liste;
-  }, [mouvements.data, filtres.ref, filtres.type, filtres.du, filtres.au]);
-}
-
-export function useAjouterMouvement() {
+export function useAjouterInventaire() {
   const invalider = useInvalidateStock();
   return useMutation({
-    mutationFn: ({ ref, type, grammes, commentaire }: { ref: string; type: string; grammes: number | null; commentaire: string }) =>
-      appeler('n_ajouter_mouvement', { p_ref: ref, p_type: type, p_grammes: grammes, p_commentaire: commentaire }),
+    mutationFn: ({ ref, forme, grammes, commentaire }: { ref: string; forme: string; grammes: number; commentaire: string }) =>
+      appeler<number>('n_ajouter_mouvement', { p_ref: ref, p_forme: forme, p_grammes: grammes, p_commentaire: commentaire }),
     onSuccess: invalider,
   });
 }
@@ -851,19 +819,93 @@ export function useAjouterMouvement() {
 export function useSav() {
   const invalider = useInvalidateStock();
   return useMutation({
-    mutationFn: ({ ref, type, grammes, refClient }: { ref: string; type: string; grammes: number | null; refClient: string | null }) =>
-      appeler('n_sav', { p_ref: ref, p_type: type, p_grammes: grammes, p_reference_client: refClient }),
+    mutationFn: ({ type, ref, grammes, reference, forme }: { type: string; ref: string; grammes: number; reference: string | null; forme: string }) =>
+      appeler<number>('n_sav', { p_type: type, p_ref: ref, p_grammes: grammes, p_reference: reference, p_forme: forme }),
     onSuccess: invalider,
   });
 }
 
-/* ---------- L. répartition, emplacement, small bud, plan du box, cycle de vie ---------- */
+export function useAnnoncerRetour() {
+  const invalider = useInvalidateStock();
+  return useMutation({
+    mutationFn: (commande: string) => appeler('n_annoncer_retour', { p_commande: commande }),
+    onSuccess: invalider,
+  });
+}
+
+/* F. Retour client (column 13) */
+
+export interface LigneRetour {
+  ref_cbdoo: string;
+  grammes: number;
+  revendable: boolean;
+  /** Optional (0727): the variety's small bud option comes back as small bud. */
+  forme: string;
+}
+
+export function useRetourClient() {
+  const invalider = useInvalidateStock();
+  return useMutation({
+    mutationFn: ({ commande, lignes }: { commande: string; lignes: LigneRetour[] }) =>
+      appeler('f_retour_client', { p_commande: commande, p_lignes: lignes }),
+    onSuccess: invalider,
+  });
+}
+
+/* L. Stock */
+
+export interface ResultatExport {
+  ecrites: number;
+  en_attente: number;
+  deja: number;
+}
+
+/** Columns 4, 5, 8 (LU-13): what the n8n export will call. Simulation buttons only. */
+export function useVenteExport() {
+  const invalider = useInvalidateStock();
+  return useMutation({
+    mutationFn: ({
+      commande,
+      lignes,
+    }: {
+      commande: string;
+      lignes: { id_woo: string; variation_g: number | null; quantite: number; option: 'small bud' | null }[];
+    }) => appeler<ResultatExport>('vente_export', { p_commande: commande, p_lignes: lignes }),
+    onSuccess: invalider,
+  });
+}
+
+/** Field 74 pasted on the variety page. Resolves to the number of waiting lines written. */
+export function useIdWoo() {
+  const invalider = useInvalidateStock();
+  return useMutation({
+    mutationFn: ({ ref, idWoo }: { ref: string; idWoo: string }) => appeler<number>('l_id_woo', { p_ref: ref, p_id_woo: idWoo }),
+    onSuccess: invalider,
+  });
+}
+
+export function useTauxRecommande() {
+  const invalider = useInvalidateStock();
+  return useMutation({
+    mutationFn: ({ ref, taux }: { ref: string; taux: number | null }) => appeler('l_taux_recommande', { p_ref: ref, p_taux: taux }),
+    onSuccess: invalider,
+  });
+}
+
+/** Column 22: an opened bag weighed and labelled, En stock local plus an Inventaire row. */
+export function useSacEntame() {
+  const invalider = useInvalidateStock();
+  return useMutation({
+    mutationFn: ({ ref, poids, sachetId }: { ref: string; poids: number; sachetId: string }) =>
+      appeler('l_sac_entame', { p_ref: ref, p_poids: poids, p_sachet_id: sachetId }),
+    onSuccess: invalider,
+  });
+}
 
 export function useRepartition() {
   const invalider = useInvalidateStock();
   return useMutation({
-    mutationFn: ({ ligneId, local }: { ligneId: string; local: number }) =>
-      appeler('l_repartition', { p_ligne_id: ligneId, p_local: local }),
+    mutationFn: ({ ligneId, local }: { ligneId: string; local: number }) => appeler('l_repartition', { p_ligne_id: ligneId, p_local: local }),
     onSuccess: invalider,
   });
 }
@@ -909,93 +951,15 @@ export function usePlanBox() {
   });
 }
 
-export function useAplanir() {
-  return useSachets();
-}
+/* P. Box produit */
 
-/* ---------- Ventes (dev "Vente site" simulate button, step 100) ---------- */
-
-export { useVentes };
-
-export function useVenteWebhook() {
+/** The ID produit WooCommerce of a Box produit, changed on "Modifier" (0728). */
+export function useBoxIdWoo() {
   const invalider = useInvalidateStock();
   return useMutation({
-    mutationFn: ({
-      numSite,
-      ref,
-      grammes,
-      option,
-      boxProduitId,
-    }: {
-      numSite: string;
-      ref: string | null;
-      grammes: number | null;
-      option?: 'smallbud' | null;
-      boxProduitId?: string | null;
-    }) =>
-      appeler('vente_webhook', {
-        p_num_site: numSite,
-        p_ref_cbdoo: ref,
-        p_grammes: grammes,
-        p_id_woo: null,
-        p_option_vente: option ?? null,
-        p_box_produit_id: boxProduitId ?? null,
-      }),
+    mutationFn: ({ boxId, idWoo }: { boxId: string; idWoo: string }) => appeler('p_box_id_woo', { p_box_id: boxId, p_id_woo: idWoo }),
     onSuccess: invalider,
   });
-}
-
-/** "Annulée sur le site" (dev simulation, step 100), mockup A.lVenteAnnuler. */
-export function useVenteAnnuler() {
-  const invalider = useInvalidateStock();
-  return useMutation({
-    mutationFn: (venteId: string) => appeler('l_vente_annuler', { p_vente_id: venteId }),
-    onSuccess: invalider,
-  });
-}
-
-/* ---------- Small bud / trim, per reference ---------- */
-
-export function useSachetsSpeciaux() {
-  const sachets = useSachets();
-  return useMemo(() => (sachets.data ?? []).filter((s) => s.special), [sachets.data]);
-}
-
-export function useFinsDeSachetListe() {
-  return useFinsDeSachet();
-}
-
-/* ---------- P. Box produit ---------- */
-
-export interface BoxProduitAffiche {
-  id: string;
-  nom: string;
-  idWoo: string | null;
-  composition: BoxCompositionRow | null;
-  historique: readonly BoxCompositionRow[];
-}
-
-export function useBoxProduits() {
-  const boxes = useBoxProduitsBruts();
-  const aujourdhui = useAujourdhui();
-
-  const data = useMemo<BoxProduitAffiche[]>(() => {
-    if (!aujourdhui.data) return [];
-    return (boxes.data ?? []).map((b) => {
-      const compositions: CompositionDatee[] = b.compositions.map((c) => ({ date: c.date, lignes: c.lignes }));
-      const active = compositionActive(compositions, aujourdhui.data);
-      const composition = active ? b.compositions.find((c) => c.date === active.date && c.lignes === active.lignes) ?? null : null;
-      return {
-        id: b.id,
-        nom: b.nom ?? '',
-        idWoo: b.id_woo,
-        composition,
-        historique: b.compositions,
-      };
-    });
-  }, [boxes.data, aujourdhui.data]);
-
-  return { data, isPending: boxes.isPending || aujourdhui.isPending };
 }
 
 export function useCreerBox() {

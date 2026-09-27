@@ -1,66 +1,79 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Actions, Badge, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, Hdr, Kv, KvLigne, Pill, SimBtn, Table, Texte, TitreEcran, Tr, Who } from '@/components';
+import { Actions, Badge, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, Hdr, Kv, KvLigne, SimBtn, Table, Texte, TitreEcran, Tr, Who } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { useHorlogeReelle, useSimulationsOuvertes } from '@/hooks/horloge';
 import { MAX_LOCAL } from '@/domain/constants';
 import type { Categorie } from '@/domain/constants';
 import {
+  compositionDuJour,
+  marqueursStock,
   repartitionProposeePourBatch,
+  useADeposer,
+  useAujourdhui,
   useBatchsStock,
   useBoxProduits,
   useCouperVariete,
+  useDernierPlanBox,
   useEmplacement,
-  useFinsDeSachetListe,
+  useFinsDeSachet,
+  useIdWoo,
+  useInstructionsExpedition,
+  useJ0Ecrit,
   useJourSuivant,
   useLigneBatch,
-  useListes,
-  useMouvementsRef,
   useOptionSmallBudCreee,
   usePlanBox,
+  useReachat,
+  useReferences,
   useRemettreEnLigne,
   useRepartition,
+  useSacEntame,
   useSachetsBatch,
   useSachetsRef,
-  useFondsDeSachet,
-  useADeposer,
-  useDernierPlanBox,
-  useDerniersSachets,
-  useStockRefs,
-  useVenteAnnuler,
-  useVenteWebhook,
-  useVentes,
+  useSachetsSpeciaux,
+  useStock,
+  useTauxRecommande,
+  useVenteExport,
+  useVentesExportees,
 } from '@/hooks/stock';
+import type { SachetRow, StockVariete } from '@/hooks/stock';
 import { toast } from '@/components/toastStore';
 import BoxProduits from './BoxProduits';
-import { TableMouvements } from './Mouvements';
+import { MouvementsPagines } from './Mouvements';
+import { fmtDate, g, sg } from './format';
+import { qrChemin } from '@/lib/qr';
 
 /**
- * L. Stock. Port of `renderL` / `renderLRef` / `renderLBatch`, mockup-v31-renders.js lines
- * 668-729. Steps 94, 97, 99, 101, 105 to 108, 111, 113 to 116.
+ * L. Stock. Port of `renderStock` and `renderRef`, crm-stock-maquette-06 (stock pipeline
+ * v10, columns 4 to 17), plus the Plan tab (spec step 111, not contradicted by v10) and the
+ * batch page (step 94).
  *
- * "Box produit" is its own tab here, embedding screen P (`renderL` does the same: it calls
- * `renderP()` with `S.ui.dansParcours` forced true for the duration).
+ * Every figure comes from `v_stock` / `v_reachat` (plan decision 3): nothing on this screen
+ * recomputes stock.
  */
 
-type Onglet = 'stock' | 'ventes' | 'smallbud' | 'listes' | 'plan' | 'box';
+type Onglet = 'stock' | 'ventes' | 'smallbud' | 'box' | 'reachat' | 'derniers' | 'plan';
 
-function fmtDate(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const [y, m, d] = iso.split('-');
-  return `${d}/${m}/${y}`;
-}
+const ONGLETS_GAUCHE: readonly (readonly [Onglet, string])[] = [
+  ['stock', 'Stock'],
+  ['ventes', 'Ventes'],
+  ['smallbud', 'Small bud'],
+  ['box', 'Box produit'],
+  ['reachat', 'Réachat'],
+];
 
-function prixGTxt(x: number | null): string {
-  if (x == null) return '';
-  return x.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €/g';
+const MUET = <span className="muted">·</span>;
+
+function erreur(e: unknown, defaut: string) {
+  toast(e instanceof Error ? e.message : defaut);
 }
 
 export default function Stock({ embedded }: ScreenProps) {
   const [params, setParams] = useSearchParams();
   const { peutVoir } = useAcces();
+  const { data: stock } = useStock();
   const ref = params.get('ref');
   const batch = params.get('batch');
   const onglet = (params.get('onglet') as Onglet | null) ?? 'stock';
@@ -73,8 +86,10 @@ export default function Stock({ embedded }: ScreenProps) {
     );
   }
 
-  if (ref) return <VueReference ref={ref} embedded={embedded} onRetour={() => setParams({})} />;
-  if (batch) return <VueBatch ligneId={batch} embedded={embedded} onRetour={() => setParams({})} />;
+  if (ref) return <VueReference ref={ref} onRetour={() => setParams({})} />;
+  if (batch) return <VueBatch ligneId={batch} onRetour={() => setParams({})} />;
+
+  const dern = (stock ?? []).filter((v) => v.derniersSachets || v.enRupture);
 
   function choisirOnglet(o: Onglet) {
     setParams(o === 'stock' ? {} : { onglet: o });
@@ -84,191 +99,250 @@ export default function Stock({ embedded }: ScreenProps) {
     <>
       <TitreEcran lettre="L" embedded={embedded} />
       <div className="tabs">
-        {(
-          [
-            ['stock', 'Stock'],
-            ['ventes', 'Ventes'],
-            ['smallbud', 'Small bud'],
-            ['listes', 'À ramener / à recommander'],
-            ['plan', 'Plan du box'],
-            ['box', 'Box produit'],
-          ] as const
-        ).map(([k, l]) => (
+        {ONGLETS_GAUCHE.map(([k, l]) => (
           <button key={k} className={onglet === k ? 'cur' : ''} onClick={() => choisirOnglet(k)} type="button">
             {l}
           </button>
         ))}
+        <button
+          className={onglet === 'derniers' ? 'cur' : ''}
+          style={{ marginLeft: 'auto' }}
+          onClick={() => choisirOnglet('derniers')}
+          type="button"
+        >
+          Derniers sachets{dern.length ? ` (${dern.length})` : ''}
+        </button>
+        <button className={onglet === 'plan' ? 'cur' : ''} onClick={() => choisirOnglet('plan')} type="button">
+          Plan du box
+        </button>
       </div>
 
-      {/* Mockup renderL draws the banner under the tabs on every tab except Box produit,
-          which returns before it (wave 6 W6-4). */}
-      {onglet === 'box' ? null : <BandeauDerniers />}
+      <Bandeau avecDerniers={false} />
 
-      {onglet === 'box' ? (
-        <BoxProduits embedded />
-      ) : onglet === 'stock' ? (
-        <OngletStock onOuvrirRef={(r) => setParams({ ref: r })} onOuvrirBatch={(id) => setParams({ batch: id })} />
+      {onglet === 'derniers' ? (
+        <OngletDerniers liste={dern} onOuvrirRef={(r) => setParams({ ref: r })} />
       ) : onglet === 'ventes' ? (
         <OngletVentes />
       ) : onglet === 'smallbud' ? (
         <OngletSmallBud />
-      ) : onglet === 'listes' ? (
-        <OngletListes />
-      ) : (
+      ) : onglet === 'box' ? (
+        <BoxProduits embedded />
+      ) : onglet === 'reachat' ? (
+        <OngletReachat />
+      ) : onglet === 'plan' ? (
         <OngletPlan />
+      ) : (
+        <OngletStock onOuvrirRef={(r) => setParams({ ref: r })} onOuvrirBatch={(id) => setParams({ batch: id })} />
       )}
     </>
   );
 }
 
-/* ---------- the "Derniers sachets" banner, L and M ---------- */
+/* ---------- the banner, L and M (mockup `bandeau(avecDerniers)`) ---------- */
 
-/** `bandeauDerniers()`, mockup line 2277: the only visible surface of step 113's 2-bag
- * trigger (wave 6 W6-4). Nothing when no reference is in that state. */
-export function BandeauDerniers() {
-  const derniers = useDerniersSachets();
-  if (!derniers.length) return null;
+export function Bandeau({ avecDerniers }: { avecDerniers: boolean }) {
+  const { data: stock } = useStock();
+  const d = (stock ?? []).filter((v) => v.derniersSachets).map((v) => v.ref);
+  const ru = (stock ?? []).filter((v) => v.enRupture);
   return (
-    <div className="note" style={{ borderLeftColor: 'var(--auto)' }}>
-      <b>Derniers sachets</b> : {derniers.map((d) => `${d.ref} : ${d.restants} sachet(s) restant(s)`).join(' · ')}
+    <>
+      {avecDerniers && d.length ? (
+        <div className="note">
+          <b>Derniers sachets</b> : {d.join(' · ')}. Il reste 2 sachets non vides ou moins.
+        </div>
+      ) : null}
+      {ru.length ? (
+        <div className="note" style={{ borderColor: '#8a3b1a', background: '#f6d3c4' }}>
+          <b>Rupture</b> : {ru.map((v) => v.ref + (v.ruptureLe ? ' depuis le ' + fmtDate(v.ruptureLe) : '')).join(' · ')}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function Marqueurs({ v }: { v: StockVariete }) {
+  const m = marqueursStock(v);
+  if (!m.length) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
+      {m.map((x) =>
+        x === 'rupture' ? (
+          <span key={x} className="badge" style={{ background: '#f6d3c4', color: '#8a3b1a', borderColor: '#c26a3b' }}>
+            rupture
+          </span>
+        ) : (
+          <Badge key={x}>{x}</Badge>
+        ),
+      )}
     </div>
+  );
+}
+
+function LienRef({ nom, onOuvrir }: { nom: string; onOuvrir: (ref: string) => void }) {
+  return (
+    <a style={{ cursor: 'pointer', textDecoration: 'underline', fontWeight: 700 }} onClick={() => onOuvrir(nom)}>
+      {nom}
+    </a>
   );
 }
 
 /* ---------- Stock tab ---------- */
 
-function OngletStock({
-  onOuvrirRef,
-  onOuvrirBatch,
-}: {
-  onOuvrirRef: (ref: string) => void;
-  onOuvrirBatch: (ligneId: string) => void;
-}) {
-  const { peutModifier } = useAcces();
-  const { data: refs, isPending } = useStockRefs();
-  const emplacement = useEmplacement();
-  const [saisie, setSaisie] = useState<Record<string, string>>({});
+type CleTri = 'ref' | 'batch' | 'alertes' | 'th' | 'ph' | 've' | 'ec' | 'loc' | 'box' | 'so' | 'st' | 'rupt';
+
+const CLES_TRI: Record<CleTri, (v: StockVariete) => string | number> = {
+  ref: (v) => v.ref,
+  batch: (v) => v.batches.join(','),
+  alertes: (v) => (marqueursStock(v).length ? marqueursStock(v).join(',') : 'zz'),
+  th: (v) => v.theoriqueG,
+  ph: (v) => v.physiqueG,
+  ve: (v) => v.vendablesG,
+  ec: (v) => v.ecartG,
+  loc: (v) => v.localG,
+  box: (v) => v.boxG,
+  so: (v) => v.smallBudG ?? -1,
+  st: (v) => v.trimG ?? -1,
+  rupt: (v) => v.ruptureEstimeeLe ?? '9999-99-99',
+};
+
+function OngletStock({ onOuvrirRef, onOuvrirBatch }: { onOuvrirRef: (ref: string) => void; onOuvrirBatch: (ligneId: string) => void }) {
+  const navigate = useNavigate();
+  const { data: stock, isPending } = useStock();
+  const reachat = useReachat();
+  const j0 = useJ0Ecrit();
+  const [tri, setTri] = useState<{ k: CleTri; d: 1 | -1 }>({ k: 'rupt', d: 1 });
 
   if (isPending) return <p className="empty">Chargement...</p>;
+  const lignes = stock ?? [];
 
-  const risque = refs.filter((r) => r.risque);
-  const rows = [...refs].sort((a, b) => {
-    const da = a.dateRupture ?? '9999';
-    const db = b.dateRupture ?? '9999';
-    return da < db ? -1 : da > db ? 1 : a.ref < b.ref ? -1 : 1;
+  const risque = lignes.filter((v) => v.aRisque && !v.enRupture);
+  const cle = CLES_TRI[tri.k];
+  const rows = [...lignes].sort((a, b) => {
+    const va = cle(a);
+    const vb = cle(b);
+    return (va < vb ? -1 : va > vb ? 1 : a.ref < b.ref ? -1 : 1) * tri.d;
   });
+  const ram = lignes.filter((v) => v.aRamener);
+  const rec = lignes.filter((v) => v.aRecommander);
+  const enTransit = new Set((reachat.data ?? []).filter((r) => r.transitG > 0).map((r) => r.ref));
+  // Plan decision 2: until the J0 Inventaire rows exist, théorique is 0 and the screen says so.
+  const avantJ0 = j0.data === false;
+
+  function trier(k: CleTri) {
+    setTri((t) => (t.k === k ? { k, d: t.d === 1 ? -1 : 1 } : { k, d: 1 }));
+  }
+
+  const th = (k: CleTri, label: string) => (
+    <th key={k} onClick={() => trier(k)} style={{ cursor: 'pointer', whiteSpace: 'nowrap' }} title="Trier">
+      {label}
+      {tri.k === k ? (tri.d === 1 ? ' ▲' : ' ▼') : ''}
+    </th>
+  );
 
   return (
     <>
+      {avantJ0 ? (
+        <div className="info">
+          Inventaire J0 pas encore écrit : le stock théorique reste à 0 jusqu&apos;à ce que les sachets soient étiquetés et comptés.
+        </div>
+      ) : null}
       {risque.length ? (
         <div className="note">
-          <b>À risque</b> :{' '}
-          {risque.map((r) => `${r.ref} (rupture estimée ${fmtDate(r.dateRupture)})`).join(' · ')}
+          <b>À risque</b> : {risque.map((v) => `${v.ref} (rupture estimée le ${fmtDate(v.ruptureEstimeeLe)})`).join(' · ')}
         </div>
       ) : null}
 
-      <Block titre="Par Réf. CBDOO">
+      <Block titre="Par variété">
         <Table>
           <Tr>
-            <th>Réf. CBDOO</th>
-            <th>Total (g)</th>
-            <th>Local (g)</th>
-            <th>Box (g)</th>
+            {th('ref', 'Réf. CBDOO')}
+            {th('batch', 'Batch')}
+            {th('alertes', 'Alertes')}
+            {th('th', 'Théorique')}
+            {th('ph', 'Physique')}
+            {th('ve', 'Vendables')}
+            {th('ec', 'Écart')}
+            {th('loc', 'Local')}
+            {th('box', 'Box')}
             <th>Sachets</th>
-            <th>Emplacement local</th>
-            <th>Dernier Batch</th>
-            <th>Catégorie</th>
-            <th>Small bud (g)</th>
-            <th>Rupture estimée</th>
-            <th>Théorique (g)</th>
+            {th('so', 'Small bud')}
+            {th('st', 'Trim')}
+            {th('rupt', 'Rupture estimée')}
           </Tr>
-          {rows.map((r) => {
-            const marques: ReactNode[] = [];
-            if (r.enRupture || r.totalG <= 0) {
-              marques.push(
-                <Badge key="rupture">
-                  rupture{r.ruptureLe ? ' depuis le ' + fmtDate(r.ruptureLe) : ''}
-                </Badge>,
-              );
-            }
-            // Mockup line 2294: no fin-de-variété marker on the row (step 113 is a Slack and
-            // the Derniers sachets banner, wave 6 W6-5), and both list markers are `.badge`
-            // (W6-6).
-            if (r.aRamener) marques.push(<Badge key="ramener">à ramener du box</Badge>);
-            if (r.aRecommander) marques.push(<Badge key="recommander">à recommander</Badge>);
-            if (r.promo) marques.push(<Pill key="promo">promo</Pill>);
-
-            return (
-              <Tr key={r.ref} etat={r.enRupture || r.totalG <= 0 ? 'orange' : undefined}>
-                <td>
-                  <a
-                    style={{ cursor: 'pointer', textDecoration: 'underline', fontWeight: 700 }}
-                    onClick={() => onOuvrirRef(r.ref)}
-                  >
-                    {r.ref}
-                  </a>
-                  {marques.length ? <div style={{ marginTop: 3 }}>{marques}</div> : null}
-                </td>
-                <td>
-                  <b>{r.totalG}</b>
-                </td>
-                <td>{r.localG}</td>
-                <td>{r.boxG}</td>
-                <td className="small">
-                  local {r.nbLocal} · box {r.nbBox} · vides {r.nbVides}
-                </td>
-                <td>
-                  {r.emplacement ? (
-                    r.emplacement
-                  ) : peutModifier('L') ? (
-                    <>
-                      <Texte
-                        value={saisie[r.ref] ?? ''}
-                        onChange={(e) => setSaisie((s) => ({ ...s, [r.ref]: e.target.value }))}
-                        placeholder="A-05"
-                        style={{ maxWidth: 80 }}
-                      />{' '}
-                      <Btn
-                        col={94}
-                        qui={['LUMECAV']}
-                        onClick={() => {
-                          const v = (saisie[r.ref] ?? '').trim();
-                          if (!v) return;
-                          void emplacement.mutateAsync({ ref: r.ref, emplacement: v });
-                        }}
-                      >
-                        Enregistrer
-                      </Btn>
-                    </>
-                  ) : (
-                    <span className="muted">à saisir</span>
-                  )}
-                </td>
-                <td>{r.dernierBatch}</td>
-                <td>{r.categorie}</td>
-                <td>{r.smallBudG ?? ''}</td>
-                <td className={r.risque ? 'orange' : undefined}>
-                  {r.dateRupture ? (
-                    <>
-                      {fmtDate(r.dateRupture)}{' '}
-                      <span className="small muted">
-                        ({r.jours} j, {r.vitesse} g/j)
+          {rows.map((v) => (
+            <Tr key={v.ref} etat={v.enRupture ? 'orange' : undefined}>
+              <td>
+                <LienRef nom={v.ref} onOuvrir={onOuvrirRef} />
+              </td>
+              <td>
+                {v.batches.length
+                  ? v.batches.map((b, i) => (
+                      <span key={b}>
+                        {i ? <br /> : null}
+                        {b}
                       </span>
-                    </>
-                  ) : (
-                    <span className="muted">pas de vitesse</span>
-                  )}
-                </td>
-                <td>
-                  {r.theoriqueG}
-                  {r.theoriqueG !== r.totalG ? (
-                    <span className="small muted"> écart {r.totalG - r.theoriqueG}</span>
-                  ) : null}
-                </td>
-              </Tr>
-            );
-          })}
+                    ))
+                  : MUET}
+              </td>
+              <td>{marqueursStock(v).length ? <Marqueurs v={v} /> : MUET}</td>
+              <td>
+                <b>{g(v.theoriqueG)}</b>
+              </td>
+              <td>{g(v.physiqueG)}</td>
+              <td>
+                <b>{g(v.vendablesG)}</b>
+              </td>
+              <td className={v.ecartG ? 'ecart' : 'ok'}>{v.ecartG ? sg(v.ecartG) + ' g' : '0'}</td>
+              <td>{g(v.localG)}</td>
+              <td>{g(v.boxG)}</td>
+              <td className="small">
+                local {v.nbLocal} · box {v.nbBox} · vides {v.nbVide}
+              </td>
+              <td>{v.smallBudG == null ? MUET : g(v.smallBudG)}</td>
+              <td>{v.trimG == null ? MUET : g(v.trimG)}</td>
+              <td>
+                {v.ruptureEstimeeLe ? (
+                  <span className={v.aRisque ? 'orange' : undefined}>
+                    {fmtDate(v.ruptureEstimeeLe)} ({v.joursRestants} j)
+                  </span>
+                ) : (
+                  <span className="muted">pas de vitesse</span>
+                )}
+              </td>
+            </Tr>
+          ))}
         </Table>
+      </Block>
+
+      <Block ro titre="À ramener du box" extra={<span className="small muted">un sachet plein ou moins au local, et des sachets au box</span>}>
+        {ram.length ? (
+          ram.map((v) => (
+            <div key={v.ref}>
+              {v.ref} : {v.nbLocal} au local, {v.nbBox} au box
+            </div>
+          ))
+        ) : (
+          <p className="empty">Rien à ramener.</p>
+        )}
+      </Block>
+      <Block ro titre="À recommander" extra={<span className="small muted">à risque ou en rupture, et plus rien au box</span>}>
+        {rec.length ? (
+          <>
+            {rec.map((v) => (
+              <div key={v.ref}>
+                {v.ref}
+                {enTransit.has(v.ref) ? <span className="small muted"> (commande en transit)</span> : null}
+              </div>
+            ))}
+            <Actions>
+              <Btn kind="sec" col={108} qui={['Lukasz']} onClick={() => navigate('/parcours/nouvelle')}>
+                Nouvelle commande
+              </Btn>
+            </Actions>
+          </>
+        ) : (
+          <p className="empty">Rien à recommander.</p>
+        )}
       </Block>
 
       <BatchsBlock onOuvrirBatch={onOuvrirBatch} />
@@ -278,19 +352,13 @@ function OngletStock({
 
 function BatchsBlock({ onOuvrirBatch }: { onOuvrirBatch: (ligneId: string) => void }) {
   const batchs = useBatchsStock();
-
   return (
     <Block titre="Batchs">
       {batchs.length === 0 ? (
         <Empty>Aucun batch.</Empty>
       ) : (
         batchs.map((b) => (
-          <div
-            key={b.ligneId}
-            className="rrow"
-            style={{ cursor: 'pointer' }}
-            onClick={() => onOuvrirBatch(b.ligneId)}
-          >
+          <div key={b.ligneId} className="rrow" style={{ cursor: 'pointer' }} onClick={() => onOuvrirBatch(b.ligneId)}>
             <span className="rid">{b.batch}</span>
             <span>{b.refAffiche}</span>
             <span className="muted">{b.nbSachets} sachet(s)</span>
@@ -302,289 +370,465 @@ function BatchsBlock({ onOuvrirBatch }: { onOuvrirBatch: (ligneId: string) => vo
   );
 }
 
+/* ---------- Derniers sachets tab ---------- */
+
+function OngletDerniers({ liste, onOuvrirRef }: { liste: readonly StockVariete[]; onOuvrirRef: (ref: string) => void }) {
+  return (
+    <Block titre="Derniers sachets" extra={<span className="small muted">2 sachets non vides ou moins, ou en rupture</span>}>
+      {liste.length ? (
+        <Table>
+          <Tr>
+            <th>Variété</th>
+            <th>Sachets non vides</th>
+            <th>Vendables</th>
+            <th>État</th>
+          </Tr>
+          {liste.map((v) => (
+            <Tr key={v.ref} etat={v.enRupture ? 'orange' : undefined}>
+              <td>
+                <LienRef nom={v.ref} onOuvrir={onOuvrirRef} />
+              </td>
+              <td>{v.nbLocal + v.nbBox}</td>
+              <td>{g(v.vendablesG)}</td>
+              <td>
+                {v.enRupture ? (
+                  <span className="orange">rupture{v.ruptureLe ? ' depuis le ' + fmtDate(v.ruptureLe) : ''}</span>
+                ) : (
+                  'derniers sachets'
+                )}
+              </td>
+            </Tr>
+          ))}
+        </Table>
+      ) : (
+        <p className="empty">Aucune variété en fin de stock.</p>
+      )}
+    </Block>
+  );
+}
+
 /* ---------- Ventes tab ---------- */
 
+const FILTRE_VENTES = { types: ['Vente', 'Vente Box produit', 'Annulation vente'] } as const;
+
 function OngletVentes() {
-  const { peutModifier } = useAcces();
-  const ventes = useVentes();
-  const { data: refs } = useStockRefs();
+  const ventes = useVentesExportees();
+  const expedition = useInstructionsExpedition();
   const { data: boxes } = useBoxProduits();
-  const venteWebhook = useVenteWebhook();
-  const venteAnnuler = useVenteAnnuler();
-  // Both "Vente site" and "Annulée sur le site" stand in for WooCommerce: on the real clock
-  // SimBtn renders nothing, so the inputs feeding it and the button column go too (0724).
+
+  const liste = ventes.data ?? [];
+  const bv = liste.filter((x) => x.box_produit_id);
+  const attente = liste.filter((x) => x.statut === 'en attente');
+  const nomBox = new Map((boxes ?? []).map((b) => [b.id, b]));
+  const parBox = new Map<string, number>();
+  for (const x of bv) {
+    const nom = nomBox.get(x.box_produit_id ?? '')?.nom ?? x.id_woo;
+    parBox.set(nom, (parBox.get(nom) ?? 0) + x.quantite);
+  }
+  const ex = expedition.data ?? [];
+
+  return (
+    <>
+      <EnAttenteDeLukasz code="LU-13" />
+      <SimulationExport />
+
+      {attente.length ? (
+        <Block titre="Lignes en attente d'un ID produit WooCommerce" extra={<span className="small muted">aucune ligne Vente tant que la variété n&apos;a pas son ID</span>}>
+          <Table>
+            <Tr>
+              <th>Date</th>
+              <th>Commande</th>
+              <th>ID produit WooCommerce</th>
+              <th>Grammes</th>
+              <th>Option</th>
+            </Tr>
+            {attente.map((x) => (
+              <Tr key={x.id} etat="orange">
+                <td className="small">{fmtDate(x.date)}</td>
+                <td>{x.commande}</td>
+                <td>
+                  <b>{x.id_woo}</b>
+                </td>
+                <td>{x.variation_g == null ? '' : `${x.variation_g} g × ${x.quantite}`}</td>
+                <td className="small">{x.option ?? ''}</td>
+              </Tr>
+            ))}
+          </Table>
+          <div className="info">Collez l&apos;ID produit WooCommerce sur la fiche de la variété : les lignes Vente en attente s&apos;écrivent alors.</div>
+        </Block>
+      ) : null}
+
+      <Block ro titre="Box produit exportés" extra={<span className="small muted">pour croiser avec les lignes par variété ci-dessous</span>}>
+        {bv.length ? (
+          <>
+            <div className="small" style={{ marginBottom: 6 }}>
+              {[...parBox.entries()].map(([b, q], i) => (
+                <span key={b}>
+                  {i ? ' · ' : ''}
+                  <b>{b}</b> : {q}
+                </span>
+              ))}
+            </div>
+            <Table>
+              <Tr>
+                <th>Date</th>
+                <th>Commande</th>
+                <th>Box produit</th>
+                <th>Quantité</th>
+                <th>Composition du jour</th>
+              </Tr>
+              {bv.map((x) => {
+                const b = nomBox.get(x.box_produit_id ?? '');
+                const comp = b ? compositionDuJour(b.historique, x.date) : null;
+                return (
+                  <Tr key={x.id}>
+                    <td className="small">{fmtDate(x.date)}</td>
+                    <td>{x.commande}</td>
+                    <td>{b?.nom ?? x.id_woo}</td>
+                    <td>
+                      <b>{x.quantite}</b>
+                    </td>
+                    <td className="small">{comp ? comp.lignes.map((c) => `${c.ref_cbdoo} ${c.grammes} g`).join(' + ') : ''}</td>
+                  </Tr>
+                );
+              })}
+            </Table>
+          </>
+        ) : (
+          <p className="empty">Aucun Box produit exporté.</p>
+        )}
+      </Block>
+
+      <Block ro titre="Vers le CRM Expédition" extra={<span className="small muted">ce que le SAV envoie à la station d&apos;expédition de LUMECAV</span>}>
+        {ex.length ? (
+          <Table>
+            <Tr>
+              <th>Date</th>
+              <th>Commande</th>
+              <th>Instruction</th>
+            </Tr>
+            {ex.map((x) => (
+              <Tr key={x.id}>
+                <td className="small">{fmtDate(x.date)}</td>
+                <td>{x.commande ?? ''}</td>
+                <td>{x.message}</td>
+              </Tr>
+            ))}
+          </Table>
+        ) : (
+          <p className="empty">Rien envoyé.</p>
+        )}
+      </Block>
+
+      <Block
+        titre="Lignes Vente, Vente Box produit, Annulation vente"
+        extra={<span className="small muted">écrites à l&apos;export des commandes (LU-13), jamais au paiement · moment de la ligne à confirmer par Karol</span>}
+      >
+        <MouvementsPagines filtres={FILTRE_VENTES} />
+      </Block>
+    </>
+  );
+}
+
+/**
+ * The two export buttons of the mockup's `renderSim` (columns 4, 5, 8), inline on the Ventes
+ * tab (plan decision 15). They call `vente_export` exactly as the future n8n export will,
+ * simulated clock only: SimBtn and this whole block render nothing on the real clock. An ID
+ * produit WooCommerce no variety carries lands "en attente", visible in the block above.
+ */
+function SimulationExport() {
+  const { peutModifier } = useAcces();
   const simulations = useSimulationsOuvertes();
-  const [prod, setProd] = useState('');
-  const [g, setG] = useState(1);
-  const [opt, setOpt] = useState<'big' | 'smallbud'>('big');
+  const { data: stock } = useStock();
+  const { data: boxes } = useBoxProduits();
+  const ventes = useVentesExportees();
+  const exporter = useVenteExport();
+  const [idWoo, setIdWoo] = useState('');
+  const [variation, setVariation] = useState('20');
+  const [quantite, setQuantite] = useState('1');
+  const [option, setOption] = useState(false);
+  const [boxId, setBoxId] = useState('');
+  const [boxQ, setBoxQ] = useState('1');
 
-  const vs = [...(ventes.data ?? [])].sort((a, b) => (a.date < b.date ? 1 : -1));
+  if (!simulations || !peutModifier('L')) return null;
 
-  async function simuler() {
-    if (!prod) return;
-    const num = String(31000 + vs.length + 1);
-    if (prod.startsWith('box:')) {
-      await venteWebhook.mutateAsync({ numSite: num, ref: null, grammes: null, boxProduitId: prod.slice(4) });
-    } else {
-      await venteWebhook.mutateAsync({ numSite: num, ref: prod, grammes: g, option: opt === 'smallbud' ? 'smallbud' : null });
+  const produits = (stock ?? []).filter((v) => v.idWoo);
+  const boxesAvecId = (boxes ?? []).filter((b) => b.idWoo);
+
+  function prochaineCommande(): string {
+    const nums = (ventes.data ?? []).map((v) => Number(v.commande)).filter((n) => Number.isFinite(n));
+    return String(nums.length ? Math.max(...nums) + 1 : 48300);
+  }
+
+  async function exporterCommande() {
+    const id = (idWoo || produits[0]?.idWoo || '').trim();
+    const v = Number(variation);
+    const q = Number(quantite) || 1;
+    if (!id) {
+      toast('ID produit WooCommerce obligatoire');
+      return;
+    }
+    if (!v || v <= 0) {
+      toast('Grammes de la variation obligatoires');
+      return;
+    }
+    const cmd = prochaineCommande();
+    try {
+      const r = await exporter.mutateAsync({
+        commande: cmd,
+        lignes: [{ id_woo: id, variation_g: v, quantite: q, option: option ? 'small bud' : null }],
+      });
+      const nom = produits.find((p) => p.idWoo === id)?.ref;
+      toast(
+        r.en_attente
+          ? `Export : commande ${cmd}, ID produit WooCommerce ${id} inconnu : ligne en attente, tâche pour Karol`
+          : `Export : commande ${cmd}, moins ${v * q} g ${nom ?? id}${option ? ' (option small bud)' : ''}`,
+      );
+    } catch (e) {
+      erreur(e, 'Export impossible');
+    }
+  }
+
+  async function exporterBox() {
+    const b = boxesAvecId.find((x) => x.id === boxId) ?? boxesAvecId[0];
+    const q = Number(boxQ) || 1;
+    if (!b?.idWoo) return;
+    const cmd = prochaineCommande();
+    try {
+      await exporter.mutateAsync({ commande: cmd, lignes: [{ id_woo: b.idWoo, variation_g: null, quantite: q, option: null }] });
+      toast(`Export : ${b.nom} × ${q}, une ligne par variété contenue`);
+    } catch (e) {
+      erreur(e, 'Export impossible');
     }
   }
 
   return (
-    <Block titre="Ventes">
-      {peutModifier('L') && simulations ? (
-        <div className="actions" style={{ marginTop: 0 }}>
-          <select value={prod} onChange={(e) => setProd(e.target.value)}>
-            <option value="">choisir...</option>
-            {refs.map((r) => (
-              <option key={r.ref} value={r.ref}>
-                {r.ref}
-              </option>
-            ))}
-            {(boxes ?? []).map((b) => (
-              <option key={b.id} value={'box:' + b.id}>
-                {b.nom} (Box produit)
-              </option>
-            ))}
-          </select>
-          <select value={g} onChange={(e) => setG(Number(e.target.value))}>
-            {[1, 4, 10, 20, 50, 100].map((v) => (
-              <option key={v} value={v}>
-                {v} g
-              </option>
-            ))}
-          </select>
-          <select value={opt} onChange={(e) => setOpt(e.target.value as 'big' | 'smallbud')}>
-            <option value="big">big bud</option>
-            <option value="smallbud">option small bud</option>
-          </select>
-          <SimBtn onClick={() => void simuler()}>Vente site (WooCommerce)</SimBtn>
-        </div>
-      ) : null}
-      <Table className="small">
-        <Tr>
-          <th>Date</th>
-          <th>N° commande site</th>
-          <th>Réf. CBDOO</th>
-          <th>Grammes</th>
-          <th>État</th>
-          {simulations ? <th></th> : null}
-        </Tr>
-        {vs.map((v) => (
-          <Tr key={v.id}>
-            <td>{fmtDate(v.date)}</td>
-            <td>{v.num_site}</td>
-            <td>
-              {v.ref_cbdoo}
-              {v.box_produit_id ? <span className="small muted"> (Box produit)</span> : null}
-              {v.option_vente ? <span className="small muted"> (option small bud)</span> : null}
-            </td>
-            <td>{v.grammes} g</td>
-            <td className={v.etat === 'annulée' ? 'muted' : undefined}>{v.etat}</td>
-            {/* Mockup line 2304 (wave 6 W6-7). Gated like the "Vente site" row above; the
-                RPC checks the same right. */}
-            {simulations ? (
-              <td>
-                {v.etat === 'enregistrée' && peutModifier('L') ? (
-                  <SimBtn
-                    onClick={() => {
-                      venteAnnuler.mutateAsync(v.id).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Annulation impossible'));
-                    }}
-                  >
-                    Annulée sur le site
-                  </SimBtn>
-                ) : null}
-              </td>
-            ) : null}
-          </Tr>
-        ))}
-      </Table>
-    </Block>
+    <div className="block" style={{ background: 'var(--sim-bg)' }}>
+      <div className="bt">
+        <h3>Export des commandes (LU-13) : la fleur part</h3>
+        <span className="small muted">colonnes 4, 5, 8 · Source Site</span>
+      </div>
+      <div className="actions" style={{ marginTop: 0 }}>
+        <input
+          list="idsWoo"
+          placeholder="ID produit WooCommerce"
+          style={{ maxWidth: 190 }}
+          value={idWoo}
+          onChange={(e) => setIdWoo(e.target.value)}
+        />
+        <datalist id="idsWoo">
+          {produits.map((p) => (
+            <option key={p.ref} value={p.idWoo ?? ''}>
+              {p.ref}
+            </option>
+          ))}
+        </datalist>
+        <input
+          type="number"
+          min={1}
+          style={{ maxWidth: 110 }}
+          title="grammes de la variation, lus sur la commande WooCommerce"
+          value={variation}
+          onChange={(e) => setVariation(e.target.value)}
+        />
+        <span className="small muted">g par unité</span>
+        <input type="number" min={1} style={{ maxWidth: 70 }} value={quantite} onChange={(e) => setQuantite(e.target.value)} />
+        <label className="check" style={{ padding: 0 }}>
+          <input type="checkbox" checked={option} onChange={(e) => setOption(e.target.checked)} /> option small bud de la variété
+        </label>
+        <SimBtn disabled={exporter.isPending} onClick={() => void exporterCommande()}>
+          Exporter une commande
+        </SimBtn>
+      </div>
+      <div className="actions">
+        <select value={boxId || boxesAvecId[0]?.id || ''} onChange={(e) => setBoxId(e.target.value)}>
+          {boxesAvecId.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.nom}
+            </option>
+          ))}
+        </select>
+        <input type="number" min={1} style={{ maxWidth: 70 }} value={boxQ} onChange={(e) => setBoxQ(e.target.value)} />
+        <SimBtn onClick={() => void exporterBox()} disabled={!boxesAvecId.length || exporter.isPending}>
+          Exporter un Box produit
+        </SimBtn>
+      </div>
+      <div className="why">Une ligne Vente par produit exporté. Pas au paiement : les virements sont validés à la main.</div>
+    </div>
   );
 }
 
 /* ---------- Small bud tab ---------- */
 
 function OngletSmallBud() {
-  const fonds = useFondsDeSachet();
-  const fins = useFinsDeSachetListe();
+  const { data: stock } = useStock();
+  const speciaux = useSachetsSpeciaux();
+  const bigBud = (stock ?? []).filter((v) => v.forme === 'big bud');
 
   return (
-    <>
-      {/* Mockup line 2308: eight columns. "Vendus (option)", "Stock option small bud (g)"
-          and "Option small bud sur la fiche" were missing, and the third carried the
-          créée / demandée à Lukasz state (wave 4 L1). */}
-      <Block titre="Fonds de sachet par variété">
-        <Table>
-          <Tr>
-            <th>Réf. CBDOO</th>
-            <th>Sachet small bud</th>
-            <th>Small bud (g)</th>
-            <th>Vendus (option)</th>
-            <th>Stock option small bud (g)</th>
-            <th>Sachet trim</th>
-            <th>Trim (g)</th>
-            <th>Option small bud sur la fiche</th>
-          </Tr>
-          {fonds.length === 0 ? (
-            <tr>
-              <td colSpan={8} className="muted">
-                Aucun fond de sachet pesé.
+    <Block titre="Small bud et trim des variétés" extra={<span className="small muted">sachets à part, remplis à chaque Oui, jamais scannés vides</span>}>
+      <Table>
+        <Tr>
+          <th>Variété</th>
+          <th>Sachet small bud</th>
+          <th>Stock option small bud</th>
+          <th>Option sur la fiche</th>
+          <th>Sachet trim</th>
+          <th>Stock trim</th>
+        </Tr>
+        {bigBud.map((v) => {
+          const sb = speciaux.find((s) => s.ref_cbdoo === v.ref && s.special === 'smallbud');
+          const tr = speciaux.find((s) => s.ref_cbdoo === v.ref && s.special === 'trim');
+          return (
+            <Tr key={v.ref}>
+              <td>
+                <b>{v.ref}</b>
               </td>
-            </tr>
-          ) : (
-            fonds.map((f) => (
-              <Tr key={f.ref}>
-                <td>
-                  <b>{f.ref}</b>
-                </td>
-                <td>{f.sachetSmall ?? ''}</td>
-                <td>{f.smallG ?? ''}</td>
-                <td>{f.sachetSmall ? f.vendusOption : ''}</td>
-                <td>
-                  <b>{f.sachetSmall ? f.stockOptionG : ''}</b>
-                </td>
-                <td>{f.sachetTrim ?? ''}</td>
-                <td>{f.trimG ?? ''}</td>
-                <td>
-                  {f.option === 'créée' ? (
-                    <span className="ok">créée</span>
-                  ) : f.option ? (
-                    <span className="orange">demandée à Lukasz</span>
-                  ) : (
-                    ''
-                  )}
-                </td>
-              </Tr>
-            ))
-          )}
-        </Table>
-      </Block>
-      <Block ro titre="Fins de sachet">
-        <EnAttenteDeLukasz code="LU-19" />
-        <Table>
-          <Tr>
-            <th>Date</th>
-            <th>Sachet</th>
-            <th>Réf. CBDOO</th>
-            <th>Réponse</th>
-            <th>Small (g)</th>
-            <th>Trim (g)</th>
-            <th>Attendu (g)</th>
-            <th>Écart (g)</th>
-            <th>Qui</th>
-          </Tr>
-          {(fins.data ?? []).length === 0 ? (
-            <tr>
-              <td colSpan={9} className="muted">
-                Aucune fin de sachet.
+              <td>{sb ? `${sb.id} · ${g(sb.poids_g)} cumulés` : <span className="muted">pas encore</span>}</td>
+              <td>{sb ? g(v.smallBudG) : '·'}</td>
+              <td>
+                {v.optionSmallBud === 'créée' ? (
+                  <span className="ok">créée</span>
+                ) : sb ? (
+                  <span className="orange">à ajouter par Karol</span>
+                ) : (
+                  MUET
+                )}
               </td>
-            </tr>
-          ) : (
-            (fins.data ?? []).map((f) => (
-              <Tr key={f.id}>
-                <td>{fmtDate(f.date)}</td>
-                <td>{f.sachet_id}</td>
-                <td>{f.ref_cbdoo}</td>
-                <td>{f.reponse === 'Oui' ? <b>Oui</b> : 'Non'}</td>
-                <td>{f.reponse === 'Oui' ? f.small_g : ''}</td>
-                <td>{f.reponse === 'Oui' ? f.trim_g : ''}</td>
-                <td>{f.reponse === 'Oui' ? f.attendu_g : ''}</td>
-                <td>{f.reponse === 'Oui' ? f.ecart_g : ''}</td>
-                <td>{f.qui ? <Who role={f.qui} /> : null}</td>
-              </Tr>
-            ))
-          )}
-        </Table>
-      </Block>
-    </>
+              <td>{tr ? `${tr.id} · ${g(tr.poids_g)} cumulés` : <span className="muted">pas encore</span>}</td>
+              <td>{tr ? g(v.trimG) : '·'}</td>
+            </Tr>
+          );
+        })}
+      </Table>
+      <div className="info">
+        Le produit « Small bud OG » du site n&apos;est pas ici : c&apos;est un produit à part, avec ses propres sachets, dans l&apos;onglet Stock.
+      </div>
+    </Block>
   );
 }
 
-/* ---------- Listes tab ---------- */
+/* ---------- Réachat tab (column 17) ---------- */
 
-function OngletListes() {
-  const navigate = useNavigate();
-  const { aRamener, aRecommander } = useListes();
+function OngletReachat() {
+  const { peutModifier } = useAcces();
+  const { data, isPending } = useReachat();
+  const taux = useTauxRecommande();
+  const [saisie, setSaisie] = useState<Record<string, string>>({});
+
+  if (isPending) return <p className="empty">Chargement...</p>;
+  const lignes = data ?? [];
+  const mois = lignes[0]?.moisRestants ?? 0;
+  const tot = lignes.reduce((s, r) => s + r.aRacheterG, 0);
+  const parCategorie = new Map<string, number>();
+  for (const r of lignes) {
+    const c = r.categorie ?? 'sans catégorie';
+    parCategorie.set(c, (parCategorie.get(c) ?? 0) + r.aRacheterG);
+  }
+
+  async function enregistrer(ref: string) {
+    const brut = (saisie[ref] ?? '').trim().replace(',', '.');
+    const valeur = brut === '' ? null : Number(brut);
+    if (valeur !== null && (!Number.isFinite(valeur) || valeur < 0)) {
+      toast('Taux de recommande : un nombre, 0 ou plus');
+      return;
+    }
+    try {
+      await taux.mutateAsync({ ref, taux: valeur });
+      setSaisie((s) => {
+        const suite = { ...s };
+        delete suite[ref];
+        return suite;
+      });
+      toast('Taux de recommande enregistré : ' + ref);
+    } catch (e) {
+      erreur(e, 'Enregistrement impossible');
+    }
+  }
 
   return (
-    <>
-      <Block titre="À ramener du box">
-        {aRamener.length ? (
-          <Table>
-            <Tr>
-              <th>Réf. CBDOO</th>
-              <th>Local (g)</th>
-              <th>Box (g)</th>
-              <th>Rupture estimée</th>
-              <th>Sachets au box</th>
-              <th>Emplacement</th>
-            </Tr>
-            {aRamener.map((x) => (
-              <Tr key={x.ref}>
-                <td>
-                  <b>{x.ref}</b>
+    <Block
+      titre="Réachat"
+      extra={<span className="small muted">généré le 1er du mois, ici recalculé en direct · {mois} mois restants jusqu&apos;à décembre</span>}
+    >
+      <Table>
+        <Tr>
+          <th>Variété</th>
+          <th>Vendus (mois dernier)</th>
+          <th>Nécessaire jusqu&apos;à décembre</th>
+          <th>Stock physique</th>
+          <th>En transit (payé)</th>
+          <th>À racheter</th>
+          <th>Taux de recommande</th>
+        </Tr>
+        {lignes.map((r) => (
+          <Tr key={r.ref} etat={r.aRacheterG > 0 ? 'orange' : undefined}>
+            <td>
+              <b>{r.ref}</b>
+            </td>
+            <td>{g(r.vendusMoisG)}</td>
+            <td>{g(r.necessaireG)}</td>
+            <td>{g(r.physiqueG)}</td>
+            <td>{r.transitG ? g(r.transitG) : '·'}</td>
+            <td>
+              <b>{g(r.aRacheterG)}</b>
+            </td>
+            <td>
+              {peutModifier('L') ? (
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <Texte
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    style={{ maxWidth: 70 }}
+                    value={saisie[r.ref] ?? (r.tauxRecommande == null ? '' : String(r.tauxRecommande))}
+                    onChange={(e) => setSaisie((s) => ({ ...s, [r.ref]: e.target.value }))}
+                  />
+                  {saisie[r.ref] !== undefined ? (
+                    <Btn kind="sec" col={17} qui={['Karol', 'Lukasz']} actif={!taux.isPending} raison="Enregistrement en cours" onClick={() => void enregistrer(r.ref)}>
+                      Enregistrer
+                    </Btn>
+                  ) : null}
+                </div>
+              ) : (
+                (r.tauxRecommande ?? '')
+              )}
+            </td>
+          </Tr>
+        ))}
+        {parCategorie.size > 1
+          ? [...parCategorie.entries()].map(([c, total]) => (
+              <tr key={c}>
+                <td colSpan={5} className="small">
+                  Total {c}
                 </td>
-                <td className="orange">{x.localG}</td>
-                <td>{x.boxG}</td>
-                <td>{fmtDate(x.dateRupture)}</td>
-                <td>{x.nbBox}</td>
-                <td>
-                  <EnAttenteDeLukasz code="LU-06" />
-                </td>
-              </Tr>
-            ))}
-          </Table>
-        ) : (
-          <Empty>Rien à ramener.</Empty>
-        )}
-      </Block>
-      <Block titre="À recommander">
-        {aRecommander.length ? (
-          <Table>
-            <Tr>
-              <th>Réf. CBDOO</th>
-              <th>Stock total (g)</th>
-              <th>Rupture estimée</th>
-              {/* Mockup line 2313 (wave 4 L2). */}
-              <th>Dernier achat</th>
-              <th></th>
-            </Tr>
-            {aRecommander.map((x) => (
-              <Tr key={x.ref}>
-                <td>
-                  <b>{x.ref}</b>
-                </td>
-                <td>{x.totalG}</td>
-                <td className="orange">{fmtDate(x.dateRupture)}</td>
-                <td>
-                  {x.dernierAchat
-                    ? `${x.dernierAchat.fournisseur} · ${x.dernierAchat.refFournisseur} · ${prixGTxt(x.dernierAchat.prixG)} · Batch ${x.dernierAchat.batch}`
-                    : ''}
-                </td>
-                <td>
-                  <Btn kind="sec" col={108} qui={['Lukasz']} onClick={() => navigate('/parcours/nouvelle')}>
-                    Nouvelle commande chez ce fournisseur
-                  </Btn>
-                </td>
-              </Tr>
-            ))}
-          </Table>
-        ) : (
-          <Empty>Rien à recommander.</Empty>
-        )}
-      </Block>
-      <Block>
-        <EnAttenteDeLukasz code="LU-13" />
-      </Block>
-    </>
+                <td className="small">{g(total)}</td>
+                <td></td>
+              </tr>
+            ))
+          : null}
+        <tr>
+          <td colSpan={5}>
+            <b>Total à racheter</b>
+          </td>
+          <td>
+            <b>{g(tot)}</b>
+          </td>
+          <td></td>
+        </tr>
+      </Table>
+      <div className="info">
+        Remplace les 16 étapes du début de mois : plus d&apos;export WooCommerce à la main, plus de sheet « vendus en … » ni « estimation fin … ».
+      </div>
+    </Block>
   );
 }
 
-/* ---------- Plan tab ---------- */
+/* ---------- Plan tab (step 111) ---------- */
 
 function OngletPlan() {
-  const { aRamener } = useListes();
+  const { data: stock } = useStock();
+  const aRamener = (stock ?? []).filter((v) => v.aRamener);
   const aDeposer = useADeposer();
   const dernierPlan = useDernierPlanBox();
   const planBox = usePlanBox();
@@ -594,11 +838,7 @@ function OngletPlan() {
   return (
     <Block titre="Plan du box">
       <EnAttenteDeLukasz code="LU-06" />
-      {/* Mockup line 2319 prints the last plan's date, then "À déposer", then "À ramener".
-          The whole "À déposer" half was missing (wave 4 L3). */}
-      {dernierPlan.data?.date ? (
-        <div className="small muted">Dernier plan imprimé le {fmtDate(dernierPlan.data.date)}</div>
-      ) : null}
+      {dernierPlan.data?.date ? <div className="small muted">Dernier plan imprimé le {fmtDate(dernierPlan.data.date)}</div> : null}
       <h3 className="small" style={{ marginTop: 8 }}>
         À déposer
       </h3>
@@ -614,7 +854,7 @@ function OngletPlan() {
             <Tr key={x.id}>
               <td>{x.id}</td>
               <td>{x.ref_cbdoo || 'Batch ' + (x.batch ?? '')}</td>
-              <td>{x.poids_g} g</td>
+              <td>{g(x.poids_g)}</td>
               <td>
                 <EnAttenteDeLukasz code="LU-06" />
               </td>
@@ -653,7 +893,7 @@ function OngletPlan() {
           qui={['LUMECAV']}
           actif={aDeposer.length > 0 || aRamener.length > 0}
           raison="Actif s'il y a au moins un sachet à déposer ou à ramener"
-          onClick={() => void planBox.mutateAsync()}
+          onClick={() => void planBox.mutateAsync().catch((e: unknown) => erreur(e, 'Impression impossible'))}
         >
           Imprimer le plan du box
         </Btn>
@@ -668,19 +908,65 @@ function OngletPlan() {
   );
 }
 
-/* ---------- reference detail ---------- */
+/* ---------- variety page (mockup `renderRef`) ---------- */
 
-function VueReference({ ref, onRetour }: { ref: string; embedded?: boolean; onRetour: () => void }) {
-  const { data: refs } = useStockRefs();
-  const ligne = refs.find((r) => r.ref === ref) ?? null;
+function VueReference({ ref, onRetour }: { ref: string; onRetour: () => void }) {
+  const { peutModifier } = useAcces();
+  const { data: stock, isPending } = useStock();
+  const references = useReferences();
   const sachets = useSachetsRef(ref);
-  const mouvements = useMouvementsRef(ref);
+  const fins = useFinsDeSachet(ref);
+  const aujourdhui = useAujourdhui();
   const optionSmallBud = useOptionSmallBudCreee();
   const couperVariete = useCouperVariete();
   const remettreEnLigne = useRemettreEnLigne();
-  const { peutModifier } = useAcces();
+  const emplacement = useEmplacement();
+  const idWoo = useIdWoo();
+  const sacEntame = useSacEntame();
+  const [saisieEmpl, setSaisieEmpl] = useState('');
+  const [saisieId, setSaisieId] = useState<string | null>(null);
+  const [ecrites, setEcrites] = useState<number | null>(null);
+  const [entame, setEntame] = useState({ id: '', poids: '' });
 
-  const sachetsRef = sachets.filter((s) => !s.special).sort((a, b) => (a.id < b.id ? -1 : 1));
+  if (isPending) return <p className="empty">Chargement...</p>;
+  const v = (stock ?? []).find((x) => x.ref === ref);
+  if (!v) return <p className="empty">Variété inconnue.</p>;
+  const reference = (references.data ?? []).find((r) => r.ref_cbdoo === ref) ?? null;
+
+  const normaux = sachets.filter((s) => !s.special).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const sb = sachets.find((s) => s.special === 'smallbud') ?? null;
+  const tr = sachets.find((s) => s.special === 'trim') ?? null;
+  const finsRef = fins.data ?? [];
+  const nonVides = normaux.filter((s) => s.lieu !== 'Vide').length;
+  const idCourant = saisieId ?? v.idWoo ?? '';
+
+  async function enregistrerId() {
+    const id = idCourant.trim();
+    if (!id) return;
+    try {
+      const n = await idWoo.mutateAsync({ ref, idWoo: id });
+      setSaisieId(null);
+      setEcrites(n);
+      toast(`ID produit WooCommerce ${id} collé sur ${ref} : ${n} ligne(s) Vente en attente écrite(s)`);
+    } catch (e) {
+      erreur(e, 'Enregistrement impossible');
+    }
+  }
+
+  async function enregistrerEntame() {
+    const poids = Number(entame.poids);
+    if (!entame.id.trim() || !poids || poids <= 0) {
+      toast('Sachet et poids (plus de 0) obligatoires');
+      return;
+    }
+    try {
+      await sacEntame.mutateAsync({ ref, poids, sachetId: entame.id.trim() });
+      setEntame({ id: '', poids: '' });
+      toast(`Sac entamé ${entame.id.trim()} : + ${poids} g ${ref}, ligne Inventaire écrite`);
+    } catch (e) {
+      erreur(e, 'Enregistrement impossible');
+    }
+  }
 
   return (
     <>
@@ -690,6 +976,10 @@ function VueReference({ ref, onRetour }: { ref: string; embedded?: boolean; onRe
             <span className="let">L · </span>
             {ref}
           </h2>
+          <div className="small muted">
+            {v.forme}
+            {v.categorie ? ' · ' + v.categorie : ''} · Batch {v.batches.join(', ')} · ID produit WooCommerce {v.idWoo ?? ''}
+          </div>
         </div>
         <Actions>
           <Btn kind="sec" onClick={onRetour}>
@@ -700,43 +990,125 @@ function VueReference({ ref, onRetour }: { ref: string; embedded?: boolean; onRe
 
       <Block ro>
         <Kv>
-          <KvLigne k="Stock">
-            <b>{ligne?.totalG ?? 0} g</b> · local {ligne?.localG ?? 0} g · box {ligne?.boxG ?? 0} g
+          <KvLigne k="Stock théorique">
+            <b>{g(v.theoriqueG)}</b> <span className="small muted">addition des lignes</span>
           </KvLigne>
-          <KvLigne k="Vendables">{ligne?.vendableG ?? 0} g</KvLigne>
-          <KvLigne k="Stock théorique">{ligne?.theoriqueG ?? 0} g</KvLigne>
-          <KvLigne k="Emplacement local">{ligne?.emplacement ?? ''}</KvLigne>
-          {ligne?.enRupture ? (
+          <KvLigne k="Stock physique">
+            {g(v.physiqueG)}{' '}
+            <span className="small muted">
+              {nonVides} sachets non vides · local {g(v.localG)} · box {g(v.boxG)}
+            </span>
+          </KvLigne>
+          <KvLigne k="Vendables">
+            <b>{g(v.vendablesG)}</b>{' '}
+            <span className="small muted">
+              physique moins {g(v.sortiesDepuisOuiG)} sortis depuis le dernier Oui ({fmtDate(v.dernierOuiLe)}
+              {v.dernierOuiJ0 ? ', J0' : ''})
+            </span>
+          </KvLigne>
+          <KvLigne k="Écart">
+            <span className={v.ecartG ? 'ecart' : 'ok'}>{v.ecartG ? sg(v.ecartG) + ' g' : '0'}</span>{' '}
+            <span className="small muted">
+              {v.ecartG ? "ce que personne n'a écrit, ou de la fleur gardée à part" : 'tout le monde a écrit sa ligne'}
+            </span>
+          </KvLigne>
+          {sb ? (
+            <KvLigne k="Option small bud">
+              {g(v.smallBudG)}{' '}
+              <span className="small muted">
+                ({sb.id}, {g(sb.poids_g)} cumulés)
+              </span>{' '}
+              {v.optionSmallBud === 'créée' ? (
+                <span className="ok">option créée sur la fiche</span>
+              ) : peutModifier('L') ? (
+                <Btn col={105} qui={['Karol', 'Lukasz']} onClick={() => void optionSmallBud.mutateAsync(ref).catch((e: unknown) => erreur(e, 'Impossible'))}>
+                  Option créée sur la fiche
+                </Btn>
+              ) : null}
+            </KvLigne>
+          ) : null}
+          {tr ? (
+            <KvLigne k="Trim">
+              {g(v.trimG)} <span className="small muted">({tr.id})</span>
+            </KvLigne>
+          ) : null}
+          {v.ruptureLe ? (
             <KvLigne k="Rupture">
               <span className="orange">
-                depuis le {fmtDate(ligne.ruptureLe)}
-                {ligne.coupeeLe ? ' · coupée du site le ' + fmtDate(ligne.coupeeLe) : ''}
+                depuis le {fmtDate(v.ruptureLe)}
+                {reference?.coupee_le ? ' · coupée du site le ' + fmtDate(reference.coupee_le) : ''}
               </span>
             </KvLigne>
           ) : null}
+          <KvLigne k="Emplacement local">
+            {reference?.emplacement ? (
+              reference.emplacement
+            ) : peutModifier('L') ? (
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <Texte value={saisieEmpl} onChange={(e) => setSaisieEmpl(e.target.value)} placeholder="A-05" style={{ maxWidth: 80 }} />
+                <Btn
+                  col={94}
+                  qui={['LUMECAV']}
+                  onClick={() => {
+                    const val = saisieEmpl.trim();
+                    if (val) void emplacement.mutateAsync({ ref, emplacement: val }).catch((e: unknown) => erreur(e, 'Impossible'));
+                  }}
+                >
+                  Enregistrer
+                </Btn>
+              </div>
+            ) : (
+              <span className="muted">à saisir</span>
+            )}
+          </KvLigne>
         </Kv>
-        {ligne?.enRupture && !ligne.coupeeLe && peutModifier('L') ? (
+        <Marqueurs v={v} />
+        {peutModifier('L') && v.ruptureLe && !reference?.coupee_le ? (
           <Actions>
-            <Btn col={115} qui={['Karol']} onClick={() => void couperVariete.mutateAsync(ref)}>
+            <Btn col={115} qui={['Karol', 'Lukasz']} onClick={() => void couperVariete.mutateAsync(ref).catch((e: unknown) => erreur(e, 'Impossible'))}>
               Fait, coupée du site
             </Btn>
           </Actions>
         ) : null}
-        {ligne?.coupeeLe && peutModifier('L') ? (
+        {peutModifier('L') && reference?.coupee_le && !reference.remise_en_ligne_le ? (
           <Actions>
-            <Btn col={116} qui={['Karol']} onClick={() => void remettreEnLigne.mutateAsync(ref)}>
+            <Btn col={116} qui={['Karol', 'Lukasz']} onClick={() => void remettreEnLigne.mutateAsync(ref).catch((e: unknown) => erreur(e, 'Impossible'))}>
               Fait, remise en ligne
             </Btn>
           </Actions>
         ) : null}
-        {/* Mockup line 2327: the label is "Option créée sur la fiche" and it only shows while
-            the option has been asked for and not yet created (wave 4 L4). */}
-        {peutModifier('L') && ligne?.optionSmallBud && ligne.optionSmallBud !== 'créée' ? (
-          <Actions>
-            <Btn kind="sec" col={105} qui={['Lukasz']} onClick={() => void optionSmallBud.mutateAsync(ref)}>
-              Option créée sur la fiche
+      </Block>
+
+      <Block titre="ID produit WooCommerce" extra={<span className="small muted">une commande exportée retrouve la variété par cet ID</span>}>
+        {peutModifier('L') ? (
+          <div className="actions" style={{ marginTop: 0 }}>
+            <Texte
+              next={!v.idWoo}
+              style={{ maxWidth: 160 }}
+              value={idCourant}
+              placeholder="coller l'ID"
+              onChange={(e) => {
+                setSaisieId(e.target.value);
+                setEcrites(null);
+              }}
+            />
+            <Btn
+              col={74}
+              qui={['Karol', 'Lukasz']}
+              actif={Boolean(idCourant.trim()) && idCourant.trim() !== (v.idWoo ?? '') && !idWoo.isPending}
+              raison={idWoo.isPending ? 'Enregistrement en cours' : "Coller un ID différent de l'actuel"}
+              onClick={() => void enregistrerId()}
+            >
+              Enregistrer
             </Btn>
-          </Actions>
+          </div>
+        ) : (
+          <div>{v.idWoo ?? <span className="muted">pas encore collé</span>}</div>
+        )}
+        {ecrites !== null ? (
+          <div className="small" style={{ marginTop: 6 }}>
+            {ecrites ? `${ecrites} ligne(s) Vente en attente écrite(s).` : 'Aucune ligne en attente pour cet ID.'}
+          </div>
         ) : null}
       </Block>
 
@@ -747,34 +1119,193 @@ function VueReference({ ref, onRetour }: { ref: string; embedded?: boolean; onRe
             <th>Batch</th>
             <th>Poids</th>
             <th>Statut</th>
-            <th>Emplacement</th>
+            <th>Groupe</th>
           </Tr>
-          {sachetsRef.map((s) => (
+          {normaux.map((s) => (
             <Tr key={s.id}>
               <td>{s.id}</td>
               <td>{s.batch}</td>
               <td>
-                {s.poids_g} g{s.reste_pese ? <span className="small muted"> (reste pesé)</span> : null}
+                {g(s.poids_g)}
+                {s.reste_pese ? <span className="small muted"> (reste pesé)</span> : null}
               </td>
-              <td>{s.lieu}</td>
-              <td>{s.emplacement ?? ''}</td>
+              <td>
+                {s.lieu}
+                {s.lieu === 'Vide' && s.vide_le ? <span className="small muted"> le {fmtDate(s.vide_le)}</span> : null}
+                {s.lieu === 'En stock local' && s.local_le ? <span className="small muted"> depuis le {fmtDate(s.local_le)}</span> : null}
+              </td>
+              <td className="small muted">{s.lieu === 'Vide' ? (s.ferme_oui ? 'fermé par un Oui' : 'en attente du prochain Oui') : ''}</td>
             </Tr>
           ))}
+          {[sb, tr].map((s) =>
+            s ? (
+              <Tr key={s.id}>
+                <td>{s.id}</td>
+                <td></td>
+                <td>{g(s.poids_g)} cumulés</td>
+                <td>
+                  {s.lieu} · <b>sachet spécial</b>
+                </td>
+                <td className="small muted">jamais vide</td>
+              </Tr>
+            ) : null,
+          )}
         </Table>
       </Block>
 
-      {/* Mockup renderLRef calls the shared tableMouvements(ms), the same table as N
-          (wave 6 W6-13). */}
-      <Block ro titre="Mouvements">
-        <TableMouvements mouvements={mouvements} />
+      {sb || tr ? (
+        <Block titre="Étiquettes des sachets spéciaux" extra={<span className="small muted">le QR porte l&apos;ID du sachet, rien d&apos;autre</span>}>
+          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+            {[sb, tr].map((s) => (s ? <EtiquetteSpeciale key={s.id} sachet={s} refProduit={ref} /> : null))}
+          </div>
+        </Block>
+      ) : null}
+
+      <Block ro titre="Fins de sachet">
+        <EnAttenteDeLukasz code="LU-19" />
+        {finsRef.length ? (
+          <Table>
+            <Tr>
+              <th>Date</th>
+              <th>Sachet</th>
+              <th>Réponse</th>
+              <th>Small pesée</th>
+              <th>Trim pesée</th>
+              <th>Attendu</th>
+              <th>Écart</th>
+              <th>Qui</th>
+            </Tr>
+            {finsRef.map((f) => {
+              const oui = f.reponse === 'Oui';
+              const ecart = f.ecart_g ?? 0;
+              return (
+                <Tr key={f.id}>
+                  <td className="small">{fmtDate(f.date)}</td>
+                  <td>{f.sachet_id}</td>
+                  <td>{f.reponse}</td>
+                  <td>{oui ? g(f.small_g) : ''}</td>
+                  <td>{oui ? g(f.trim_g) : ''}</td>
+                  <td>{oui ? g(f.attendu_g) : ''}</td>
+                  <td>
+                    {!oui ? (
+                      ''
+                    ) : f.demarrage ? (
+                      <span className="muted">{sg(ecart)} g, démarrage, ne compte pas</span>
+                    ) : (
+                      <span className={ecart ? 'ecart' : 'ok'}>{sg(ecart)} g</span>
+                    )}
+                  </td>
+                  <td>{f.qui ? <Who role={f.qui} /> : null}</td>
+                </Tr>
+              );
+            })}
+          </Table>
+        ) : (
+          <p className="empty">Aucune fin de sachet.</p>
+        )}
       </Block>
+
+      <Block ro titre="Mouvements">
+        <MouvementsPagines filtres={{ ref }} />
+      </Block>
+
+      {peutModifier('L') ? (
+        <Block titre="Sac entamé" extra={<span className="small muted">pesé et étiqueté : En stock local, ligne Inventaire du même poids</span>}>
+          <div className="actions" style={{ marginTop: 0 }}>
+            <input
+              type="text"
+              placeholder="étiquette du sachet"
+              style={{ maxWidth: 160 }}
+              value={entame.id}
+              onChange={(e) => setEntame((x) => ({ ...x, id: e.target.value }))}
+            />
+            <input
+              type="number"
+              placeholder="g"
+              style={{ maxWidth: 90 }}
+              value={entame.poids}
+              onChange={(e) => setEntame((x) => ({ ...x, poids: e.target.value }))}
+            />
+            <Btn col={22} qui={['Lukasz', 'Karol']} actif={!sacEntame.isPending} raison="Enregistrement en cours" onClick={() => void enregistrerEntame()}>
+              Enregistrer le sac entamé
+            </Btn>
+          </div>
+          <div className="why">
+            Le {fmtDate(aujourdhui.data)} devient le dernier Oui de la variété : les écarts de fin de sachet comptent à partir de là.
+          </div>
+        </Block>
+      ) : null}
     </>
   );
 }
 
-/* ---------- batch detail ---------- */
+/**
+ * The QR label of a special bag (small bud or trim, field 63), created at the variety's
+ * first Oui (col 7). Same preview as screen J (`.etq`); the QR holds the bag ID only, as on
+ * the stock labels. "Imprimer l'étiquette" opens the label alone in a print window, built
+ * with DOM text nodes (no HTML from data).
+ */
+function EtiquetteSpeciale({ sachet, refProduit }: { sachet: SachetRow; refProduit: string }) {
+  const forme = sachet.special === 'trim' ? 'trim' : 'small bud';
+  const qr = qrChemin(sachet.id);
 
-function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; onRetour: () => void }) {
+  function imprimer() {
+    const w = window.open('', '_blank', 'width=420,height=620');
+    if (!w) {
+      toast("Fenêtre d'impression bloquée par le navigateur");
+      return;
+    }
+    const doc = w.document;
+    doc.title = 'Étiquette ' + sachet.id;
+    doc.body.style.fontFamily = 'Archivo, Arial, sans-serif';
+    doc.body.style.margin = '12mm';
+    const ligne = (texte: string, taille: number, gras = false) => {
+      const d = doc.createElement('div');
+      d.textContent = texte;
+      d.style.fontSize = taille + 'px';
+      d.style.fontWeight = gras ? '800' : '400';
+      d.style.marginBottom = '6px';
+      doc.body.appendChild(d);
+    };
+    ligne(refProduit, 30, true);
+    ligne(forme, 20);
+    ligne(sachet.id, 44, true);
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = doc.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${qr.taille} ${qr.taille}`);
+    svg.setAttribute('width', '45mm');
+    svg.setAttribute('height', '45mm');
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    const chemin = doc.createElementNS(ns, 'path');
+    chemin.setAttribute('d', qr.d);
+    svg.appendChild(chemin);
+    doc.body.appendChild(svg);
+    w.focus();
+    w.print();
+  }
+
+  return (
+    <div>
+      <div className="etq">
+        <div>{refProduit}</div>
+        <div>{forme}</div>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>{sachet.id}</div>
+        <svg viewBox={`0 0 ${qr.taille} ${qr.taille}`} width={96} height={96} shapeRendering="crispEdges">
+          <path d={qr.d} />
+        </svg>
+      </div>
+      <Actions>
+        <Btn kind="sec" col={7} qui={['LUMECAV']} onClick={imprimer}>
+          Imprimer l&apos;étiquette
+        </Btn>
+      </Actions>
+    </div>
+  );
+}
+
+/* ---------- batch page (step 94) ---------- */
+
+function VueBatch({ ligneId, onRetour }: { ligneId: string; onRetour: () => void }) {
   const navigate = useNavigate();
   const { data: ligne, isPending } = useLigneBatch(ligneId);
   const { data: sachets } = useSachetsBatch(ligneId);
@@ -801,9 +1332,13 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
           </h2>
         </div>
         <Actions>
-          {/* Mockup line 2338 (wave 4 L5). */}
           {ligne.pretAProduire === 'Prêt à produire' && ligne.grammageSachet ? (
-            <Btn kind="sec" col={75} qui={['LUMECAV', 'Karol']} onClick={() => navigate(`/etiquettes/${ligneId}?batch=${encodeURIComponent(ligne.batch ?? '')}`)}>
+            <Btn
+              kind="sec"
+              col={75}
+              qui={['LUMECAV', 'Karol']}
+              onClick={() => navigate(`/etiquettes/${ligneId}?batch=${encodeURIComponent(ligne.batch ?? '')}`)}
+            >
               Étiquettes
             </Btn>
           ) : null}
@@ -830,27 +1365,16 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
         <Kv>
           <KvLigne k="À garder au local">
             {enEdition ? (
-              <Texte
-                type="number"
-                value={local}
-                min={0}
-                max={sa.length}
-                onChange={(e) => setLocal(Number(e.target.value))}
-                style={{ maxWidth: 80 }}
-              />
+              <Texte type="number" value={local} min={0} max={sa.length} onChange={(e) => setLocal(Number(e.target.value))} style={{ maxWidth: 80 }} />
             ) : (
               <b>{rep.local ?? proposee.local}</b>
             )}{' '}
             sachet(s) <span className="small muted">(maximum {plafond} g)</span>
           </KvLigne>
           <KvLigne k="Pour le box">
-            <b>{enEdition ? '' : rep.box ?? proposee.box}</b>
+            <b>{enEdition ? '' : (rep.box ?? proposee.box)}</b>
           </KvLigne>
-          {/* Mockup 2336 keys this on the emplacement itself, not on the reference: the
-              stored value when there is one, the muted prompt otherwise (wave 6 W6-10). */}
-          <KvLigne k="Emplacement au local">
-            {ligne.emplacement ?? <span className="muted">à saisir sur L · Stock</span>}
-          </KvLigne>
+          <KvLigne k="Emplacement au local">{ligne.emplacement ?? <span className="muted">à saisir sur la fiche de la variété</span>}</KvLigne>
           {rep.par && rep.par !== 'Automatique' ? (
             <KvLigne k="Modifiée">
               <span className="small muted">
@@ -861,8 +1385,6 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
         </Kv>
         {peutModifier('L') ? (
           <Actions>
-            {/* Mockup line 2341 puts "Scanner" first in this row, so LUMECAV can go from a
-                batch straight into a scan of it (wave 4 L5). */}
             <Btn col={94} qui={['LUMECAV']} onClick={() => navigate(`/scan?batch=${encodeURIComponent(ligne.batch ?? '')}`)}>
               Scanner
             </Btn>
@@ -872,7 +1394,7 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
                   col={94}
                   qui={['LUMECAV', 'Lukasz']}
                   onClick={() => {
-                    void repartition.mutateAsync({ ligneId, local });
+                    void repartition.mutateAsync({ ligneId, local }).catch((e: unknown) => erreur(e, 'Impossible'));
                     setEnEdition(false);
                   }}
                 >
@@ -901,7 +1423,7 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
 
       <Block ro titre="Sachets">
         <div className="small" style={{ marginBottom: 6 }}>
-          Local {sommeLocal} g · box {sommeBox} g
+          Local {g(sommeLocal)} · box {g(sommeBox)}
         </div>
         <Table>
           <Tr>
@@ -915,7 +1437,7 @@ function VueBatch({ ligneId, onRetour }: { ligneId: string; embedded?: boolean; 
               <td>
                 {s.n}/{s.total}
               </td>
-              <td>{s.poids_g} g</td>
+              <td>{g(s.poids_g)}</td>
               <td>{s.lieu}</td>
               <td>{s.emplacement ?? ''}</td>
             </Tr>

@@ -1,39 +1,46 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Actions, Block, Btn, EcranNonVisible, EnAttenteDeLukasz, Kv, KvLigne, TitreEcran } from '@/components';
+import { Actions, Btn, EcranNonVisible, EnAttenteDeLukasz, Block, Kv, KvLigne, TitreEcran } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { toast } from '@/components/toastStore';
 import {
   useAnnulerDernierScan,
   useCorrigerDernierOui,
-  useListes,
   useRepondreNon,
   useRepondreOui,
   useSachetsCandidats,
   useScanLocal,
   useScanVide,
-  useStockRefs,
+  useStock,
 } from '@/hooks/stock';
-import type { LigneStockAffichee, SachetCandidat } from '@/hooks/stock';
-import { BandeauDerniers } from './Stock';
+import type { FinEcrite, SachetRow } from '@/hooks/stock';
+import { Bandeau } from './Stock';
+import { g, sg } from './format';
 
 /**
- * M. Scan. Port of `renderM`, mockup-v31-renders.js lines 732-758. Steps 95, 102, 105, 112.
+ * M. Scan. Port of `renderScan`, crm-stock-maquette-06 (stock pipeline v10, columns 6, 7
+ * and 21; spec steps 95, 102, 105, 112).
  *
- * The mockup's `camera()` helper is itself a select of candidate bags plus a "Scanner"
- * button, not a live video feed, so this reproduces exactly that rather than wiring up
- * `getUserMedia`: PLAN.md section 8 flags the real camera as a secure-context concern for
- * the VPS, not something to fake in the UI. Step 112 (return from the box) is the stated
- * duplicate of step 95: it is the same "Au local" mode, entered from a different screen,
- * not a second component.
+ * Scanning a bag back from the box writes no ledger row: bags say where, never how much
+ * moved (plan decision 4). A Non writes none either. A Oui writes Fin de sachet, Small bud
+ * and Trim rows; the result block reads them back from the database (the `fin_de_sachet`
+ * row and the ledger rows it lists) rather than recomputing them.
+ *
+ * The mockup's `picker()` is a select of candidate bags plus a "Scanner" button, not a live
+ * video feed, so this reproduces exactly that.
  */
 
 type Mode = 'local' | 'vide';
 
 interface Resultat {
+  sachetId: string;
+  ref: string;
   refus: boolean;
   message: string;
+  lignes?: string[];
+  ecart?: number | null;
+  demarrage?: boolean;
   avertissement?: string | null;
   emplacement?: string | null;
 }
@@ -42,7 +49,26 @@ interface Question {
   sachetId: string;
   ref: string;
   force: boolean;
+  /** Bags emptied since the last Oui, this one included (mockup `q.count`). */
+  compte: number;
   reponse: 'Oui' | null;
+}
+
+const EN_COURS = 'Enregistrement en cours';
+const MSG_LOCAL = 'Passé En stock local. Aucune ligne Mouvements : le stock total ne change pas.';
+const MSG_NON = 'Non : le fond va dans le sachet neuf. Sachet Vide, aucune ligne Mouvements.';
+
+function refDe(s: SachetRow | undefined): string {
+  return s?.ref_cbdoo || (s?.batch ? 'Batch ' + s.batch : '');
+}
+
+/** The mockup's "Lignes écrites" lines, from the ledger rows the Oui wrote. */
+function lignesEcrites(e: FinEcrite): string[] {
+  return e.lignes.map((m) =>
+    m.type === 'Fin de sachet'
+      ? `Fin de sachet, ${sg(m.quantite_g)} g, ${m.forme}`
+      : `${m.type}, ${sg(m.quantite_g)} g, ${m.forme}${m.sachet_id ? ` (${m.sachet_id})` : ''}`,
+  );
 }
 
 export default function Scan({ embedded }: ScreenProps) {
@@ -51,9 +77,8 @@ export default function Scan({ embedded }: ScreenProps) {
   const [mode, setMode] = useState<Mode>('local');
   const batchFiltre = mode === 'local' ? params.get('batch') : null;
 
-  const { aRamener } = useListes();
+  const { data: stock } = useStock();
   const candidats = useSachetsCandidats(mode, batchFiltre);
-  const { data: refs } = useStockRefs();
 
   const scanLocal = useScanLocal();
   const scanVide = useScanVide();
@@ -64,13 +89,12 @@ export default function Scan({ embedded }: ScreenProps) {
 
   const [choix, setChoix] = useState('');
   const [resultat, setResultat] = useState<Resultat | null>(null);
-  const [sachetResultat, setSachetResultat] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [small, setSmall] = useState('');
   const [trim, setTrim] = useState('');
+  const [erreurPesee, setErreurPesee] = useState(false);
   const [dernierTraite, setDernierTraite] = useState<string | null>(null);
-  // Mockup `S.ui.mDernier`: the last bag scanned empty, overwritten by the next empty scan
-  // and cleared by a mode change. It is what "Annuler le dernier scan" acts on.
+  // Mockup `S.snap`: the last bag scanned empty, what "Annuler le dernier scan" acts on.
   const [dernierScan, setDernierScan] = useState<string | null>(null);
 
   if (!peutVoir('M')) {
@@ -81,62 +105,115 @@ export default function Scan({ embedded }: ScreenProps) {
     );
   }
 
+  const aRamener = (stock ?? []).filter((v) => v.aRamener);
+
   function changerMode(m: Mode) {
     setMode(m);
     setChoix('');
     setResultat(null);
-    setSachetResultat(null);
     setQuestion(null);
     setDernierTraite(null);
     setDernierScan(null);
   }
 
+  /** The open group of a variety: bags emptied since the last Oui (mockup `groupe`). */
+  function groupeOuvert(ref: string) {
+    return candidats.filter((s) => s.ref_cbdoo === ref && s.lieu === 'Vide' && !s.ferme_oui);
+  }
+
+  function ouvrirQuestion(sachetId: string, ref: string, force: boolean) {
+    // The bag just scanned is already Vide server side; the list may not have refreshed yet.
+    const autres = groupeOuvert(ref).filter((s) => s.id !== sachetId).length;
+    setQuestion({ sachetId, ref, force, compte: autres + 1, reponse: null });
+    setSmall('');
+    setTrim('');
+    setErreurPesee(false);
+  }
+
   async function scanner() {
-    if (!choix) return;
+    const id = choix.trim();
+    if (!id) return;
+    const sachet = candidats.find((s) => s.id === id || s.qr === id);
+    const ref = refDe(sachet);
     try {
       if (mode === 'local') {
-        const r = await scanLocal.mutateAsync(choix);
-        setResultat(r);
-        setSachetResultat(choix);
+        const r = await scanLocal.mutateAsync(id);
+        setResultat({
+          sachetId: id,
+          ref,
+          refus: r.refus,
+          message: r.refus ? r.message : MSG_LOCAL,
+          avertissement: r.avertissement,
+          emplacement: r.emplacement,
+        });
       } else {
-        const r = await scanVide.mutateAsync(choix);
-        setResultat(r);
-        setSachetResultat(choix);
+        const r = await scanVide.mutateAsync(id);
         setDernierTraite(null);
-        if (!r.refus) setDernierScan(choix);
+        if (!r.refus) setDernierScan(id);
         if (!r.refus && r.question) {
-          setQuestion({ sachetId: choix, ref: r.ref ?? '', force: Boolean(r.force), reponse: null });
+          setResultat(null);
+          ouvrirQuestion(id, r.ref ?? sachet?.ref_cbdoo ?? '', Boolean(r.force));
         } else {
           setQuestion(null);
-          if (!r.refus) setDernierTraite(choix);
+          setResultat({ sachetId: id, ref, refus: r.refus, message: r.message });
+          if (!r.refus) setDernierTraite(id);
         }
       }
       setChoix('');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Scan impossible');
+      // A refusal the server raises instead of returning (older builds: "Sachet introuvable")
+      // is shown the same way as a returned one: a refusal block, never a silent toast.
+      setQuestion(null);
+      setResultat({ sachetId: id, ref, refus: true, message: e instanceof Error ? e.message : 'Scan impossible' });
+      setChoix('');
     }
   }
 
-  async function repondre(rep: 'Oui' | 'Non') {
-    if (!question) return;
-    if (rep === 'Non') {
-      if (question.force) return;
-      try {
-        await repondreNon.mutateAsync(question.sachetId);
-        setDernierTraite(question.sachetId);
-        setQuestion(null);
-      } catch (e) {
-        toast(e instanceof Error ? e.message : 'Impossible');
-      }
-      return;
+  async function repondreNonClic() {
+    if (!question || question.force) return;
+    try {
+      await repondreNon.mutateAsync(question.sachetId);
+      setResultat({ sachetId: question.sachetId, ref: question.ref, refus: false, message: MSG_NON });
+      setDernierTraite(question.sachetId);
+      setQuestion(null);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Impossible');
     }
-    setQuestion({ ...question, reponse: 'Oui' });
   }
 
   async function validerOui() {
     if (!question) return;
+    const s = Number(small);
+    const t = Number(trim);
+    if (small === '' || trim === '' || Number.isNaN(s) || Number.isNaN(t) || s < 0 || t < 0) {
+      setErreurPesee(true);
+      return;
+    }
+    setErreurPesee(false);
+    // Weight of the group before it closes: the server keeps attendu, not the weight, so
+    // "sorti depuis le dernier Oui" is weight minus attendu.
+    const groupe = candidats.filter(
+      (x) => x.id === question.sachetId || (x.ref_cbdoo === question.ref && x.lieu === 'Vide' && !x.ferme_oui),
+    );
+    const poids = groupe.reduce((sum, x) => sum + x.poids_g, 0);
     try {
-      await repondreOui.mutateAsync({ sachetId: question.sachetId, small: Number(small) || 0, trim: Number(trim) || 0 });
+      const ecrit = await repondreOui.mutateAsync({ sachetId: question.sachetId, small: s, trim: t });
+      const fin = ecrit.fin;
+      const attendu = fin?.attendu_g ?? 0;
+      const smallGarde = fin?.small_g ?? 0;
+      const trimGarde = fin?.trim_g ?? 0;
+      const ignores = s + t - smallGarde - trimGarde;
+      setResultat({
+        sachetId: question.sachetId,
+        ref: question.ref,
+        refus: false,
+        message:
+          `Oui : ${fin?.sachets ?? groupe.length} sachet(s) fermés = ${poids} g, sorti depuis le dernier Oui ${poids - attendu} g, il devait rester ${attendu} g, pesé ${smallGarde + trimGarde} g.` +
+          (ignores > 0 ? ` (${ignores} g ignorés : c'est le produit lui-même, à verser dans le sachet neuf)` : ''),
+        lignes: lignesEcrites(ecrit),
+        ecart: fin?.ecart_g ?? null,
+        demarrage: fin?.demarrage ?? false,
+      });
       setDernierTraite(question.sachetId);
       setQuestion(null);
       setSmall('');
@@ -146,16 +223,15 @@ export default function Scan({ embedded }: ScreenProps) {
     }
   }
 
-  // Mockup A.mCorrigerFin: the answer is taken back, the bag stays Vide and the question
-  // is asked again. "Annuler le dernier scan" stays active (S.ui.mDernier is kept).
+  // "Corriger la réponse Oui / Non": the answer is taken back (a Oui by inverse rows), the
+  // bag stays Vide and the question is asked again.
   async function corrigerReponse() {
     if (!dernierTraite) return;
     try {
       const r = await corriger.mutateAsync(dernierTraite);
-      setQuestion({ sachetId: dernierTraite, ref: r.ref ?? '', force: Boolean(r.force), reponse: null });
+      ouvrirQuestion(dernierTraite, r.ref ?? resultat?.ref ?? '', Boolean(r.force));
+      setResultat(null);
       setDernierTraite(null);
-      setSmall('');
-      setTrim('');
       toast('Réponse annulée, réponds de nouveau');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Correction impossible');
@@ -169,15 +245,17 @@ export default function Scan({ embedded }: ScreenProps) {
       setDernierScan(null);
       setDernierTraite(null);
       setResultat(null);
-      setSachetResultat(null);
       setQuestion(null);
-      toast('Scan annulé');
+      toast('Dernier scan annulé');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Annulation impossible');
     }
   }
 
-  const candidatsSansSachetResultat = candidats.filter((s) => !s.special);
+  // Review H1: a second tap while a Oui or a Non is being written would write it twice.
+  const occupe = repondreOui.isPending || repondreNon.isPending;
+  const sachetQuestion = question ? candidats.find((s) => s.id === question.sachetId) : undefined;
+  const stockResultat = resultat ? (stock ?? []).find((v) => v.ref === resultat.ref) : undefined;
 
   return (
     <>
@@ -190,26 +268,26 @@ export default function Scan({ embedded }: ScreenProps) {
           Sachet vide
         </button>
       </div>
-      <BandeauDerniers />
+      <Bandeau avecDerniers />
 
       {mode === 'local' ? (
         <>
           {aRamener.length ? (
             <Block ro titre="À ramener">
-              {aRamener.map((x) => (
-                <div key={x.ref}>
-                  {x.ref} : {x.nbBox} sachet(s) au box, ramenés {x.nbLocal}
+              {aRamener.map((v) => (
+                <div key={v.ref}>
+                  {v.ref} : {v.nbBox} au box, {v.nbLocal} au local
                 </div>
               ))}
             </Block>
           ) : null}
-          <Block titre="Scanner QR">
+          <Block titre="Scanner le QR du sachet ramené" extra={<span className="small muted">la caméra lit l&apos;ID, rien d&apos;autre</span>}>
             {batchFiltre ? <div className="small muted">Batch {batchFiltre}</div> : null}
             <SelecteurCandidats
-              candidats={candidatsSansSachetResultat}
+              candidats={candidats}
               choix={choix}
               onChoisir={setChoix}
-              actif={candidatsSansSachetResultat.length > 0}
+              actif={candidats.length > 0}
               raison="Aucun sachet"
               col={95}
               onScanner={() => void scanner()}
@@ -217,22 +295,25 @@ export default function Scan({ embedded }: ScreenProps) {
           </Block>
         </>
       ) : (
-        <Block titre="Scanner QR">
-          <SelecteurCandidats
-            candidats={candidatsSansSachetResultat}
-            choix={choix}
-            onChoisir={setChoix}
-            actif={candidatsSansSachetResultat.length > 0 && !question}
-            raison={question ? 'Réponds à la question du sachet précédent' : 'Aucun sachet'}
-            col={102}
-            onScanner={() => void scanner()}
-          />
-          {/* Mockup renderM, Sachet vide mode, action A.mAnnulerDernier. */}
+        <Block titre="Scanner le QR du sachet fini" extra={<span className="small muted">un seul sachet ouvert par variété</span>}>
+          {question ? (
+            <div className="wait">Réponds à la question du sachet scanné.</div>
+          ) : (
+            <SelecteurCandidats
+              candidats={candidats}
+              choix={choix}
+              onChoisir={setChoix}
+              actif={candidats.length > 0}
+              raison="Aucun sachet"
+              col={6}
+              onScanner={() => void scanner()}
+            />
+          )}
           <Actions>
             <Btn
               kind="sec"
               qui={['LUMECAV']}
-              col={102}
+              col={6}
               actif={Boolean(dernierScan)}
               raison="Actif tant que rien d'autre n'a été scanné"
               onClick={() => void annulerDernierScan()}
@@ -243,29 +324,124 @@ export default function Scan({ embedded }: ScreenProps) {
         </Block>
       )}
 
-      {resultat && !question ? (
-        <ResultatBlock
-          resultat={resultat}
-          sachet={candidats.find((s) => s.id === sachetResultat) ?? null}
-          sachetId={sachetResultat}
-          stock={refs.find((r) => r.ref === (candidats.find((s) => s.id === sachetResultat)?.ref_cbdoo ?? '')) ?? null}
-          mode={mode}
-          peutCorriger={mode === 'vide' && dernierTraite === sachetResultat && Boolean(dernierTraite)}
-          onCorriger={() => void corrigerReponse()}
-        />
+      {question && mode === 'vide' ? (
+        <div className="block" style={{ borderColor: 'var(--ink)' }}>
+          <Kv>
+            <KvLigne k="Sachet">
+              <b>{question.sachetId}</b> · {question.ref}
+              {sachetQuestion ? ' · ' + g(sachetQuestion.poids_g) : ''}
+            </KvLigne>
+            <KvLigne k="Sachets vidés depuis le dernier Oui">
+              {question.compte - 1} avant celui-ci{' '}
+              {question.force || question.compte >= 4 ? <span className="orange">· 4e sachet : Oui obligatoire</span> : null}
+            </KvLigne>
+          </Kv>
+          {!question.reponse ? (
+            <>
+              <h3 style={{ marginTop: 10 }}>Définir la small et la trim ?</h3>
+              <Actions>
+                <Btn kind="big" qui={['LUMECAV']} col={7} actif={!occupe} raison={EN_COURS} onClick={() => setQuestion({ ...question, reponse: 'Oui' })}>
+                  Oui
+                </Btn>
+                {question.force ? null : (
+                  <Btn kind="sec" qui={['LUMECAV']} col={6} actif={!occupe} raison={EN_COURS} onClick={() => void repondreNonClic()}>
+                    Non (le fond va dans le sachet neuf)
+                  </Btn>
+                )}
+              </Actions>
+            </>
+          ) : (
+            <>
+              <EnAttenteDeLukasz code="LU-19" />
+              <div className="form" style={{ marginTop: 10 }}>
+                <label htmlFor="mSmall">Small bud pesée (g)</label>
+                <input
+                  id="mSmall"
+                  type="number"
+                  min={0}
+                  className="next"
+                  value={small}
+                  onChange={(e) => setSmall(e.target.value)}
+                  style={{ maxWidth: 120 }}
+                />
+                <label htmlFor="mTrim">Trim pesée (g)</label>
+                <input
+                  id="mTrim"
+                  type="number"
+                  min={0}
+                  className="next"
+                  value={trim}
+                  onChange={(e) => setTrim(e.target.value)}
+                  style={{ maxWidth: 120 }}
+                />
+              </div>
+              {erreurPesee ? <div className="note">Deux nombres, 0 ou plus.</div> : null}
+              <Actions>
+                <Btn qui={['LUMECAV']} col={7} actif={!occupe} raison={EN_COURS} onClick={() => void validerOui()}>
+                  Valider les pesées
+                </Btn>
+              </Actions>
+            </>
+          )}
+        </div>
       ) : null}
 
-      {question && mode === 'vide' ? (
-        <QuestionFinDeSachet
-          question={question}
-          groupe={candidats.filter((s) => s.ref_cbdoo === question.ref && s.lieu === 'Vide' && !s.ferme_oui).length}
-          small={small}
-          trim={trim}
-          onSmall={setSmall}
-          onTrim={setTrim}
-          onRepondre={(r) => void repondre(r)}
-          onValider={() => void validerOui()}
-        />
+      {resultat && !question ? (
+        <div
+          className={resultat.refus ? 'block' : 'block ro'}
+          style={{ borderColor: resultat.refus ? 'var(--orange)' : 'var(--ok)' }}
+        >
+          <Kv>
+            <KvLigne k="Sachet">
+              <b>{resultat.sachetId}</b>
+              {resultat.ref ? ' · ' + resultat.ref : ''}
+            </KvLigne>
+            <KvLigne k="Résultat">
+              <span className={resultat.refus ? 'orange' : 'ok'}>{resultat.message}</span>
+            </KvLigne>
+            {resultat.lignes ? (
+              <KvLigne k="Lignes écrites">
+                {resultat.lignes.map((l) => (
+                  <div key={l}>{l}</div>
+                ))}
+              </KvLigne>
+            ) : null}
+            {resultat.ecart != null ? (
+              <KvLigne k="Écart">
+                {resultat.demarrage ? (
+                  <span className="muted">{sg(resultat.ecart)} g, démarrage, ne compte pas</span>
+                ) : (
+                  <>
+                    <b>{sg(resultat.ecart)} g</b> journalisé, sans alerte
+                  </>
+                )}
+              </KvLigne>
+            ) : null}
+            {!resultat.refus && mode === 'local' ? (
+              <>
+                <KvLigne k="Emplacement">{resultat.emplacement ?? 'à saisir sur la fiche de la variété'}</KvLigne>
+                {stockResultat ? (
+                  <KvLigne k={stockResultat.ref}>
+                    local {stockResultat.nbLocal} · box {stockResultat.nbBox}
+                  </KvLigne>
+                ) : null}
+              </>
+            ) : null}
+            {resultat.avertissement ? (
+              <KvLigne k="Avertissement">
+                <span className="orange">{resultat.avertissement}</span>
+              </KvLigne>
+            ) : null}
+          </Kv>
+          {!resultat.refus && mode === 'local' ? <EnAttenteDeLukasz code="LU-06" /> : null}
+          {mode === 'vide' && dernierTraite === resultat.sachetId && !resultat.refus ? (
+            <Actions>
+              <Btn kind="sec" qui={['LUMECAV']} col={7} onClick={() => void corrigerReponse()}>
+                Corriger la réponse Oui / Non
+              </Btn>
+            </Actions>
+          ) : null}
+        </div>
       ) : null}
     </>
   );
@@ -280,148 +456,40 @@ function SelecteurCandidats({
   col,
   onScanner,
 }: {
-  candidats: readonly { id: string; qr: string | null; ref_cbdoo: string | null; batch: string | null; n: number | null; total: number | null; lieu: string }[];
+  candidats: readonly SachetRow[];
   choix: string;
   onChoisir: (id: string) => void;
   actif: boolean;
   raison: string;
-  /** Mockup camera(): 95 in the Au local mode, 102 in the Sachet vide mode. */
   col: number;
   onScanner: () => void;
 }) {
   return (
-    <>
-      <div className="actions" style={{ marginTop: 0 }}>
-        <select value={choix} onChange={(e) => onChoisir(e.target.value)}>
-          <option value="">choisir un sachet...</option>
-          {candidats.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.qr} · {s.ref_cbdoo ?? 'Batch ' + s.batch} · {s.n}/{s.total} · {s.lieu}
-            </option>
-          ))}
-        </select>
-        <Btn qui={['LUMECAV']} col={col} actif={actif && Boolean(choix)} raison={raison} onClick={onScanner}>
-          Scanner
-        </Btn>
-      </div>
-    </>
-  );
-}
-
-function ResultatBlock({
-  resultat,
-  sachet,
-  sachetId,
-  stock,
-  mode,
-  peutCorriger,
-  onCorriger,
-}: {
-  resultat: Resultat;
-  sachet: SachetCandidat | null;
-  sachetId: string | null;
-  stock: LigneStockAffichee | null;
-  mode: Mode;
-  peutCorriger: boolean;
-  onCorriger: () => void;
-}) {
-  const ref = sachet?.ref_cbdoo || (sachet?.batch ? 'Batch ' + sachet.batch : '');
-  return (
-    <Block ro={!resultat.refus} className={resultat.refus ? undefined : undefined}>
-      <Kv>
-        <KvLigne k="Sachet">
-          <b>{sachetId}</b>
-          {sachet?.n != null && sachet?.total != null ? ` · ${sachet.n}/${sachet.total}` : ''}
-        </KvLigne>
-        <KvLigne k="Réf. CBDOO">{ref}</KvLigne>
-        <KvLigne k="Batch">{sachet?.batch ?? ''}</KvLigne>
-        <KvLigne k="Résultat">
-          <span className={resultat.refus ? 'orange' : 'ok'}>{resultat.message}</span>
-        </KvLigne>
-        {!resultat.refus && mode === 'local' ? (
-          <>
-            <KvLigne k="Emplacement">{resultat.emplacement ?? 'à saisir sur L · Stock'}</KvLigne>
-            {/* Mockup line 2358 keys this line on the reference itself (wave 4 M2). */}
-            <KvLigne k={ref}>
-              local {stock?.nbLocal ?? 0} &middot; box {stock?.nbBox ?? 0}
-            </KvLigne>
-          </>
-        ) : null}
-        {!resultat.refus && mode === 'vide' ? (
-          <KvLigne k="Restants">
-            local {stock?.localG ?? 0} g &middot; box {stock?.boxG ?? 0} g
-          </KvLigne>
-        ) : null}
-        {resultat.avertissement ? (
-          <KvLigne k="Avertissement">
-            <span className="orange">{resultat.avertissement}</span>
-          </KvLigne>
-        ) : null}
-      </Kv>
-      {!resultat.refus && mode === 'local' ? <EnAttenteDeLukasz code="LU-06" /> : null}
-      {peutCorriger ? (
-        <Actions>
-          <Btn kind="sec" qui={['LUMECAV']} col={102} onClick={onCorriger}>
-            Corriger la réponse Oui / Non
-          </Btn>
-        </Actions>
-      ) : null}
-    </Block>
-  );
-}
-
-function QuestionFinDeSachet({
-  question,
-  groupe,
-  small,
-  trim,
-  onSmall,
-  onTrim,
-  onRepondre,
-  onValider,
-}: {
-  question: Question;
-  groupe: number;
-  small: string;
-  trim: string;
-  onSmall: (v: string) => void;
-  onTrim: (v: string) => void;
-  onRepondre: (r: 'Oui' | 'Non') => void;
-  onValider: () => void;
-}) {
-  return (
-    <Block titre="Définir la small et la trim ?">
-      <div className="small muted">
-        {question.ref} · {groupe} sachet(s) vidé(s) depuis le dernier Oui
-        {question.force ? ' · 4 sachets : le Oui est obligatoire' : ''}
-      </div>
-      {!question.reponse ? (
-        <Actions>
-          <Btn qui={['LUMECAV']} col={105} onClick={() => onRepondre('Oui')}>
-            Oui
-          </Btn>
-          {question.force ? null : (
-            <Btn kind="sec" qui={['LUMECAV']} col={102} onClick={() => onRepondre('Non')}>
-              Non
-            </Btn>
-          )}
-        </Actions>
-      ) : (
-        <>
-          <EnAttenteDeLukasz code="LU-19" />
-          <div className="form">
-            <label htmlFor="mSmall">Small bud (g)</label>
-            <input id="mSmall" type="number" min={0} className="next" value={small} onChange={(e) => onSmall(e.target.value)} style={{ maxWidth: 100 }} />
-            <label htmlFor="mTrim">Trim (g)</label>
-            <input id="mTrim" type="number" min={0} className="next" value={trim} onChange={(e) => onTrim(e.target.value)} style={{ maxWidth: 100 }} />
-          </div>
-          <Actions>
-            <Btn qui={['LUMECAV']} col={105} onClick={onValider}>
-              Valider
-            </Btn>
-          </Actions>
-        </>
-      )}
-    </Block>
+    <div className="actions" style={{ marginTop: 0 }}>
+      {/* A text field, not a select: the camera (or a keyboard scanner) types whatever the QR
+          holds, and an ID the CRM does not know must reach the server, which answers
+          "Étiquette inconnue". The known bags are suggestions. */}
+      <input
+        type="text"
+        list={'candidats-' + col}
+        placeholder="ID du sachet"
+        style={{ maxWidth: 220 }}
+        value={choix}
+        onChange={(e) => onChoisir(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && choix.trim()) onScanner();
+        }}
+      />
+      <datalist id={'candidats-' + col}>
+        {candidats.map((s) => (
+          <option key={s.id} value={s.id}>
+            {refDe(s)} · {s.poids_g} g · {s.lieu}
+          </option>
+        ))}
+      </datalist>
+      <Btn qui={['LUMECAV']} col={col} actif={actif && Boolean(choix.trim())} raison={raison} onClick={onScanner}>
+        Scanner
+      </Btn>
+    </div>
   );
 }

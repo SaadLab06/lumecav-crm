@@ -1,10 +1,15 @@
 /**
  * tests/simulations-fermees.test.ts
  *
- * 0724: the three RPCs behind the simulation buttons (SimBtn: "Vente site (WooCommerce)",
- * "Annulée sur le site", "Saisie CRM SAV (webhook)") refuse a signed-in person on the real
- * clock, let the service key through (the future real webhooks), and behave as before on the
+ * 0724: the RPCs behind the simulation buttons refuse a signed-in person on the real clock,
+ * let the service key through (the future real webhooks), and behave as before on the
  * simulated clock. Report: docs/wave12/simulations.md.
+ *
+ * Stock pipeline v10 (0726) replaced the three v2-58 RPCs: vente_webhook became vente_export
+ * (the LU-13 order export, "Vente site"), l_vente_annuler is gone ("Annulée sur le site" is now
+ * an Annulation vente that Jay's CRM SAV writes through n_sav), n_sav took a new signature, and
+ * n_annoncer_retour ("Annoncer un retour client") joined them. Same guard, same cases, on the
+ * v10 calls.
  *
  * Two halves.
  *
@@ -24,7 +29,7 @@
  *    app.horloge.reel = true on the shared local database for a few seconds (back in a
  *    finally, and again in afterAll). Any other DB-backed test running against the same stack
  *    in that window (another agent, another terminal) sees the real Paris date: jour_suivant
- *    is refused, vente_webhook / l_vente_annuler / n_sav refuse Lukasz and Karol. So set the
+ *    is refused, vente_export / n_sav / n_annoncer_retour refuse Lukasz and Karol. So set the
  *    flag only when nothing else is running against the stack. If the run is killed in that
  *    window, neither the finally nor afterAll runs: put the clock back by hand with
  *    `update app.horloge set reel = false;`. Without the flag, the psql half above still
@@ -104,51 +109,60 @@ function valeur(lignes: string[], cle: string): string | undefined {
 
 const REELLE = 'update app.horloge set reel = true;';
 
-/** Everything the three simulations can write: sales, cancelled sales, movements, Journal,
- *  action_log, and the grams left in the bags. */
+/** Everything the simulations can write: exported lines, cancellations, ledger rows, Journal,
+ *  action_log, the grams left in the bags, announced returns and CRM Expédition instructions. */
 const COMPTES = (cle: string) => `
-select 'R:${cle}=' || (select count(*) from public.vente)
-  || '|' || (select count(*) from public.vente where etat = 'annulée')
+select 'R:${cle}=' || (select count(*) from public.vente_exportee)
+  || '|' || (select count(*) from public.mouvement where type = 'Annulation vente')
   || '|' || (select count(*) from public.mouvement)
   || '|' || (select count(*) from public.journal)
   || '|' || (select count(*) from public.action_log)
-  || '|' || (select coalesce(sum(poids_g), 0) from public.sachet);`;
+  || '|' || (select coalesce(sum(poids_g), 0) from public.sachet)
+  || '|' || (select count(*) from public.retour_attendu)
+  || '|' || (select count(*) from public.instruction_expedition);`;
 
-const UNE_REF = '(select ref_cbdoo from public.reference order by ref_cbdoo limit 1)';
-const UNE_VENTE = "(select id from public.vente where etat = 'enregistrée' order by date desc, id limit 1)";
-
-/** The three calls, with real arguments, exactly as the buttons send them. */
-function lesTrois(qui: string): string {
+/** The four calls, with real arguments, exactly as the buttons send them: export an order of
+ *  ZKITTLEZ (ID produit WooCommerce 5103), cancel it, a gift, announce a return. */
+function lesQuatre(qui: string): string {
   return `
-    ${essai('vente', qui, `select public.vente_webhook('SIM-0724', ${UNE_REF}, 1, null, null, null)::text`)}
-    ${essai('annuler', qui, `select public.l_vente_annuler(${UNE_VENTE})::text`)}
-    ${essai('sav', qui, `select public.n_sav(${UNE_REF}, 'perte', 1, 'SIM-0724')::text`)}`;
+    ${essai('vente', qui, `select public.vente_export('SIM-0724', '[{"id_woo":"5103","variation_g":10,"quantite":1}]')::text`)}
+    ${essai('annuler', qui, `select public.n_sav('Annulation vente', 'ZKITTLEZ', 10, 'SIM-0724')::text`)}
+    ${essai('sav', qui, `select public.n_sav('Cadeau', 'ZKITTLEZ', 1, 'SIM-0724')::text`)}
+    ${essai('retour', qui, `select public.n_annoncer_retour('SIM-0724')::text`)}`;
 }
 
 describe('0724 horloge simulée (psql, annulé)', () => {
-  it('les trois simulations écrivent encore, pour Lukasz', () => {
-    const r = sql(`${COMPTES('avant')} ${lesTrois(LUKASZ)} ${COMPTES('apres')}
+  it('les quatre simulations écrivent encore, pour Lukasz', () => {
+    const r = sql(`${COMPTES('avant')} ${lesQuatre(LUKASZ)} ${COMPTES('apres')}
       select 'R:log=' || count(*) from public.action_log
-       where acteur = '${LUKASZ}' and action in ('vente_webhook', 'l_vente_annuler', 'n_sav');`);
-    expect(valeur(r, 'vente')).toBe('');
-    expect(valeur(r, 'annuler')).toBe('');
-    expect(valeur(r, 'sav')).toBe('');
-    const [ventes, annulees, mouvements, journal] = (valeur(r, 'avant') ?? '').split('|').map(Number);
+       where acteur = '${LUKASZ}' and action in ('vente_export', 'n_sav', 'n_annoncer_retour');`);
+    expect(valeur(r, 'vente')).toBe('{"deja": 0, "ecrites": 1, "en_attente": 0}');
+    expect(valeur(r, 'annuler')).toMatch(/^\d+$/);
+    expect(valeur(r, 'sav')).toMatch(/^\d+$/);
+    expect(valeur(r, 'retour')).toBe('');
+    const [exportees, annulations, mouvements, journal, , grammes, retours, instructions] = (valeur(r, 'avant') ?? '')
+      .split('|')
+      .map(Number);
     const apres = (valeur(r, 'apres') ?? '').split('|').map(Number);
-    expect(apres[0]).toBe((ventes ?? 0) + 1);
-    expect(apres[1]).toBe((annulees ?? 0) + 1);
-    expect(apres[2]).toBeGreaterThan(mouvements ?? 0);
-    expect(apres[3]).toBeGreaterThanOrEqual((journal ?? 0) + 3);
-    expect(valeur(r, 'log')).toBe('3');
+    expect(apres[0]).toBe((exportees ?? 0) + 1);
+    expect(apres[1]).toBe((annulations ?? 0) + 1);
+    // Vente, Annulation vente, Cadeau: three ledger rows, and the bags do not move.
+    expect(apres[2]).toBe((mouvements ?? 0) + 3);
+    expect(apres[3]).toBeGreaterThanOrEqual((journal ?? 0) + 4);
+    expect(apres[5]).toBe(grammes);
+    expect(apres[6]).toBe((retours ?? 0) + 1);
+    expect(apres[7]).toBe((instructions ?? 0) + 2);
+    expect(valeur(r, 'log')).toBe('4');
   });
 });
 
 describe('0724 horloge réelle (psql, annulé)', () => {
-  it("les trois simulations sont refusées pour Lukasz et n'écrivent rien", () => {
-    const r = sql(`${REELLE} ${COMPTES('avant')} ${lesTrois(LUKASZ)} ${COMPTES('apres')}`);
+  it("les quatre simulations sont refusées pour Lukasz et n'écrivent rien", () => {
+    const r = sql(`${REELLE} ${COMPTES('avant')} ${lesQuatre(LUKASZ)} ${COMPTES('apres')}`);
     expect(valeur(r, 'vente')).toBe(REFUS);
     expect(valeur(r, 'annuler')).toBe(REFUS);
     expect(valeur(r, 'sav')).toBe(REFUS);
+    expect(valeur(r, 'retour')).toBe(REFUS);
     expect(valeur(r, 'apres')).toBe(valeur(r, 'avant'));
   });
 
@@ -156,12 +170,12 @@ describe('0724 horloge réelle (psql, annulé)', () => {
     const r = sql(`${REELLE}
       ${essai('garde_service', 'service', 'select app.refuser_simulation_en_production()::text')}
       ${essai('garde_sans_jwt', 'postgres', 'select app.refuser_simulation_en_production()::text')}
-      ${lesTrois('service')}`);
+      ${lesQuatre('service')}`);
     expect(valeur(r, 'garde_service')).toBe('');
     expect(valeur(r, 'garde_sans_jwt')).toBe(REFUS);
     // Whatever the RPCs' own checks answer the service key today (docs/wave12/simulations.md),
     // it is never the simulation refusal.
-    for (const cle of ['vente', 'annuler', 'sav']) {
+    for (const cle of ['vente', 'annuler', 'sav', 'retour']) {
       expect(valeur(r, cle)).toBeDefined();
       expect(valeur(r, cle)).not.toContain('Simulation désactivée');
     }
@@ -182,9 +196,9 @@ describe('0724 droits', () => {
   it('les trois RPC: authenticated et service_role, ni anon ni PUBLIC; la garde: personne côté client', () => {
     const r = sql(`
       select 'R:' || f || ':' || r || '=' || has_function_privilege(r, f, 'execute')
-        from unnest(array['public.vente_webhook(text,text,integer,text,text,text)',
-                          'public.l_vente_annuler(uuid)',
-                          'public.n_sav(text,text,integer,text)',
+        from unnest(array['public.vente_export(text,jsonb)',
+                          'public.n_sav(text,text,integer,text,text,text)',
+                          'public.n_annoncer_retour(text)',
                           'app.refuser_simulation_en_production()']) f,
              unnest(array['anon', 'authenticated', 'service_role']) r
        order by 1;
@@ -192,42 +206,45 @@ describe('0724 droits', () => {
       select 'R:public=' || sum(case when p.proacl is null then 1
                                      else (select count(*) from aclexplode(p.proacl) a where a.grantee = 0) end)
         from pg_proc p
-       where p.oid in ('public.vente_webhook(text,text,integer,text,text,text)'::regprocedure,
-                       'public.l_vente_annuler(uuid)'::regprocedure,
-                       'public.n_sav(text,text,integer,text)'::regprocedure,
+       where p.oid in ('public.vente_export(text,jsonb)'::regprocedure,
+                       'public.n_sav(text,text,integer,text,text,text)'::regprocedure,
+                       'public.n_annoncer_retour(text)'::regprocedure,
                        'app.refuser_simulation_en_production()'::regprocedure);
       select 'R:definer=' || string_agg(p.proname || ':' || p.prosecdef || ':'
                || exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%'), ',' order by p.proname)
         from pg_proc p
-       where p.oid in ('public.vente_webhook(text,text,integer,text,text,text)'::regprocedure,
-                       'public.l_vente_annuler(uuid)'::regprocedure,
-                       'public.n_sav(text,text,integer,text)'::regprocedure,
+       where p.oid in ('public.vente_export(text,jsonb)'::regprocedure,
+                       'public.n_sav(text,text,integer,text,text,text)'::regprocedure,
+                       'public.n_annoncer_retour(text)'::regprocedure,
                        'app.refuser_simulation_en_production()'::regprocedure);`);
     const acl = r.filter((l) => !l.startsWith('public=') && !l.startsWith('definer='));
     expect(acl).toEqual([
       'app.refuser_simulation_en_production():anon=false',
       'app.refuser_simulation_en_production():authenticated=false',
       'app.refuser_simulation_en_production():service_role=true',
-      'public.l_vente_annuler(uuid):anon=false',
-      'public.l_vente_annuler(uuid):authenticated=true',
-      'public.l_vente_annuler(uuid):service_role=true',
-      'public.n_sav(text,text,integer,text):anon=false',
-      'public.n_sav(text,text,integer,text):authenticated=true',
-      'public.n_sav(text,text,integer,text):service_role=true',
-      'public.vente_webhook(text,text,integer,text,text,text):anon=false',
-      'public.vente_webhook(text,text,integer,text,text,text):authenticated=true',
-      'public.vente_webhook(text,text,integer,text,text,text):service_role=true',
+      'public.n_annoncer_retour(text):anon=false',
+      'public.n_annoncer_retour(text):authenticated=true',
+      'public.n_annoncer_retour(text):service_role=true',
+      'public.n_sav(text,text,integer,text,text,text):anon=false',
+      'public.n_sav(text,text,integer,text,text,text):authenticated=true',
+      'public.n_sav(text,text,integer,text,text,text):service_role=true',
+      'public.vente_export(text,jsonb):anon=false',
+      'public.vente_export(text,jsonb):authenticated=true',
+      'public.vente_export(text,jsonb):service_role=true',
     ]);
     expect(valeur(r, 'public')).toBe('0');
     expect(valeur(r, 'definer')).toBe(
-      'l_vente_annuler:true:true,n_sav:true:true,refuser_simulation_en_production:true:true,vente_webhook:true:true',
+      'n_annoncer_retour:true:true,n_sav:true:true,refuser_simulation_en_production:true:true,vente_export:true:true',
     );
   });
 });
 
 /* ---------- API, committed switch ---------- */
 
-const TABLES = ['commande', 'ligne', 'reception', 'sachet', 'mouvement', 'vente', 'journal', 'action_log'];
+const TABLES = [
+  'commande', 'ligne', 'reception', 'sachet', 'mouvement', 'vente_exportee', 'retour_attendu', 'instruction_expedition',
+  'journal', 'action_log',
+];
 const COMPTE_TABLES = `select 'R:' || ${TABLES.map((t) => `(select count(*) from public.${t})`).join(" || '|' || ")};`;
 
 function horlogeReelle(reel: boolean): void {
@@ -267,17 +284,14 @@ async function rpc(tok: string, nom: string, args: Record<string, unknown>): Pro
 
 /**
  * The three RPCs with arguments that fail inside the RPC, after the guard and before any
- * write: vente_webhook with an option_vente the check constraint rejects (23514),
- * l_vente_annuler on a sale that does not exist (P0002), n_sav with no Réf. CBDOO (22023).
+ * write: vente_export with a line that has no ID produit WooCommerce (22023), n_sav cancelling
+ * an order never exported (55000), n_annoncer_retour with no order number (22023).
  */
 async function sondes(tok: string): Promise<string[]> {
   return Promise.all([
-    rpc(tok, 'vente_webhook', {
-      p_num_site: 'SIM-0724', p_ref_cbdoo: 'ZZ-SIM-0724', p_grammes: 1,
-      p_id_woo: null, p_option_vente: 'sonde', p_box_produit_id: null,
-    }),
-    rpc(tok, 'l_vente_annuler', { p_vente_id: '00000000-0000-4000-8000-000000000724' }),
-    rpc(tok, 'n_sav', { p_ref: null, p_type: 'perte', p_grammes: 1, p_reference_client: null }),
+    rpc(tok, 'vente_export', { p_commande: 'SIM-0724', p_lignes: [{ id_woo: null, variation_g: 1 }] }),
+    rpc(tok, 'n_sav', { p_type: 'Annulation vente', p_ref: 'ZZ-SIM-0724', p_grammes: 1, p_reference: 'SIM-0724' }),
+    rpc(tok, 'n_annoncer_retour', { p_commande: '' }),
   ]);
 }
 
@@ -301,9 +315,9 @@ describe("0724 par l'API", () => {
 
   it('horloge simulée : la garde laisse passer Lukasz, chaque RPC répond par son propre contrôle', async () => {
     expect(await sondes(lukasz)).toEqual([
-      '23514:new row for relation "vente" violates check constraint "vente_option_vente_check"',
-      'P0002:Vente introuvable',
-      '22023:Type, Réf. CBDOO et grammes obligatoires',
+      '22023:Ligne sans ID produit WooCommerce',
+      "55000:Annulation refusée : la commande SIM-0724 n'a pas été exportée pour ZZ-SIM-0724",
+      '22023:Numéro de commande obligatoire',
     ]);
   });
 

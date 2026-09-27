@@ -79,13 +79,15 @@ function parisJs(): string {
  * A reference guaranteed to trip step 108 (À recommander) on either clock: no stock at all
  * and 3000 g sold on the simulated date and on the Paris date, so 100 g a day and zero days
  * left, well under the 14 day risk threshold, with a_recommander_le still empty.
+ *
+ * Stock pipeline v10 (0725): a sale is a Vente row of the append-only ledger, written by the
+ * order export. The fixture writes it through app.ecrire_mouvement, the ledger's one writer.
  */
 const REF = 'ZZ-HORLOGE-0720';
 const FIXTURE = `
 insert into public.reference (ref_cbdoo) values ('${REF}');
-insert into public.vente (date, ref_cbdoo, grammes, etat) values
-  ('2026-09-13', '${REF}', 3000, 'enregistrée'),
-  ((now() at time zone 'Europe/Paris')::date, '${REF}', 3000, 'enregistrée');`;
+select app.ecrire_mouvement(d, '${REF}', 'big bud', -3000, 'Vente', 'Site', 'ZZ-0720', 'Automatique')
+  from unnest(array['2026-09-13'::date, (now() at time zone 'Europe/Paris')::date]) d;`;
 const COMPTES = (cle: string) => `
 select 'R:${cle}=' || (select count(*) from public.tache) || '|' || (select count(*) from public.notification)
   || '|' || (select count(*) from public.journal) || '|' || (select count(*) from public.action_log)

@@ -202,12 +202,37 @@ done
 psqlx -qc "create schema if not exists lumecav_deploy;
            create table if not exists lumecav_deploy.migrations (nom text primary key, quand timestamptz default now());"
 premiere=$(psqlx -tAc "select count(*) = 0 from lumecav_deploy.migrations")
+
+# Encrypted dump right before any pending migration on a live database: a schema change
+# is exactly when the nightly backup is too old. No key, or the dump fails: stop here.
+en_attente=0
+for f in "$REL"/supabase/migrations/*.sql; do
+  if [ "$(psqlx -tAc "select count(*) from lumecav_deploy.migrations where nom = '$(basename "$f")'")" = "0" ]; then
+    en_attente=$((en_attente + 1))
+  fi
+done
+if [ "$premiere" != "t" ] && [ "$en_attente" -gt 0 ]; then
+  [ -s /etc/lumecav/backup-pubkey.asc ] || { log "No backup key: refusing to migrate a live database"; exit 1; }
+  mkdir -p /var/backups/lumecav && chmod 700 /var/backups/lumecav
+  avant=/var/backups/lumecav/avant-migration-$(date +%F-%H%M%S).dump.gpg
+  log "Backup before $en_attente migration(s): $avant"
+  set -o pipefail
+  docker exec supabase-db pg_dump -U postgres -Fc postgres \
+    | gpg --batch --yes --trust-model always --encrypt --recipient-file /etc/lumecav/backup-pubkey.asc \
+    > "$avant.tmp" && mv "$avant.tmp" "$avant" && chmod 600 "$avant" \
+    || { rm -f "$avant.tmp"; log "Backup failed: no migration applied"; exit 1; }
+fi
+
 for f in "$REL"/supabase/migrations/*.sql; do
   nom=$(basename "$f")
   if [ "$(psqlx -tAc "select count(*) from lumecav_deploy.migrations where nom = '$nom'")" = "0" ]; then
     log "Migration $nom"
-    psqlx -q < "$f"
-    psqlx -qc "insert into lumecav_deploy.migrations (nom) values ('$nom')"
+    # One transaction per file, its record included: a failing migration leaves nothing
+    # half applied and is not recorded, so the next run applies it again from the start.
+    # No migration holds a statement that cannot run in a transaction (checked for
+    # concurrently, vacuum, alter type ... add value, alter system, create database).
+    { cat "$f"; printf '\ninsert into lumecav_deploy.migrations (nom) values (%s);\n' "'$nom'"; } \
+      | psqlx -q --single-transaction
   fi
 done
 

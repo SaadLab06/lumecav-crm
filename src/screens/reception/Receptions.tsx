@@ -18,6 +18,9 @@ import {
   useReceptions,
 } from '@/hooks/reception';
 import type { Reception } from '@/hooks/reception';
+import { useRetourClient, useRetoursAttendus, useStock } from '@/hooks/stock';
+import { formeProduit } from '@/domain/stock';
+import { SelectForme } from '../stock/Mouvements';
 import { VideoOuverture } from './VideoOuverture';
 
 /**
@@ -79,6 +82,8 @@ export default function Receptions({ embedded }: ScreenProps) {
         ))}
       </Block>
 
+      <RetourClient />
+
       <Block ro titre="Toutes les réceptions">
         {toutes.length === 0 ? <Empty>Aucune réception.</Empty> : null}
         {toutes.map(({ reception: r, fournisseur: f }) => (
@@ -95,6 +100,148 @@ export default function Receptions({ embedded }: ScreenProps) {
         ))}
       </Block>
     </>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * Retour client, stock pipeline v10 column 13 (mockup 06 `simRetour`, here a real button).
+ * Jay's announcement only lists the order; receiving it writes one Retour row per resellable
+ * product (source Réception), nothing for the others, and a task for Jay.
+ * ------------------------------------------------------------------------- */
+
+interface LigneRetourSaisie {
+  ref: string;
+  /** '' until chosen: the product's own forme. */
+  forme: string;
+  g: string;
+  revendable: boolean;
+}
+
+const LIGNE_VIDE: LigneRetourSaisie = { ref: '', forme: '', g: '', revendable: true };
+
+function RetourClient() {
+  const { peutModifier } = useAcces();
+  const attendus = useRetoursAttendus();
+  const { data: stock } = useStock();
+  const retour = useRetourClient();
+  const [commande, setCommande] = useState('');
+  const [lignes, setLignes] = useState<LigneRetourSaisie[]>([LIGNE_VIDE]);
+
+  const annonces = attendus.data ?? [];
+  if (!peutModifier('F') && !annonces.length) return null;
+
+  function changer(i: number, patch: Partial<LigneRetourSaisie>) {
+    setLignes((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  }
+
+  async function receptionner() {
+    const cmd = commande.trim();
+    const saisies = lignes.map((l) => ({
+      ref_cbdoo: l.ref,
+      grammes: Number(l.g),
+      revendable: l.revendable,
+      forme: l.forme || (l.ref ? formeProduit(l.ref) : ''),
+    }));
+    if (!cmd) {
+      toast('Numéro de commande obligatoire');
+      return;
+    }
+    if (saisies.some((l) => !l.ref_cbdoo || !l.grammes || l.grammes <= 0)) {
+      toast('Chaque produit : variété et grammes');
+      return;
+    }
+    try {
+      await retour.mutateAsync({ commande: cmd, lignes: saisies });
+      const oui = saisies.filter((l) => l.revendable);
+      toast(
+        oui.length
+          ? `Retour : ${oui.map((l) => `+ ${l.grammes} g ${l.ref_cbdoo}`).join(', ')}, source Réception, remis dans le sachet ouvert. Tâche Jay.`
+          : 'Retour non revendable : aucune ligne, la vente reste. Tâche Jay.',
+      );
+      setCommande('');
+      setLignes([LIGNE_VIDE]);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Retour impossible');
+    }
+  }
+
+  return (
+    <Block titre="Retour client">
+      {annonces.length ? (
+        <div className="small" style={{ marginBottom: 6 }}>
+          Retours attendus (annoncés par Jay) :{' '}
+          {annonces.map((a, i) => (
+            <span key={a.commande}>
+              {i ? ' · ' : ''}
+              {peutModifier('F') ? (
+                <a style={{ cursor: 'pointer', textDecoration: 'underline' }} onClick={() => setCommande(a.commande)}>
+                  {a.commande}
+                </a>
+              ) : (
+                a.commande
+              )}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="empty">Aucun retour annoncé.</p>
+      )}
+      {peutModifier('F') ? (
+        <>
+          <div className="actions" style={{ marginTop: 0 }}>
+            <input
+              type="text"
+              list="retoursAttendus"
+              placeholder="commande"
+              style={{ maxWidth: 120 }}
+              value={commande}
+              onChange={(e) => setCommande(e.target.value)}
+            />
+            <datalist id="retoursAttendus">
+              {annonces.map((a) => (
+                <option key={a.commande} value={a.commande} />
+              ))}
+            </datalist>
+          </div>
+          {lignes.map((l, i) => (
+            <div key={i} className="actions" style={{ marginTop: 4 }}>
+              {/* A select of existing references, never free text: a typo would create a
+                  phantom reference (review M6). */}
+              <select value={l.ref} onChange={(e) => changer(i, { ref: e.target.value, forme: '' })}>
+                <option value="">variété</option>
+                {(stock ?? []).map((v) => (
+                  <option key={v.ref} value={v.ref}>
+                    {v.ref}
+                  </option>
+                ))}
+              </select>
+              {l.ref ? (
+                <SelectForme refProduit={l.ref} valeur={l.forme || formeProduit(l.ref)} onChange={(f) => changer(i, { forme: f })} />
+              ) : null}
+              <input type="number" placeholder="g" style={{ maxWidth: 80 }} value={l.g} onChange={(e) => changer(i, { g: e.target.value })} />
+              <select value={l.revendable ? 'oui' : 'non'} onChange={(e) => changer(i, { revendable: e.target.value === 'oui' })}>
+                <option value="oui">revendable : oui</option>
+                <option value="non">revendable : non</option>
+              </select>
+              {lignes.length > 1 ? (
+                <Btn kind="sec" onClick={() => setLignes((ls) => ls.filter((_, j) => j !== i))}>
+                  Retirer
+                </Btn>
+              ) : null}
+            </div>
+          ))}
+          <Actions>
+            <Btn kind="sec" onClick={() => setLignes((ls) => [...ls, LIGNE_VIDE])}>
+              Ajouter un produit
+            </Btn>
+            <Btn col={13} qui={['LUMECAV']} actif={!retour.isPending} raison="Enregistrement en cours" onClick={() => void receptionner()}>
+              Réceptionner le retour
+            </Btn>
+          </Actions>
+          <div className="why">Revendable oui : ligne Retour. Non : rien, la vente reste. Dans les deux cas, tâche à Jay.</div>
+        </>
+      ) : null}
+    </Block>
   );
 }
 

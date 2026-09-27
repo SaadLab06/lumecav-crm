@@ -12,6 +12,11 @@
  *   - i_trancher : "Pret a produire" avec accents.
  *   - Nouveau produit LH : h_proposer_nom (pas h_valider_controle qui leve "Reserve aux produits deja en ligne").
  *   - Permissions : RAISE EXCEPTION P0001 -> HTTP 400 (pas 403).
+ *
+ * Stock pipeline v10 (migrations 0725 a 0727) : le registre Mouvements ne s'ecrit plus aux
+ * etiquettes. Une seule ligne Reception par ligne de commande, de quantite_recue_kg x 1000 g,
+ * quand la ligne est Pret a produire avec sa Ref. CBDOO (controle valide, litige tranche
+ * accepte, ou nom valide pour un nouveau produit). Les etapes 48, 50, 62, 69 et 74 le verifient.
  */
 
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -67,6 +72,14 @@ async function rpc_statut(jeton: string, fn: string, args: Record<string, unknow
     body: JSON.stringify(args),
   });
   return r.status;
+}
+
+/** Les lignes Reception d'une ligne de commande au registre, "<ref> <grammes>", dans l'ordre. */
+async function registre(ligneId: string): Promise<string[]> {
+  const r = await fetch(`${API}/rest/v1/mouvement?select=ref_cbdoo,quantite_g,type&ligne_id=eq.${ligneId}&order=n`, { headers: sv() });
+  if (!r.ok) throw new Error(`GET(sv) mouvement (${r.status}): ${await r.text()}`);
+  const rows = (await r.json()) as { ref_cbdoo: string; quantite_g: number; type: string }[];
+  return rows.map((m) => `${m.type} ${m.ref_cbdoo} ${m.quantite_g}`);
 }
 
 async function lire_sv<T>(chemin: string): Promise<T[]> {
@@ -342,6 +355,10 @@ describe('Phase B : reception et controle qualite', () => {
     expect((await taches_ouvertes(cmdId, 'LUMECAV')).some((t) => t.ligne_id === ligneAmnesiaId)).toBe(true);
   });
 
+  it('etape 48 - le litige tranche accepte ecrit une ligne Reception de 10 000 g (stock v10)', async () => {
+    expect(await registre(ligneAmnesiaId)).toEqual(['R\u00e9ception AMNESIA 10000']);
+  });
+
   // Spec etape 48 : Karol n'entre dans la boucle que pour un Retour fournisseur. Le toast
   // "taches dans le Mon poste de LUMECAV et Karol" est copie tel quel de la maquette.
   it('etape 48 - Pret a produire ne cree aucune tache pour Karol (spec)', async () => {
@@ -351,6 +368,10 @@ describe('Phase B : reception et controle qualite', () => {
   it('etape 50 - j_imprimer Amnesia -> 40 sachets (10 kg / 250 g)', async () => {
     await rpc(M, 'j_imprimer', { p_ligne_id: ligneAmnesiaId });
     expect((await lire_sv<{ id: string }>(`sachet?ligne_id=eq.${ligneAmnesiaId}&select=id`))).toHaveLength(40);
+  });
+
+  it("etape 50 - les etiquettes n'ecrivent aucune ligne de registre (stock v10)", async () => {
+    expect(await registre(ligneAmnesiaId)).toEqual(['R\u00e9ception AMNESIA 10000']);
   });
 
   it('etape 52 - j_etiquettes_collees Amnesia', async () => {
@@ -412,6 +433,10 @@ describe('Phase B : reception et controle qualite', () => {
     expect((await taches_ouvertes(cmdId, 'Lukasz')).filter((t) => t.ligne_id === ligneLemonHazeId).length).toBe(0);
   });
 
+  it('etape 62 - nouveau produit sans Ref. CBDOO : aucune ligne Reception encore (stock v10)', async () => {
+    expect(await registre(ligneLemonHazeId)).toEqual([]);
+  });
+
   it('etape 69 - avant validation du nom, ref_cbdoo est null (migration 0711)', async () => {
     const rows = await lire_sv<{ ref_cbdoo: string | null }>(`ligne?id=eq.${ligneLemonHazeId}&select=ref_cbdoo`);
     expect(rows[0]!.ref_cbdoo).toBeNull();
@@ -432,6 +457,10 @@ describe('Phase B : reception et controle qualite', () => {
     expect(fiches[0]!.statut).toBe('Nom valid\u00e9');
   });
 
+  it('etape 74 - le nom valide ecrit la ligne Reception de 5 000 g sous MANGO KUSH (stock v10)', async () => {
+    expect(await registre(ligneLemonHazeId)).toEqual(['R\u00e9ception MANGO KUSH 5000']);
+  });
+
   // Spec etape 74 : la tache "choisir le nom" se ferme et une tache "Fiche a rediger" s'ouvre.
   it('etape 74 - la tache nom de Gauthier se ferme, Fiche a rediger est creee', async () => {
     const t = (await taches_ouvertes(cmdId, 'Gauthier')).filter((x) => x.ligne_id === ligneLemonHazeId);
@@ -442,6 +471,7 @@ describe('Phase B : reception et controle qualite', () => {
   it('etape 69 suite - j_imprimer LH apres validation -> 20 sachets avec ref_cbdoo', async () => {
     await rpc(M, 'j_imprimer', { p_ligne_id: ligneLemonHazeId });
     expect((await lire_sv<{ id: string }>(`sachet?ligne_id=eq.${ligneLemonHazeId}&select=id`))).toHaveLength(20);
+    expect(await registre(ligneLemonHazeId)).toEqual(['R\u00e9ception MANGO KUSH 5000']);
   });
 
   it('etape 70 - j_etiquettes_collees LH', async () => {

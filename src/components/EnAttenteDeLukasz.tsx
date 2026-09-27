@@ -22,9 +22,10 @@ const ATTENTES: Record<CodeLukasz, Attente> = {
       "L'emplacement d'un sachet ne peut pas être attribué et la feuille de picking sort dans un ordre non trié.",
   },
   'LU-13': {
-    titre: 'Automatisation de export des commandes',
-    manque: "le format de export et le seuil qui déclenche l'alerte",
-    consequence: "L'alerte de manque de stock local est écrite mais rien ne l'appelle.",
+    titre: "Automatisation de l'export des commandes",
+    manque: "le format de l'export et ce qui le déclenche",
+    consequence:
+      "Les lignes Vente s'écrivent à l'export des commandes, jamais au paiement : tant que l'export n'est pas branché, aucune vente n'entre dans le stock.",
   },
   'LU-17': {
     titre: 'Logique de prix',
@@ -33,10 +34,10 @@ const ATTENTES: Record<CodeLukasz, Attente> = {
       'Aucun prix ne peut être suggéré ni pré-rempli : les six champs restent vides et saisis à la main, avec le prix au gramme sous chacun.',
   },
   'LU-18': {
-    titre: 'Flux de remplacement produit',
-    manque: 'le déroulé du remplacement et qui le déclenche',
+    titre: "Flux d'échange produit",
+    manque: "le déroulé de l'échange et qui le déclenche",
     consequence:
-      "Le type de mouvement « remplacement » existe, mais aucun écran ne permet d'en créer un.",
+      "Le type de mouvement « Échange » arrive du CRM SAV, mais le déroulé complet de l'échange n'est pas encore décidé.",
   },
   'LU-19': {
     titre: 'Seuils écart de démarque',

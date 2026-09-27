@@ -84,6 +84,26 @@ export default function MonPoste({ embedded }: ScreenProps) {
       navigate('/parcours/' + t.reception_id);
       return;
     }
+    // Stock tasks (pipeline v10). A variety task (couper, remettre, recommander, option_sb,
+    // etiquette_speciale) opens its page; box_alerte opens the Box produit tab; a WooCommerce
+    // ID to paste opens the Ventes tab, where the waiting lines are; a customer return
+    // received by LUMECAV opens Jay's Mouvements on the Réception rows.
+    if (lien.screen === 'L' && lien.arg?.startsWith('ref:')) {
+      navigate('/stock?ref=' + encodeURIComponent(lien.arg.slice(4)));
+      return;
+    }
+    if (lien.screen === 'L' && lien.arg === 'box') {
+      navigate('/stock?onglet=box');
+      return;
+    }
+    if (t.type === 'id_woo') {
+      navigate('/stock?onglet=ventes');
+      return;
+    }
+    if (t.type === 'retour_client') {
+      navigate('/mouvements?source=' + encodeURIComponent('Réception'));
+      return;
+    }
     if (lien.route) {
       const params = new URLSearchParams(lien.params ?? {});
       const suffixe = params.toString();

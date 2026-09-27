@@ -161,27 +161,56 @@ export const MAX_LOCAL: Record<Categorie, number> = { Cher: 500, Moyen: 1000, De
 /** Sale sizes in grams, used for the price grid and for stock movements. */
 export const VARIATIONS = [1, 4, 10, 20, 50, 100] as const;
 
+/**
+ * The 13 ledger types of the stock pipeline v10 (field 55), in the mockup's order, and the
+ * one source (field 56) each must carry. The database refuses any other pair
+ * (`mouvement_type_source`, migration 0725).
+ */
 export const TYPES_MVT = [
-  'entrée local',
-  'entrée box',
-  'sortie vide',
-  'sortie box',
-  'sortie échantillon',
-  'perte',
-  'retour client',
-  'reconditionnement small bud / trim',
-  'remplacement',
+  'Réception',
+  'Vente',
+  'Vente Box produit',
+  'Fin de sachet',
+  'Small bud',
+  'Trim',
+  'Annulation vente',
+  'Échantillon',
+  'Cadeau',
+  'Échange',
+  'Renvoi',
+  'Retour',
+  'Inventaire',
 ] as const;
 export type TypeMouvement = (typeof TYPES_MVT)[number];
 
+/** Field 56, the filter list of screen N. */
+export const SOURCES_MVT = ['Réception', 'Site', 'Scan', 'SAV', 'Inventaire'] as const;
+export type SourceMouvement = (typeof SOURCES_MVT)[number];
+
+export const SOURCE_DU_TYPE: Record<TypeMouvement, SourceMouvement> = {
+  Réception: 'Réception',
+  Vente: 'Site',
+  'Vente Box produit': 'Site',
+  'Fin de sachet': 'Scan',
+  'Small bud': 'Scan',
+  Trim: 'Scan',
+  'Annulation vente': 'SAV',
+  Échantillon: 'SAV',
+  Cadeau: 'SAV',
+  Échange: 'SAV',
+  Renvoi: 'SAV',
+  Retour: 'Réception',
+  Inventaire: 'Inventaire',
+};
+
+/** The five types the CRM SAV writes (columns 9 to 12). */
+export const TYPES_SAV = ['Annulation vente', 'Échantillon', 'Cadeau', 'Échange', 'Renvoi'] as const;
+
+/** Field 53. */
+export const FORMES = ['big bud', 'small bud', 'trim'] as const;
+
 /** Days of the week someone goes to the rented storage box. 1 is Monday, 4 is Thursday. */
 export const JOURS_BOX = [1, 4] as const;
-
-/** Sales window in days used to compute a selling speed. */
-export const FENETRE = 30;
-
-/** Days of estimated stock left below which a reference is flagged at risk. */
-export const SEUIL_RISQUE = 14;
 
 /** Days between two automatic reminders on a late order, spec step 24. */
 export const SEUIL_RETARD = 2;

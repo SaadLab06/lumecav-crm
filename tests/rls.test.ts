@@ -370,19 +370,53 @@ const LECTURES: { table: string; chemin: string; regle: string; attendu: Attendu
     table: 'sachet',
     chemin: 'sachet?select=id',
     regle: "peut_voir('L') ou peut_voir('M') ou peut_voir('J')",
-    attendu: { Lukasz: 99, Karol: 99, LUMECAV: 99, Gauthier: 0, Jay: 0, Admin: 99 },
+    // 98 labelled bags plus TARMAC's two special bags (small bud, trim), stock v10 seed.
+    attendu: { Lukasz: 100, Karol: 100, LUMECAV: 100, Gauthier: 0, Jay: 0, Admin: 100 },
   },
+  // Stock pipeline v10 (0725): the ledger starts at J0, and the v2-58 vente table is gone
+  // (renamed vente_v58, no privilege left). The seed writes 27 ledger rows on its four
+  // varieties, 16 exported order lines, 2 CRM Expédition instructions and 1 announced return.
   {
     table: 'mouvement',
-    chemin: 'mouvement?select=id',
-    regle: "peut_voir('N') ou peut_voir('L')",
-    attendu: { Lukasz: 315, Karol: 315, LUMECAV: 315, Gauthier: 0, Jay: 315, Admin: 315 },
+    chemin: 'mouvement?select=n&ref_cbdoo=in.(AMNESIA,GELATO,TARMAC,ZKITTLEZ)',
+    regle: "peut_voir('N') ou peut_voir('L') (0725)",
+    attendu: { Lukasz: 27, Karol: 27, LUMECAV: 27, Gauthier: 0, Jay: 27, Admin: 27 },
   },
   {
-    table: 'vente',
-    chemin: 'vente?select=id',
-    regle: "peut_voir('L')",
-    attendu: { Lukasz: 50, Karol: 50, LUMECAV: 50, Gauthier: 0, Jay: 0, Admin: 50 },
+    table: 'vente_exportee',
+    chemin: 'vente_exportee?select=id',
+    regle: "peut_voir('L') (0725)",
+    attendu: { Lukasz: 16, Karol: 16, LUMECAV: 16, Gauthier: 0, Jay: 0, Admin: 16 },
+  },
+  {
+    table: 'instruction_expedition',
+    chemin: 'instruction_expedition?select=id',
+    regle: "peut_voir('L') (0725)",
+    attendu: { Lukasz: 2, Karol: 2, LUMECAV: 2, Gauthier: 0, Jay: 0, Admin: 2 },
+  },
+  {
+    table: 'retour_attendu',
+    chemin: 'retour_attendu?select=commande',
+    regle: "peut_voir('F') ou peut_voir('N') (0725)",
+    attendu: { Lukasz: 1, Karol: 1, LUMECAV: 1, Gauthier: 0, Jay: 1, Admin: 1 },
+  },
+  {
+    table: 'retour_client',
+    chemin: 'retour_client?select=id',
+    regle: "peut_voir('F') ou peut_voir('N') (0725), table vide au départ",
+    attendu: tous(0),
+  },
+  {
+    table: 'v_stock',
+    chemin: 'v_stock?select=ref_cbdoo',
+    regle: "security_invoker, lignes seulement pour qui tient L (0727)",
+    attendu: { Lukasz: 4, Karol: 4, LUMECAV: 4, Gauthier: 0, Jay: 0, Admin: 4 },
+  },
+  {
+    table: 'v_reachat',
+    chemin: 'v_reachat?select=ref_cbdoo',
+    regle: "security_invoker, lignes seulement pour qui tient L (0727)",
+    attendu: { Lukasz: 4, Karol: 4, LUMECAV: 4, Gauthier: 0, Jay: 0, Admin: 4 },
   },
   {
     table: 'reference',
@@ -394,7 +428,8 @@ const LECTURES: { table: string; chemin: string; regle: string; attendu: Attendu
     table: 'fin_de_sachet',
     chemin: 'fin_de_sachet?select=id',
     regle: "peut_voir('L')",
-    attendu: { Lukasz: 1, Karol: 1, LUMECAV: 1, Gauthier: 0, Jay: 0, Admin: 1 },
+    // The historical answer on 140A-2 and the seed's v10 Oui on TARMAC 140A-30.
+    attendu: { Lukasz: 2, Karol: 2, LUMECAV: 2, Gauthier: 0, Jay: 0, Admin: 2 },
   },
   {
     table: 'plan_box',
@@ -492,17 +527,17 @@ describe('ensemble lisible, tables mouvantes', () => {
 // The writable set, table by table.
 // ---------------------------------------------------------------------------
 
-/** One mouvement row to probe, read once from the service client because its key is a
- *  generated uuid and no static filter can name it. */
-let unMouvement = '';
+/** One ledger row to probe, read once from the service client because its key (the N°
+ *  mouvement, an identity) is not fixed by the seed. */
+let unMouvement = 0;
 
 beforeAll(async () => {
-  const r = await fetch(`${API}/rest/v1/mouvement?select=id&limit=1`, {
+  const r = await fetch(`${API}/rest/v1/mouvement?select=n&order=n&limit=1`, {
     headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` },
   });
-  const [m] = (await r.json()) as { id: string }[];
+  const [m] = (await r.json()) as { n: number }[];
   if (!m) throw new Error('Aucun mouvement dans le seed : la sonde écriture n a rien à viser.');
-  unMouvement = m.id;
+  unMouvement = m.n;
 });
 
 const UUID_NUL = '00000000-0000-4000-8000-000000000000';
@@ -585,9 +620,9 @@ const ECRITURES: {
   },
   {
     table: 'mouvement',
-    filtre: () => `id=eq.${unMouvement}`,
-    corps: () => ({ id: unMouvement }),
-    regle: 'RPC seulement (0712)',
+    filtre: () => `n=eq.${unMouvement}`,
+    corps: () => ({ commentaire: null }),
+    regle: 'RPC seulement (0712), registre en ajout seul (0725)',
     attendu: {
       Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
       Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
@@ -633,11 +668,42 @@ const ECRITURES: {
       Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
     },
   },
+  // The v10 stock tables: SELECT only for authenticated, every write through an RPC (0725).
   {
-    table: 'vente',
+    table: 'vente_exportee',
     filtre: () => `id=eq.${UUID_NUL}`,
-    corps: () => ({ grammes: 1 }),
-    regle: 'service role seulement (webhook)',
+    corps: () => ({ quantite: 1 }),
+    regle: 'vente_export et l_id_woo seulement (0725)',
+    attendu: {
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
+    },
+  },
+  {
+    table: 'instruction_expedition',
+    filtre: () => `id=eq.${UUID_NUL}`,
+    corps: () => ({ message: 'x' }),
+    regle: 'n_sav seulement (0725)',
+    attendu: {
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
+    },
+  },
+  {
+    table: 'retour_attendu',
+    filtre: () => 'commande=eq.48212',
+    corps: () => ({ commande: '48212' }),
+    regle: 'n_annoncer_retour et f_retour_client seulement (0725)',
+    attendu: {
+      Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
+      Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',
+    },
+  },
+  {
+    table: 'retour_client',
+    filtre: () => `id=eq.${UUID_NUL}`,
+    corps: () => ({ commande: 'x' }),
+    regle: 'f_retour_client seulement (0725)',
     attendu: {
       Lukasz: 'privilège', Karol: 'privilège', LUMECAV: 'privilège',
       Gauthier: 'privilège', Jay: 'privilège', Admin: 'privilège',

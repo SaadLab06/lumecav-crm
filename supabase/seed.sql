@@ -363,22 +363,23 @@ $seed_stock$;
 alter table public.ligne enable trigger ligne_stock_reception;
 
 -- ---------------------------------------------------------------------------
--- 7. The variety small bud bag of TARMAC (sachet spécial 63), filled before J0, and the
---    end-of-bag answer that filled it (history, before the ledger).
+-- 7. The variety small bud bag of TARMAC (sachet spécial 63), filled before J0 by the
+--    end-of-bag answer below (history, before the ledger), then labelled and weighed at J0
+--    (imprime_le = the J0 date: the J0 tool's contract, 0728), so J0 counts its 180 g.
 -- ---------------------------------------------------------------------------
 
 insert into public.sachet (
-  id, ligne_id, batch, n, total, poids_g, ref_cbdoo, qr, lieu, special, created_at
+  id, ligne_id, batch, n, total, poids_g, ref_cbdoo, qr, imprime_le, lieu, special, created_at
 ) values (
-  'TARMAC-SB', null, null, 1, 1, 180, 'TARMAC', 'QR-TARMAC-SB',
-  'En stock local', 'smallbud', timestamptz '2026-09-04 00:00:00+00'
+  'TARMAC-SB', null, null, 1, 1, 180, 'TARMAC', 'QR-TARMAC-SB', '2026-08-31',
+  'En stock local', 'smallbud', timestamptz '2026-08-28 00:00:00+00'
 );
 
 insert into public.fin_de_sachet (
   ref_cbdoo, batch, sachet_id, date, qui, reponse, small_g, trim_g, attendu_g, ecart_g, sachets, created_at
 ) values (
-  'TARMAC', '140A', '140A-2', '2026-09-04', 'LUMECAV', 'Oui', 180, 12, 200, 8, 2,
-  timestamptz '2026-09-04 00:00:00+00'
+  'TARMAC', '140A', '140A-2', '2026-08-28', 'LUMECAV', 'Oui', 180, 12, 200, 8, 2,
+  timestamptz '2026-08-28 00:00:00+00'
 );
 
 update public.reference set option_small_bud = 'créée' where ref_cbdoo = 'TARMAC';
