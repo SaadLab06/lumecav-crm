@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CRM Stock LUMECAV : maquette</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+
+  :root{
+    --bg:#f4f6f3; --card:#ffffff; --ink:#1f2a1e; --muted:#66715f; --line:#dde3d8;
+    --lukasz:#2e5e9e; --karol:#7a4fa3; --lumecav:#2e7d4f; --gauthier:#a8437a; --jay:#6a7a2f;
+    --auto:#c2452e; --data:#3f7f8c; --orange:#d9822b; --orange-bg:#fff3e4; --ok:#2e7d4f; --ok-bg:#e8f3ec;
+    --sim:#8b939a; --sim-bg:#eceff1; --pill:#eef2ea;
+    --btn:#fff3b8; --btn-line:#e0c65a; --btn-hover:#ffec95; --btn-ink:#3d3100; --sel:#cfe8d6; --sel-line:#9fcdb0; --sel-ink:#173d27; --next:#fff6c2; --next-line:#e0c65a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:'Archivo',system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+  b{font-weight:600}
+  .n{color:var(--data);font-weight:800;font-size:.85em;margin-left:2px}
+  .muted{color:var(--muted)}
+  .small{font-size:12px}
+  .adef{display:inline-block;background:var(--orange-bg);color:var(--orange);border:1px solid var(--orange);border-radius:4px;padding:0 6px;font-size:11.5px;font-weight:600}
+  .orange{color:var(--orange);font-weight:600}
+  .ok{color:var(--ok);font-weight:600}
+  .ecart{color:var(--orange);font-weight:600}
+
+  /* barre du haut */
+  #top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+  #top h1{font-size:15px;font-weight:800;letter-spacing:-.01em;margin-right:6px}
+  #top h1 span{color:var(--muted);font-weight:500;font-size:12.5px;margin-left:8px}
+  .ctl{display:flex;align-items:center;gap:6px;font-size:13px}
+  .ctl label{color:var(--muted)}
+  select,input[type=text],input[type=number],input[type=date],textarea{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+  input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--data);outline-offset:1px}
+  .role-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .tool{font:inherit;font-size:12.5px;padding:5px 10px;border:1px solid var(--line);background:#fff;border-radius:6px;cursor:pointer;color:var(--ink)}
+  .tool:hover{background:var(--pill)}
+  .tool.danger{color:var(--auto)}
+
+  /* boutons du CRM */
+  .btn{font:inherit;font-size:13px;font-weight:600;padding:6px 11px;border:1px solid var(--btn-line);background:var(--btn);color:var(--btn-ink);border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;line-height:1.2}
+  .btn:hover:not(:disabled){background:var(--btn-hover)}
+  .btn .col{display:none}
+  .btn.big{font-size:15px;padding:10px 18px}
+  .btn.sec{background:#fff;color:var(--ink);border-color:var(--line)}
+  .btn.sec:hover:not(:disabled){background:var(--pill)}
+  .btn.sec .col{color:var(--muted);background:var(--pill)}
+  .btn:disabled{background:#e9ece6;color:#9aa295;border-color:#e9ece6;cursor:not-allowed}
+  .btn:disabled .col{color:#9aa295;background:#fff}
+  .btn.danger{background:#fff;color:var(--auto);border-color:var(--auto)}
+  .btn.danger .col{color:var(--auto);background:#fdecea}
+  .sim{font:inherit;font-size:12.5px;padding:5px 10px;border:1px dashed var(--sim);background:var(--sim-bg);color:#4f5a63;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+  .sim .tag{font-size:10px;font-weight:700;letter-spacing:.04em;color:#fff;background:var(--sim);padding:1px 5px;border-radius:3px}
+  .sim:disabled{opacity:.5;cursor:not-allowed}
+  .why{display:block;font-size:11.5px;color:var(--muted);margin-top:3px}
+  .actions{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:flex-start;margin-top:10px}
+  .actions > div{display:flex;flex-direction:column}
+
+  /* disposition */
+  #layout{display:flex;flex:1;min-height:0}
+  #nav{width:196px;flex:none;background:var(--card);border-right:1px solid var(--line);padding:10px 8px;overflow-y:auto}
+  #nav .grp{font-size:11px;color:var(--muted);padding:8px 8px 4px;font-weight:600}
+  #nav a{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:13px;cursor:pointer}
+  .nbadge{margin-left:auto;background:#2f8f57;color:#fff;border-radius:999px;min-width:20px;height:20px;padding:0 6px;font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+  #nav a.cur .nbadge{background:var(--ink)}
+  #nav a:hover{background:var(--pill)}
+  #nav a.cur{background:var(--sel);color:var(--sel-ink);font-weight:600}
+  #nav a.off{color:#a3aa9f;cursor:not-allowed}
+  #nav a.off:hover{background:none}
+  #nav a .lot{float:right;font-size:10.5px;color:#a3aa9f}
+  #main{flex:1;min-width:0;overflow:auto;padding:18px 20px 40px}
+  #screen{max-width:1180px}
+  body.phone #main{display:flex;justify-content:center;align-items:flex-start;background:#e6eae3}
+  body.phone #screen{width:380px;max-width:380px;min-height:640px;background:var(--bg);border:10px solid #2b2f2d;border-radius:28px;padding:14px 10px 24px;box-shadow:0 12px 30px rgba(0,0,0,.18)}
+  body.phone .kanban{grid-auto-columns:230px}
+  body.phone table.t{font-size:12px}
+  body.phone .hdr{flex-direction:column;align-items:flex-start}
+
+
+  /* contenus */
+  h2{font-size:19px;font-weight:800;letter-spacing:-.01em;margin-bottom:4px}
+  h2 .let{display:none}
+  h3{font-size:14px;font-weight:800;margin:0 0 8px}
+  .lead{color:var(--muted);font-size:12.5px;margin-bottom:14px}
+  .hdr{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .block{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+  .block.ro{background:#fafbf9}
+  .block .bt{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+  .block.centre{max-width:560px;margin-left:auto;margin-right:auto;border-color:var(--sel-line)}
+  .block.centre .check{font-size:14px;padding:7px 0}
+  .block.centre .check input{width:18px;height:18px}
+  .block .bt h3{margin:0}
+  .kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;font-size:13px}
+  .kv .k{color:var(--muted)}
+  table.t{width:100%;border-collapse:collapse;font-size:13px}
+  table.t th{text-align:left;font-weight:800;color:var(--ink);font-size:13px;padding:7px 8px;border-bottom:2px solid #c7cdc3;background:#f0f3ee;white-space:nowrap}
+  table.t td{padding:6px 8px;border-bottom:1px solid #edf0ea;vertical-align:top}
+  table.t tr.orange td{background:var(--orange-bg)}
+  table.t tr.vert td{background:var(--ok-bg)}
+  table.t input,table.t select{font-size:12.5px;padding:3px 6px;max-width:130px}
+  .pill{display:inline-block;background:var(--pill);border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:600}
+  .pill.st{background:#e4ecf6;color:var(--lukasz)}
+  .badge{display:inline-block;background:var(--orange-bg);color:var(--orange);border:1px solid var(--orange);border-radius:4px;padding:0 6px;font-size:11px;font-weight:700;margin-right:4px}
+  .tagnew{display:inline-block;background:#e4ecf6;color:var(--lukasz);border-radius:4px;padding:0 6px;font-size:11px;font-weight:700}
+  .file{display:inline-flex;align-items:center;gap:6px;background:var(--pill);border-radius:6px;padding:3px 8px;font-size:12.5px}
+  .file .op{color:var(--lukasz);cursor:pointer;text-decoration:underline;font-size:11.5px}
+  .note{background:var(--orange-bg);border-left:3px solid var(--orange);padding:6px 10px;border-radius:0 6px 6px 0;font-size:12.5px;margin:8px 0}
+  .info{background:#eef4f5;border-left:3px solid var(--data);padding:6px 10px;border-radius:0 6px 6px 0;font-size:12.5px;margin:8px 0}
+  .form{display:grid;grid-template-columns:max-content 1fr;gap:8px 12px;align-items:center;margin:8px 0;max-width:560px}
+  .form label{color:var(--muted);font-size:12.5px}
+  .form textarea{min-height:60px}
+  .check{display:flex;align-items:center;gap:8px;padding:5px 0}
+  .check input{width:16px;height:16px}
+  .wait{color:var(--muted);font-style:italic}
+  .drop{border:1.5px dashed #9aa295;background:#fff;border-radius:8px;padding:14px 18px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;min-width:320px;text-align:left}
+  .drop:hover{border-color:var(--ink);color:var(--ink)}
+  .picker{margin-top:6px;border:1px solid var(--line);border-radius:8px;background:#fff;max-width:420px;padding:4px;max-height:280px;overflow:auto}
+  .pf{display:block;width:100%;text-align:left;font:inherit;font-size:13px;padding:6px 10px;border:0;background:none;cursor:pointer;border-radius:6px}
+  .pf:hover{background:var(--pill)}
+  .lnk{font:inherit;font-size:12px;border:0;background:none;color:var(--lukasz);text-decoration:underline;cursor:pointer}
+  .seg.next{border-color:var(--next-line)}
+  .seg.next button:not(.on):not(:disabled){background:var(--next)}
+  input.next,select.next,textarea.next{background:var(--next);border-color:var(--next-line)}
+  .drop.next{background:var(--next);border-color:var(--next-line);color:var(--ink)}
+  .check.next{background:var(--next);border-radius:6px;padding:7px 8px;margin:2px 0}
+
+  /* kanban */
+  .kanban{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(178px,1fr);gap:10px;overflow-x:auto;padding-bottom:8px}
+  .kcol{background:#e9ede6;border-radius:10px;padding:8px;min-height:220px}
+  .kcol h4{font-size:12.5px;font-weight:700;margin-bottom:8px;display:flex;justify-content:space-between}
+  .kcol h4 span{color:var(--muted);font-weight:500}
+  .kcard{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:pointer;font-size:12.5px}
+  .kcard:hover{border-color:var(--ink)}
+  .kcard .cid{font-weight:800}
+  .kcard .cd{color:var(--muted);font-size:11.5px}
+
+  /* Mon poste */
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .tabs button{font:inherit;font-size:12.5px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer}
+  .tabs button.cur{background:var(--sel);color:var(--sel-ink);border-color:var(--sel-line);font-weight:600}
+  .task{display:flex;justify-content:space-between;gap:12px;align-items:center;border:1px solid var(--line);background:#fff;border-radius:8px;padding:9px 12px;margin-bottom:8px}
+  .task .tt{font-weight:600;cursor:pointer;text-decoration:underline;text-decoration-color:#c7cdc3}
+  .task .tm{font-size:11.5px;color:var(--muted)}
+  .empty{color:var(--muted);font-style:italic;padding:16px 0}
+
+  /* E : commandes attendues */
+  .ecmd{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+  .ecmd .eh{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px;cursor:pointer}
+  .ecmd .eh .fn{font-size:15px}
+  .ecmd .eh .cid{margin-left:auto;font-weight:800;color:var(--muted)}
+  .eline{padding:6px 0;border-top:1px dashed var(--line);font-size:13px}
+  .eline .l2{color:var(--muted);margin-top:2px}
+  .eline .qte{margin-left:36px}
+
+  /* Journal */
+  .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+  .who{display:inline-block;padding:0 6px;border-radius:4px;color:#fff;font-size:11px;font-weight:700}
+
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  .seg button{font:inherit;font-size:12.5px;padding:5px 10px;border:0;background:#fff;cursor:pointer;color:var(--ink)}
+  .seg button+button{border-left:1px solid var(--line)}
+  .seg button.on{background:var(--sel);color:#000;font-weight:800;box-shadow:inset 0 0 0 1.5px var(--sel-line)}
+  .seg button.on.warn{background:#fbd9b5;color:#5a2e08;box-shadow:inset 0 0 0 1.5px #e0a870}
+  .seg button:disabled{color:#b3b9ae;cursor:not-allowed;background:#f4f6f3}
+  .seg button.on:disabled{background:var(--sel);color:#000;font-weight:800;opacity:1}
+  .seg button.on.warn:disabled{background:#fbd9b5;color:#5a2e08}
+  .gline{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
+  .gline.grey{background:#f0f2ee;color:var(--muted)}
+  .gline .gh{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:6px}
+  .gline .gh b{font-size:14px}
+  .gline .row{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:8px}
+  .gline .row > div{display:flex;flex-direction:column;gap:4px}
+  .gline .row .k{font-size:11.5px;color:var(--muted)}
+  .rrow{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;margin-bottom:8px;cursor:pointer}
+  .rrow:hover{border-color:var(--ink)}
+  .rrow .rid{font-weight:800}
+  .rrow .cid{margin-left:auto;color:var(--muted);font-weight:700}
+  .rec-video{display:inline-flex;align-items:center;gap:8px;background:#fdecea;color:var(--auto);border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:600}
+  .choix{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-bottom:8px;background:#fff;cursor:pointer}
+  .choix.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+  .choix input{margin-top:3px}
+  .etq{border:1.5px solid var(--ink);border-radius:6px;padding:8px 12px;font-size:12.5px;line-height:1.35;min-width:130px;background:#fff}
+  .etq .qr{margin-top:4px;width:34px;height:34px;border:1.5px dashed var(--muted);font-size:10px;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+  .ubar{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0 6px}
+  .uarrow{font:inherit;font-size:22px;line-height:1;padding:8px 16px;border-radius:8px;border:1px solid var(--btn-line);background:var(--btn);color:var(--btn-ink);cursor:pointer}
+  .uarrow:disabled{background:#eef0ec;border-color:var(--line);color:#b3b9ae;cursor:not-allowed}
+  .uarrow.sec{background:#fff;border-color:var(--line);color:var(--ink)}
+  .udot.warn{background:var(--orange);border-color:var(--orange)}
+  .utitle.orange{color:var(--orange)}
+  .ucenter{flex:1;text-align:center}
+  .utitle{font-size:17px;font-weight:700;margin:2px 0}
+  .udots{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:center;margin:0 0 12px}
+  .ugrp{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 8px;border-radius:8px;border:1px solid transparent}
+  .ugrp.cur{border-color:var(--sel-line);background:var(--sel)}
+  .ugl{font-size:11.5px;font-weight:600;white-space:nowrap}
+  .ugd{display:flex;gap:4px}
+  .udot{width:11px;height:11px;border-radius:50%;background:#dfe4dc;border:1.5px solid #c7cdc3;cursor:pointer}
+  .udot.ok{background:#2f8f57;border-color:#2f8f57}
+  .udot.cur{background:var(--btn);border-color:var(--btn-line)}
+  .udot.sel{outline:2px solid var(--ink);outline-offset:1px}
+  .uwait{text-align:center;padding:22px 14px;font-size:16px}
+  .uwait h3{font-size:19px;margin-bottom:6px}
+  .dot{display:inline-block;width:14px;height:14px;border-radius:50%;background:#dfe4dc;border:1.5px solid #c7cdc3}
+  .dot.ok{background:#2f8f57;border-color:#2f8f57}
+  .dot.cur{background:var(--btn);border-color:var(--btn-line)}
+  .dot.warn{background:var(--orange);border-color:var(--orange)}
+  #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:90vw}
+  #toast.on{opacity:1}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+  @media (max-width:980px){#nav{width:150px}}
+
+
+  #nav a.simnav{color:#4f5a63;border:1px dashed var(--sim);margin-top:10px}
+  .who{display:inline-block;padding:0 6px;border-radius:4px;color:#fff;font-size:11px;font-weight:700}
+  .up{display:inline-block}
+
+</style>
+</head>
+<body>
+<header id="top">
+  <h1>CRM Stock LUMECAV <span>maquette 06 : pipeline stock v10, 22 colonnes</span></h1>
+  <div class="ctl"><label for="selRole">Je suis</label><span class="role-dot" id="roleDot"></span><select id="selRole" data-change="setRole"></select></div>
+  <div class="ctl"><label for="selDevice">Écran</label><select id="selDevice" data-change="setDevice"><option value="desktop">Ordinateur</option><option value="phone">Téléphone (380 px)</option></select></div>
+  <div class="ctl"><label>Date simulée</label><b id="dateLbl"></b><button class="tool" data-act="nextDay" title="Le temps passe d'un jour">+1 jour</button></div>
+  <div class="ctl" style="margin-left:auto">
+    <button class="tool danger" data-act="resetDemo">Réinitialiser la démo</button>
+  </div>
+</header>
+<div id="layout">
+  <nav id="nav"></nav>
+  <main id="main"><div id="screen"></div></main>
+</div>
+<div id="toast"></div>
+<script>
+/* ===================== CRM Stock LUMECAV : maquette cliquable (v1) ===================== */
+const ROLES=['Lukasz','Karol','LUMECAV','Jay','Admin'];
+const ROLE_COLOR={Lukasz:'#2e5e9e',Karol:'#7a4fa3',LUMECAV:'#2e7d4f',Jay:'#6a7a2f',Admin:'#1f2a1e',Automatique:'#c2452e'};
+const NAV=[['stock','Stock'],['mvt','Mouvements'],['scan','Scan'],['poste','Mon poste'],['sim','Simulations']];
+const ACCES={stock:['Lukasz','Karol','LUMECAV','Admin'],mvt:['Lukasz','Karol','LUMECAV','Jay','Admin'],scan:['LUMECAV','Admin'],poste:ROLES,sim:ROLES};
+/* 13 types : signe et source obligatoire */
+const TYPES={
+  'Réception':{s:1,src:'Réception'},
+  'Vente':{s:-1,src:'Site'},'Vente Box produit':{s:-1,src:'Site'},
+  'Fin de sachet':{s:-1,src:'Scan'},'Small bud':{s:1,src:'Scan'},'Trim':{s:1,src:'Scan'},
+  'Annulation vente':{s:1,src:'SAV'},'Échantillon':{s:-1,src:'SAV'},'Cadeau':{s:-1,src:'SAV'},'Échange':{s:-1,src:'SAV'},'Renvoi':{s:-1,src:'SAV'},'Retour':{s:1,src:'Réception'},
+  'Inventaire':{s:0,src:'Inventaire'}
+};
+const SORTIES=['Vente','Vente Box produit','Échantillon','Cadeau','Échange','Renvoi']; /* ce qui sort physiquement des sachets */
+const VARIATIONS=[1,4,10,20,50,100];
+const FENETRE=30,SEUIL_RISQUE=14;
+let S=null;
+
+/* ---------- helpers ---------- */
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function args(a){return esc(JSON.stringify(a));}
+function F(label,num){return esc(label);}
+function fmtDate(iso){if(!iso)return '';const [y,m,d]=iso.split('-');return `${d}/${m}/${y}`;}
+function addDays(iso,k){const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+k);return d.toISOString().slice(0,10);}
+function diffDays(a,b){return Math.round((new Date(a+'T00:00:00Z')-new Date(b+'T00:00:00Z'))/86400000);}
+function g(x){return Number(x).toLocaleString('fr-FR')+' g';}
+function sg(x){return (x>0?'+ ':x<0?'- ':'')+Number(Math.abs(x)).toLocaleString('fr-FR');}
+function who(r){return `<span class="who" style="background:${ROLE_COLOR[r]||'#666'}">${esc(r)}</span>`;}
+function toast(m){const t=document.getElementById('toast');if(!t)return;t.textContent=m;t.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('on'),3200);}
+function slack(canal,qui,txt){toast(`Slack ${canal} @${qui} : ${txt}`);}
+function B(o){
+  const roles=o.qui||ROLES;let dis=false,why='';
+  if(!roles.includes(S.role)&&S.role!=='Admin'){dis=true;why='Réservé à : '+roles.join(' ou ');}
+  else if(o.actif===false){dis=true;why=o.raison||'';}
+  const cls='btn'+(o.kind?' '+o.kind:'');
+  return `<div><button class="${cls}" data-act="${esc(o.act)}" data-args="${args(o.args||[])}" ${dis?'disabled':''} ${why?`title="${esc(why)}"`:''}>${esc(o.label)}</button>${why&&!o.silent?`<span class="why">${esc(why)}</span>`:''}</div>`;
+}
+function SIM(label,act,a,dis){return `<button class="sim" data-act="${esc(act)}" data-args="${args(a||[])}" ${dis?'disabled':''}><span class="tag">Simulation</span>${esc(label)}</button>`;}
+function peutVoir(k){return S.role==='Admin'||ACCES[k].includes(S.role);}
+function pasVisible(t){return `<h2>${esc(t)}</h2><p class="empty">Écran pas visible pour ${esc(S.role)}.</p>`;}
+
+/* ---------- données ---------- */
+function formeProduit(nom){const n=nom.toUpperCase();if(n.startsWith('SMALL BUD'))return 'small bud';if(n.startsWith('TRIM'))return 'trim';return 'big bud';}
+function refObj(nom){return S.refs.find(r=>r.nom===nom);}
+function mvt(o){
+  const t=TYPES[o.type];if(!t)throw new Error('type inconnu '+o.type);
+  if(t.src!==o.source)throw new Error(`le type ${o.type} ne peut pas venir de la source ${o.source}`);
+  const qte=Number(o.qte);
+  S.seq+=1;
+  const m={n:S.seq,date:o.date||S.date,ref:o.ref,forme:o.forme||formeProduit(o.ref),qte,type:o.type,source:o.source,refr:o.refr||'',auteur:o.auteur||'Automatique',comm:o.comm||''};
+  S.mvts.push(m);return m;
+}
+function sachetsRef(ref){return S.sachets.filter(x=>x.ref===ref&&!x.special);}
+function sachetSpecial(ref,kind){return S.sachets.find(x=>x.ref===ref&&x.special===kind)||null;}
+function nb(ref,statut){return sachetsRef(ref).filter(x=>x.statut===statut).length;}
+function nonVides(ref){return sachetsRef(ref).filter(x=>x.statut!=='Vide');}
+function theo(ref,forme){return S.mvts.filter(m=>m.ref===ref&&m.forme===forme).reduce((s,m)=>s+m.qte,0);}
+function phys(ref){return nonVides(ref).reduce((s,x)=>s+x.poids,0);}
+function physLieu(ref,st){return sachetsRef(ref).filter(x=>x.statut===st).reduce((s,x)=>s+x.poids,0);}
+function dernierOui(ref){return S.dernierOui[ref]||{date:S.j0,seq:0,j0:true};}
+function sortiesDepuis(ref,seq,forme){
+  return S.mvts.filter(m=>m.ref===ref&&m.forme===forme&&m.n>seq).reduce((s,m)=>{
+    if(SORTIES.includes(m.type))return s-m.qte; if(m.type==='Annulation vente'||m.type==='Retour')return s-m.qte; return s;},0);
+}
+function sortiesDepuisOui(ref){return sortiesDepuis(ref,dernierOui(ref).seq,formeProduit(ref));}
+function vendables(ref){return phys(ref)-sortiesDepuisOui(ref);}
+function stockOption(ref){const sb=sachetSpecial(ref,'SB');if(!sb)return null;return sb.poids-sortiesDepuis(ref,sb.seq,'small bud');}
+function stockTrim(ref){const tr=sachetSpecial(ref,'TRIM');if(!tr)return null;return tr.poids-sortiesDepuis(ref,tr.seq,'trim');}
+function ventesJours(ref,jours){const depuis=addDays(S.date,-jours);const f=formeProduit(ref);
+  return S.mvts.filter(m=>m.ref===ref&&m.forme===f&&m.date>depuis&&(SORTIES.slice(0,2).includes(m.type)||m.type==='Annulation vente')).reduce((s,m)=>s-m.qte,0);}
+function rupture(ref){const gv=ventesJours(ref,FENETRE);const v=gv/FENETRE;if(v<=0)return {vitesse:0,jours:null,date:null,risque:false};const j=Math.floor(Math.max(0,vendables(ref))/v);return {vitesse:Math.round(v*10)/10,jours:j,date:addDays(S.date,j),risque:j<=SEUIL_RISQUE};}
+function enRupture(ref){return vendables(ref)<=0||nonVides(ref).length===0;}
+function derniersSachets(ref){return !enRupture(ref)&&nonVides(ref).length<=2;}
+function aRamener(){return S.refs.filter(r=>nb(r.nom,'En stock local')<=1&&nb(r.nom,'Au box')>0).map(r=>({ref:r.nom,box:nb(r.nom,'Au box'),local:nb(r.nom,'En stock local')}));}
+function aRecommander(){return S.refs.filter(r=>nb(r.nom,'Au box')===0&&(rupture(r.nom).risque||enRupture(r.nom))).map(r=>r.nom);}
+function pushTache(pour,titre,screen,arg){if(S.taches.some(t=>t.ouverte&&t.pour===pour&&t.titre===titre))return;S.taches.push({id:'t'+(++S.tid),pour,titre,screen,arg,ouverte:true,date:S.date});}
+function nextSachetId(){S.sid+=1;return 'S-'+String(S.sid).padStart(4,'0');}
+function nextBatch(){S.batch+=1;return String(S.batch);}
+function checkAlertes(ref){
+  if(enRupture(ref)&&!S.ruptures[ref]){S.ruptures[ref]={date:S.date};slack('#stock','Karol @Lukasz',`${ref} en rupture, à couper sur le site`);pushTache('Karol',`Couper ${ref} sur le site`,'stock','ref:'+ref);
+    S.boxes.filter(b=>b.comp.some(c=>c.ref===ref)).forEach(b=>pushTache('Karol',`${b.nom} contient ${ref}, en rupture : retirer le Box du site ou changer sa composition`,'stock','box'));}
+  else if(!enRupture(ref)&&S.ruptures[ref]){pushTache('Karol',`Remettre ${ref} en ligne`,'stock','ref:'+ref);delete S.ruptures[ref];}
+  else if(derniersSachets(ref)&&!S.alertesFin[ref]){S.alertesFin[ref]=S.date;slack('#stock','Karol @Lukasz',`${ref} : derniers sachets, réassort à prévoir`);}
+}
+
+/* ---------- seed ---------- */
+function seed(){
+  S={role:'Lukasz',device:'desktop',chiffres:true,date:'2026-10-12',j0:'2026-10-05',screen:'stock',arg:null,ui:{},
+     refs:[],sachets:[],mvts:[],fins:[],taches:[],boxes:[],boxVentes:[],transit:[],expedition:[],retoursAttendus:[],dernierOui:{},ruptures:{},alertesFin:{},seq:0,sid:0,tid:0,batch:5000,cmd:48210,sav:311};
+  const mk=(nom,batch,gram,cat,idWoo,nBox,nLocal,taux)=>{
+    S.refs.push({nom,batch,gram,cat,idWoo,forme:formeProduit(nom),option:false,taux});
+    for(let i=0;i<nBox+nLocal;i++){S.sachets.push({id:nextSachetId(),ref:nom,batch,poids:gram,statut:i<nBox?'Au box':'En stock local',empl:i<nBox?'box':'local',special:null,fermeOui:false});}
+  };
+  mk('AMNESIA HAZE','4392',250,'Cher','5102',43,2,0.6);
+  mk('HARLEQUIN','4446',250,'Moyen','5101',83,2,0.7);
+  mk('BLUE DREAM','4408',250,'Moyen','5103',0,2,0.5);
+  mk('SMALL BUD OG','4471',500,'Destock','5104',6,1,0.4);
+  S.refs.push({nom:'TRIM SOLEIL',batch:'4402',gram:0,cat:'Destock',idWoo:'5105',forme:'trim',option:false,taux:0.3});
+  S.sachets.push({id:nextSachetId(),ref:'TRIM SOLEIL',batch:'4402',poids:2000,statut:'En stock local',empl:'local',special:null,fermeOui:false,gros:true});
+  /* inventaire J0 */
+  S.refs.forEach(r=>{mvt({date:S.j0,ref:r.nom,forme:r.forme,qte:phys(r.nom),type:'Inventaire',source:'Inventaire',refr:'J0 '+fmtDate(S.j0),auteur:'Lukasz',comm:'stock de départ, sachets étiquetés'});});
+  /* une semaine d'exports */
+  const ex=(j,ref,gr)=>{S.cmd+=1;mvt({date:addDays(S.j0,j),ref,qte:-gr,type:'Vente',source:'Site',refr:'CMD '+S.cmd});};
+  ex(1,'AMNESIA HAZE',20);ex(1,'HARLEQUIN',50);ex(2,'AMNESIA HAZE',50);ex(2,'BLUE DREAM',20);ex(3,'HARLEQUIN',100);ex(3,'SMALL BUD OG',20);
+  ex(4,'AMNESIA HAZE',10);ex(4,'BLUE DREAM',50);ex(5,'HARLEQUIN',20);ex(5,'AMNESIA HAZE',100);ex(6,'BLUE DREAM',100);ex(6,'HARLEQUIN',50);ex(7,'AMNESIA HAZE',20);
+  S.boxes.push({nom:'Box Découverte',idWoo:'5120',comp:[{ref:'AMNESIA HAZE',g:10},{ref:'HARLEQUIN',g:10}]});
+  S.cmd+=1;S.boxes[0].comp.forEach(c=>mvt({date:addDays(S.j0,5),ref:c.ref,qte:-c.g,type:'Vente Box produit',source:'Site',refr:'CMD '+S.cmd+' · Box Découverte'}));S.boxVentes=[{date:addDays(S.j0,5),cmd:'CMD '+S.cmd,box:'Box Découverte',q:1}];
+  mvt({date:addDays(S.j0,6),ref:'HARLEQUIN',qte:-5,type:'Échantillon',source:'SAV',refr:'SAV-311',auteur:'Jay'});
+  S.transit.push({ref:'AMNESIA HAZE',kg:5,statut:'Payé',cmd:'CMD-2026-031'});
+  S.refs.forEach(r=>checkAlertes(r.nom));
+  S.taches=[]; /* pas de tâche au départ */
+}
+
+/* ---------- rendu ---------- */
+function render(){
+  document.body.classList.toggle('phone',S.device==='phone');
+  const sel=document.getElementById('selRole');if(sel.options.length!==ROLES.length){sel.innerHTML=ROLES.map(r=>`<option>${r}</option>`).join('');}
+  sel.value=S.role;document.getElementById('roleDot').style.background=ROLE_COLOR[S.role];
+  document.getElementById('dateLbl').textContent=fmtDate(S.date);
+  renderNav();
+  const scr={stock:renderStock,mvt:renderMvt,scan:renderScan,poste:renderPoste,sim:renderSim}[S.screen]||renderStock;
+  document.getElementById('screen').innerHTML=scr();
+  document.getElementById('main').scrollTop=0;
+}
+function aFaire(k){if(k==='poste')return S.taches.filter(t=>t.ouverte&&(t.pour===S.role||S.role==='Admin')).length;return 0;}
+function renderNav(){
+  document.getElementById('nav').innerHTML=NAV.filter(([k])=>peutVoir(k)).map(([k,l])=>{const n=aFaire(k);return `<a class="${S.screen===k?'cur':''}${k==='sim'?' simnav':''}" data-act="go" data-args="${args([k])}">${l}${n?`<span class="nbadge">${n}</span>`:''}</a>`;}).join('');
+}
+function bandeau(avecDerniers){
+  const d=S.refs.filter(r=>derniersSachets(r.nom)).map(r=>r.nom);const ru=S.refs.filter(r=>enRupture(r.nom)).map(r=>r.nom);
+  let h='';
+  if(avecDerniers&&d.length)h+=`<div class="note"><b>Derniers sachets</b> : ${d.map(esc).join(' · ')}. Il reste 2 sachets non vides ou moins.</div>`;
+  if(ru.length)h+=`<div class="note" style="border-color:#8a3b1a;background:#f6d3c4"><b>Rupture</b> : ${ru.map(r=>esc(r)+(S.ruptures[r]?' depuis le '+fmtDate(S.ruptures[r].date):'')).join(' · ')}</div>`;
+  return h;
+}
+function marqueursTxt(ref){
+  const m=[];if(enRupture(ref))m.push('rupture');else if(derniersSachets(ref))m.push('derniers sachets');
+  if(aRamener().some(x=>x.ref===ref))m.push('à ramener du box');if(aRecommander().includes(ref))m.push('à recommander');return m;
+}
+function marqueurs(ref){
+  const m=marqueursTxt(ref).map(x=>x==='rupture'?'<span class="badge" style="background:#f6d3c4;color:#8a3b1a;border-color:#c26a3b">rupture</span>':`<span class="badge">${x}</span>`);
+  return m.length?'<div style="display:flex;flex-direction:column;gap:3px;align-items:flex-start">'+m.join('')+'</div>':'';
+}
+
+/* ----- Stock ----- */
+function renderStock(){
+  if(!peutVoir('stock'))return pasVisible('Stock');
+  if(S.arg&&String(S.arg).startsWith('ref:'))return renderRef(S.arg.slice(4));
+  const ong=S.ui.stockTab||'stock';
+  const dern=S.refs.filter(r=>derniersSachets(r.nom)||enRupture(r.nom));
+  let h=`<h2>Stock</h2><div class="tabs">${[['stock','Stock'],['ventes','Ventes'],['smallbud','Small bud'],['box','Box produit'],['reachat','Réachat']].map(([k,l])=>`<button class="${ong===k?'cur':''}" data-act="stockTab" data-args="${args([k])}">${l}</button>`).join('')}<button class="${ong==='derniers'?'cur':''}" style="margin-left:auto" data-act="stockTab" data-args="${args(['derniers'])}">Derniers sachets${dern.length?` (${dern.length})`:''}</button></div>`;
+  h+=bandeau(false);
+  if(ong==='derniers'){
+    h+=`<div class="block"><div class="bt"><h3>Derniers sachets</h3><span class="small muted">2 sachets non vides ou moins, ou en rupture</span></div>${dern.length?`<table class="t"><tr><th>Variété</th><th>Sachets non vides</th><th>Vendables</th><th>État</th></tr>${dern.map(r=>`<tr class="${enRupture(r.nom)?'orange':''}"><td><a style="cursor:pointer;text-decoration:underline;font-weight:700" data-act="go" data-args="${args(['stock','ref:'+r.nom])}">${esc(r.nom)}</a></td><td>${nonVides(r.nom).length}</td><td>${g(vendables(r.nom))}</td><td>${enRupture(r.nom)?'<span class="orange">rupture'+(S.ruptures[r.nom]?' depuis le '+fmtDate(S.ruptures[r.nom].date):'')+'</span>':'derniers sachets'}</td></tr>`).join('')}</table>`:'<p class="empty">Aucune variété en fin de stock.</p>'}</div>`;
+  }
+  if(ong==='stock'){
+    const risque=S.refs.filter(r=>rupture(r.nom).risque&&!enRupture(r.nom));
+    if(risque.length)h+=`<div class="note"><b>À risque</b> : ${risque.map(r=>esc(r.nom)+' (rupture estimée le '+fmtDate(rupture(r.nom).date)+')').join(' · ')}</div>`;
+    const rowsData=S.refs.map(r=>{const ref=r.nom;const f=r.forme;const th=theo(ref,f),ve=vendables(ref),ec=th-ve;const ru=rupture(ref);const so=stockOption(ref),st=stockTrim(ref);
+      const batches=[...new Set(nonVides(ref).map(x=>x.batch).filter(Boolean))];
+      return {r,ref,f,th,ve,ec,ru,so,st,batches,ph:phys(ref),loc:physLieu(ref,'En stock local'),box:physLieu(ref,'Au box'),alertes:marqueursTxt(ref),rupt:ru.date||'9999-99-99'};});
+    const so_=S.ui.sort||{k:'rupt',d:1};
+    const key={ref:x=>x.ref,batch:x=>x.batches.join(','),th:x=>x.th,ph:x=>x.ph,ve:x=>x.ve,ec:x=>x.ec,loc:x=>x.loc,box:x=>x.box,so:x=>x.so==null?-1:x.so,st:x=>x.st==null?-1:x.st,alertes:x=>x.alertes.length?x.alertes.join(','):'zz',rupt:x=>x.rupt}[so_.k]||(x=>x.rupt);
+    rowsData.sort((a,b)=>{const va=key(a),vb=key(b);return (va<vb?-1:va>vb?1:(a.ref<b.ref?-1:1))*so_.d;});
+    const TH=(k,label,num)=>`<th data-act="stockSort" data-args="${args([k])}" style="cursor:pointer;white-space:nowrap" title="Trier">${num?F(label,num):esc(label)}${so_.k===k?(so_.d===1?' ▲':' ▼'):''}</th>`;
+    h+=`<div class="block"><div class="bt"><h3>Par variété</h3></div><table class="t"><tr>${TH('ref','Réf. CBDOO',6)}${TH('batch','Batch',5)}${TH('alertes','Alertes')}${TH('th','Théorique',70)}${TH('ph','Physique',71)}${TH('ve','Vendables',72)}${TH('ec','Écart')}${TH('loc','Local')}${TH('box','Box')}<th>Sachets</th>${TH('so','Small bud')}${TH('st','Trim')}${TH('rupt','Rupture estimée')}</tr>`;
+    rowsData.forEach(x=>{const {r,ref,f,th,ve,ec,ru,so,st,batches}=x;
+      h+=`<tr class="${enRupture(ref)?'orange':''}"><td><a style="cursor:pointer;text-decoration:underline;font-weight:700" data-act="go" data-args="${args(['stock','ref:'+ref])}">${esc(ref)}</a></td><td>${batches.length?batches.map(esc).join('<br>'):'<span class="muted">·</span>'}</td><td>${marqueurs(ref)||'<span class="muted">·</span>'}</td><td><b>${g(th)}</b></td><td>${g(x.ph)}</td><td><b>${g(ve)}</b></td><td class="${ec?'ecart':'ok'}">${ec?sg(ec)+' g':'0'}</td><td>${g(x.loc)}</td><td>${g(x.box)}</td><td class="small">local ${nb(ref,'En stock local')} · box ${nb(ref,'Au box')} · vides ${nb(ref,'Vide')}</td><td>${so==null?'<span class="muted">·</span>':g(so)}</td><td>${st==null?'<span class="muted">·</span>':g(st)}</td><td>${ru.date?(ru.risque?'<span class="orange">':'')+fmtDate(ru.date)+' ('+ru.jours+' j)'+(ru.risque?'</span>':''):'<span class="muted">pas de vitesse</span>'}</td></tr>`;});
+    h+='</table></div>';
+    const ram=aRamener(),rec=aRecommander();
+    h+=`<div class="block ro"><div class="bt"><h3>À ramener du box</h3><span class="small muted">un sachet plein ou moins au local, et des sachets au box</span></div>${ram.length?ram.map(x=>`<div>${esc(x.ref)} : ${x.local} au local, ${x.box} au box</div>`).join(''):'<p class="empty">Rien à ramener.</p>'}</div>`;
+    h+=`<div class="block ro"><div class="bt"><h3>À recommander</h3><span class="small muted">à risque ou en rupture, et plus rien au box</span></div>${rec.length?rec.map(r=>`<div>${esc(r)}${S.transit.some(t=>t.ref===r)?' <span class="small muted">(commande en transit)</span>':''}</div>`).join(''):'<p class="empty">Rien à recommander.</p>'}</div>`;
+  }
+  if(ong==='ventes'){
+    const ms=S.mvts.filter(m=>['Vente','Vente Box produit','Annulation vente'].includes(m.type)).slice().reverse();
+    const bv=(S.boxVentes||[]).slice().reverse();const parBox={};bv.forEach(x=>{parBox[x.box]=(parBox[x.box]||0)+x.q;});
+    h+=`<div class="block ro"><div class="bt"><h3>Box produit exportés</h3><span class="small muted">pour croiser avec les lignes par variété ci-dessous</span></div>${bv.length?`<div class="small" style="margin-bottom:6px">${Object.entries(parBox).map(([b,q])=>`<b>${esc(b)}</b> : ${q}`).join(' · ')}</div><table class="t"><tr><th>Date</th><th>Commande</th><th>Box produit</th><th>Quantité</th><th>Composition du jour</th></tr>${bv.map(x=>{const b=S.boxes.find(y=>y.nom===x.box);return `<tr><td class="small">${fmtDate(x.date)}</td><td>${esc(x.cmd)}</td><td>${esc(x.box)}</td><td><b>${x.q}</b></td><td class="small">${b?b.comp.map(c=>esc(c.ref)+' '+c.g+' g').join(' + '):''}</td></tr>`;}).join('')}</table>`:'<p class="empty">Aucun Box produit exporté.</p>'}</div>`;
+    const ex=(S.expedition||[]).slice().reverse();
+    h+=`<div class="block ro"><div class="bt"><h3>Vers le CRM Expédition</h3><span class="small muted">ce que le SAV envoie à la station d'expédition de LUMECAV</span></div>${ex.length?`<table class="t"><tr><th>Date</th><th>Commande</th><th>Instruction</th></tr>${ex.map(x=>`<tr><td class="small">${fmtDate(x.date)}</td><td>${esc(x.cmd)}</td><td>${esc(x.msg)}</td></tr>`).join('')}</table>`:'<p class="empty">Rien envoyé.</p>'}</div>`;
+    h+=`<div class="block"><div class="bt"><h3>Lignes Vente, Vente Box produit, Annulation vente</h3><span class="small muted">écrites à l'export des commandes (LU-13), jamais au paiement · moment de la ligne à confirmer par Karol</span></div>${tableMvts(ms)}</div>`;
+  }
+  if(ong==='smallbud'){
+    h+=`<div class="block"><div class="bt"><h3>Small bud et trim des variétés</h3><span class="small muted">sachets à part, remplis à chaque Oui, jamais scannés vides</span></div><table class="t"><tr><th>Variété</th><th>Sachet small bud</th><th>Stock option small bud</th><th>Option sur la fiche</th><th>Sachet trim</th><th>Stock trim</th></tr>`;
+    S.refs.filter(r=>r.forme==='big bud').forEach(r=>{const sb=sachetSpecial(r.nom,'SB'),tr=sachetSpecial(r.nom,'TRIM');
+      h+=`<tr><td><b>${esc(r.nom)}</b></td><td>${sb?esc(sb.id)+' · '+g(sb.poids)+' cumulés':'<span class="muted">pas encore</span>'}</td><td>${sb?g(stockOption(r.nom)):'·'}</td><td>${r.option?'<span class="ok">créée</span>':(sb?'<span class="orange">à ajouter par Karol</span>':'<span class="muted">·</span>')}</td><td>${tr?esc(tr.id)+' · '+g(tr.poids)+' cumulés':'<span class="muted">pas encore</span>'}</td><td>${tr?g(stockTrim(r.nom)):'·'}</td></tr>`;});
+    h+='</table><div class="info">Le produit « Small bud OG » du site n\'est pas ici : c\'est un produit à part, avec ses propres sachets, dans l\'onglet Stock.</div></div>';
+  }
+  if(ong==='box'){
+    const bf=S.ui.boxForm;const refs=S.refs.map(r=>r.nom);
+    h+=`<div class="hdr"><div><h3 style="margin:0">Box produit</h3><div class="small muted">composition écrite par Karol, une ligne par variété contenue à chaque export</div></div><div class="actions" style="margin:0">${B({label:'Nouveau Box produit',act:'boxNew',qui:['Karol','Lukasz']})}</div></div>`;
+    if(bf){
+      const line=(i)=>`<div class="actions" style="margin-top:4px"><select id="bc${i}"><option value="">variété</option>${refs.map(r=>`<option ${bf.comp[i]&&bf.comp[i].ref===r?'selected':''}>${esc(r)}</option>`).join('')}</select><input type="number" id="bg${i}" placeholder="g" style="max-width:80px" value="${bf.comp[i]?bf.comp[i].g:''}"></div>`;
+      h+=`<div class="block" style="border-color:var(--ink)"><h3>${bf.idx==null?'Nouveau Box produit':'Modifier '+esc(bf.nom)}</h3><div class="form"><label for="bNom">Nom</label><input type="text" id="bNom" class="next" value="${esc(bf.nom||'')}" ${bf.idx!=null?'readonly':''}><label for="bId">ID produit WooCommerce</label><input type="text" id="bId" class="next" style="max-width:140px" value="${esc(bf.idWoo||'')}"><label>Composition</label><div>${[0,1,2,3].map(line).join('')}</div></div>${bf.erreur?'<div class="note">Nom, ID et au moins une variété avec des grammes.</div>':''}<div class="actions">${B({label:'Enregistrer',act:'boxSave',qui:['Karol','Lukasz']})}${B({label:'Annuler',act:'boxCancel',kind:'sec'})}</div></div>`;
+    }
+    h+=`<div class="block"><table class="t"><tr><th>Box produit</th><th>ID produit WooCommerce</th><th>Composition</th><th>Depuis le</th><th></th></tr>${S.boxes.map((b,i)=>{const rupt=b.comp.filter(c=>enRupture(c.ref)).map(c=>c.ref);return `<tr class="${rupt.length?'orange':''}"><td><b>${esc(b.nom)}</b>${rupt.length?'<div class="small orange">contient '+rupt.map(esc).join(', ')+' en rupture</div>':''}</td><td>${esc(b.idWoo)}</td><td>${b.comp.map(c=>esc(c.ref)+' '+c.g+' g').join(' + ')}${(b.histo||[]).length?'<div class="small muted">avant : '+b.histo.map(x=>x.comp.map(c=>esc(c.ref)+' '+c.g+' g').join(' + ')+' (jusqu\'au '+fmtDate(x.fin)+')').join(' · ')+'</div>':''}</td><td class="small">${fmtDate(b.depuis||S.j0)}</td><td>${B({label:'Modifier',act:'boxEdit',args:[i],qui:['Karol','Lukasz'],kind:'sec',silent:true})}</td></tr>`;}).join('')}</table><div class="info">Une composition modifiée ne change jamais les ventes passées : elles gardent la composition du jour de la commande.</div></div>`;
+  }
+  if(ong==='reachat'){
+    const mois=12-Number(S.date.slice(5,7));
+    h+=`<div class="block"><div class="bt"><h3>Réachat</h3><span class="small muted">généré le 1er du mois, ici recalculé en direct · ${mois} mois restants jusqu'à décembre</span></div><table class="t"><tr><th>Variété</th><th>Vendus (30 j)</th><th>Nécessaire jusqu'à décembre</th><th>${F('Stock physique',71)}</th><th>En transit (payé)</th><th>À racheter</th><th>Taux de recommande</th></tr>`;
+    let tot=0;S.refs.forEach(r=>{const v=ventesJours(r.nom,30);const nec=v*mois;const st=phys(r.nom);const tr=S.transit.filter(t=>t.ref===r.nom).reduce((s,t)=>s+t.kg*1000,0);const ar=Math.max(0,nec-st-tr);tot+=ar;
+      h+=`<tr class="${ar>0?'orange':''}"><td><b>${esc(r.nom)}</b></td><td>${g(v)}</td><td>${g(nec)}</td><td>${g(st)}</td><td>${tr?g(tr):'·'}</td><td><b>${g(ar)}</b></td><td>${r.taux}</td></tr>`;});
+    h+=`<tr><td colspan="5"><b>Total à racheter</b></td><td><b>${g(tot)}</b></td><td></td></tr></table><div class="info">Remplace les 16 étapes du début de mois : plus d'export WooCommerce à la main, plus de sheet « vendus en … » ni « estimation fin … ».</div></div>`;
+  }
+  return h;
+}
+function renderRef(ref){
+  const r=refObj(ref);if(!r)return '<p class="empty">Variété inconnue.</p>';
+  const sa=sachetsRef(ref).sort((a,b)=>a.id<b.id?-1:1);const ms=S.mvts.filter(m=>m.ref===ref).slice().reverse();const fins=S.fins.filter(x=>x.ref===ref).slice().reverse();
+  const th=theo(ref,r.forme),ve=vendables(ref),ec=th-ve;const dO=dernierOui(ref);const sb=sachetSpecial(ref,'SB'),tr=sachetSpecial(ref,'TRIM');
+  let h=`<div class="hdr"><div><h2>${esc(ref)}</h2><div class="small muted">${esc(r.forme)} · ${esc(r.cat)} · Batch ${[...new Set(nonVides(ref).map(x=>x.batch).filter(Boolean))].map(esc).join(', ')||esc(r.batch)} · ${F('ID produit WooCommerce',74)} ${esc(r.idWoo)}</div></div><div class="actions" style="margin:0">${B({label:'Retour au stock',act:'go',args:['stock'],kind:'sec'})}</div></div>`;
+  h+=`<div class="block ro"><div class="kv"><div class="k">${F('Stock théorique',70)}</div><div><b>${g(th)}</b> <span class="small muted">addition des lignes</span></div><div class="k">${F('Stock physique',71)}</div><div>${g(phys(ref))} <span class="small muted">${nonVides(ref).length} sachets non vides · local ${g(physLieu(ref,'En stock local'))} · box ${g(physLieu(ref,'Au box'))}</span></div><div class="k">${F('Vendables',72)}</div><div><b>${g(ve)}</b> <span class="small muted">physique moins ${g(sortiesDepuisOui(ref))} sortis depuis le dernier Oui (${fmtDate(dO.date)}${dO.j0?', J0':''})</span></div><div class="k">Écart</div><div class="${ec?'ecart':'ok'}">${ec?sg(ec)+' g':'0'} <span class="small muted">${ec?'ce que personne n\'a écrit, ou de la fleur gardée à part':'tout le monde a écrit sa ligne'}</span></div>${sb?`<div class="k">Option small bud</div><div>${g(stockOption(ref))} <span class="small muted">(${esc(sb.id)}, ${g(sb.poids)} cumulés)</span> ${r.option?'<span class="ok">option créée sur la fiche</span>':B({label:'Option créée sur la fiche',act:'optionCreee',args:[ref],qui:['Karol']})}</div>`:''}${tr?`<div class="k">Trim</div><div>${g(stockTrim(ref))} <span class="small muted">(${esc(tr.id)})</span></div>`:''}${S.ruptures[ref]?`<div class="k">Rupture</div><div class="orange">depuis le ${fmtDate(S.ruptures[ref].date)}</div>`:''}</div>${marqueurs(ref)}</div>`;
+  h+=`<div class="block ro"><div class="bt"><h3>Sachets</h3></div><table class="t"><tr><th>${F('Sachet',41)}</th><th>${F('Batch',5)}</th><th>${F('Poids',62)}</th><th>${F('Statut',60)}</th><th>Groupe</th></tr>${sa.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.batch)}</td><td>${g(x.poids)}${x.gros?' <span class="small muted">(gros sac)</span>':''}</td><td>${esc(x.statut)}${x.videLe?' <span class="small muted">le '+fmtDate(x.videLe)+'</span>':''}</td><td class="small muted">${x.statut==='Vide'?(x.fermeOui?'fermé par un Oui':'en attente du prochain Oui'):''}</td></tr>`).join('')}${sb||tr?[sb,tr].filter(Boolean).map(x=>`<tr><td>${esc(x.id)}</td><td></td><td>${g(x.poids)} cumulés</td><td>${esc(x.statut)} · <b>sachet spécial</b></td><td class="small muted">jamais vide</td></tr>`).join(''):''}</table></div>`;
+  h+=`<div class="block ro"><div class="bt"><h3>Fins de sachet</h3></div>${fins.length?`<table class="t"><tr><th>Date</th><th>Sachet</th><th>${F('Réponse',65)}</th><th>${F('Small pesée',66)}</th><th>${F('Trim pesée',67)}</th><th>${F('Attendu',68)}</th><th>${F('Écart',69)}</th><th>Qui</th></tr>${fins.map(x=>`<tr><td class="small">${fmtDate(x.date)}</td><td>${esc(x.sachet)}</td><td>${x.rep}</td><td>${x.rep==='Oui'?g(x.small):''}</td><td>${x.rep==='Oui'?g(x.trim):''}</td><td>${x.rep==='Oui'?g(x.attendu):''}</td><td>${x.rep==='Oui'?(x.demarrage?'<span class="muted">'+sg(x.ecart)+' g, démarrage, ne compte pas</span>':'<span class="'+(x.ecart?'ecart':'ok')+'">'+sg(x.ecart)+' g</span>'):''}</td><td>${who(x.qui)}</td></tr>`).join('')}</table>`:'<p class="empty">Aucune fin de sachet.</p>'}</div>`;
+  h+=`<div class="block ro"><div class="bt"><h3>Mouvements</h3></div>${tableMvts(ms)}</div>`;
+  return h;
+}
+function tableMvts(ms){
+  if(!ms.length)return '<p class="empty">Aucune ligne.</p>';
+  return `<table class="t"><tr><th>${F('Date',59)}</th><th>${F('Réf. CBDOO',6)}</th><th>${F('Forme',53)}</th><th>${F('Type',55)}</th><th>${F('Quantité',54)}</th><th>${F('Source',56)}</th><th>${F('Référence',57)}</th><th>${F('Auteur',58)}</th><th>${F('Commentaire',17)}</th></tr>${ms.map(m=>`<tr><td class="small">${fmtDate(m.date)}</td><td>${esc(m.ref)}</td><td class="small">${esc(m.forme)}</td><td>${esc(m.type)}</td><td class="${m.qte<0?'':'ok'}"><b>${sg(m.qte)}</b></td><td class="small">${esc(m.source)}</td><td class="small">${esc(m.refr)}</td><td>${who(m.auteur)}</td><td class="small">${esc(m.comm)}</td></tr>`).join('')}</table>`;
+}
+
+/* ----- Mouvements ----- */
+function renderMvt(){
+  if(!peutVoir('mvt'))return pasVisible('Mouvements');
+  const f=S.ui.nF||{};let ms=S.mvts.slice().reverse();
+  if(f.ref)ms=ms.filter(m=>m.ref===f.ref);if(f.type)ms=ms.filter(m=>m.type===f.type);if(f.src)ms=ms.filter(m=>m.source===f.src);
+  let h=`<div class="hdr"><div><h2>Mouvements</h2><div class="small muted">une ligne par événement, aucune ligne modifiable ni effaçable, une erreur se corrige par une ligne inverse</div></div><div class="actions" style="margin:0">${B({label:'Ajouter un mouvement (Inventaire)',act:'nOuvrir',qui:['Karol','Lukasz']})}</div></div>`;
+  const nf=S.ui.nForm||{};
+  if(S.ui.nAjout)h+=`<div class="block" style="border-color:var(--ink)"><h3>Nouvelle ligne Inventaire</h3><div class="form"><label>${F('Type',55)}</label><div><b>Inventaire</b> <span class="small muted">seul type qui se saisit à la main</span></div><label for="nRef">${F('Réf. CBDOO',6)}</label><select id="nRef">${S.refs.map(r=>`<option ${nf.ref===r.nom?'selected':''}>${esc(r.nom)}</option>`).join('')}</select><label for="nForme">${F('Forme',53)}</label><select id="nForme">${['big bud','small bud','trim'].map(x=>`<option>${x}</option>`).join('')}</select><label for="nG">${F('Quantité (g)',54)}</label><input type="number" id="nG" class="next" style="max-width:120px" placeholder="+ ou -" value="${esc(nf.g||'')}"><label for="nCom">${F('Commentaire',17)} (obligatoire)</label><input type="text" id="nCom" class="next" value="${esc(nf.com||'')}"></div>${nf.erreur?'<div class="note">Quantité (différente de 0) et commentaire obligatoires.</div>':''}<div class="actions">${B({label:'Ajouter',act:'nAjouter',qui:['Karol','Lukasz']})}${B({label:'Annuler',act:'nFermer',kind:'sec'})}</div></div>`;
+  h+=`<div class="filters"><select data-change="nFiltre" data-args="${args(['ref'])}"><option value="">Variété : toutes</option>${S.refs.map(r=>`<option ${f.ref===r.nom?'selected':''}>${esc(r.nom)}</option>`).join('')}</select><select data-change="nFiltre" data-args="${args(['type'])}"><option value="">Type : tous</option>${Object.keys(TYPES).map(t=>`<option ${f.type===t?'selected':''}>${t}</option>`).join('')}</select><select data-change="nFiltre" data-args="${args(['src'])}"><option value="">Source : toutes</option>${['Réception','Site','Scan','SAV','Inventaire'].map(t=>`<option ${f.src===t?'selected':''}>${t}</option>`).join('')}</select></div>`;
+  h+=`<div class="block">${tableMvts(ms)}</div>`;
+  return h;
+}
+
+/* ----- Scan ----- */
+function renderScan(){
+  if(!peutVoir('scan'))return pasVisible('Scan');
+  const mode=S.ui.mMode||'local';
+  let h=`<h2>Scan</h2><div class="tabs"><button class="${mode==='local'?'cur':''}" data-act="mMode" data-args="${args(['local'])}">Au local</button><button class="${mode==='vide'?'cur':''}" data-act="mMode" data-args="${args(['vide'])}">Sachet vide</button></div>`;
+  h+=bandeau(true);
+  const q=S.ui.mQ;
+  if(mode==='local'){
+    const ram=aRamener();
+    if(ram.length)h+=`<div class="block ro"><div class="bt"><h3>À ramener</h3></div>${ram.map(x=>`<div>${esc(x.ref)} : ${x.box} au box, ${x.local} au local</div>`).join('')}</div>`;
+    const cand=S.sachets.filter(x=>!x.special).sort((a,b)=>(a.statut==='Au box'?0:1)-(b.statut==='Au box'?0:1)||(a.id<b.id?-1:1));
+    h+=`<div class="block"><div class="bt"><h3>Scanner le QR du sachet ramené</h3><span class="small muted">la caméra lit l'ID, rien d'autre</span></div>${picker('scanL','Scanner',cand.map(x=>[x.id,x.id+' · '+x.ref+' · '+x.poids+' g · '+x.statut]),'mScanLocal')}</div>`;
+  }else{
+    const cand=S.sachets.filter(x=>!x.special).sort((a,b)=>(a.statut==='En stock local'?0:1)-(b.statut==='En stock local'?0:1)||(a.id<b.id?-1:1));
+    h+=`<div class="block"><div class="bt"><h3>Scanner le QR du sachet fini</h3><span class="small muted">un seul sachet ouvert par variété</span></div>${q?'<div class="wait">Réponds à la question du sachet scanné.</div>':picker('scanV','Scanner',cand.map(x=>[x.id,x.id+' · '+x.ref+' · '+x.poids+' g · '+x.statut]),'mScanVide')}<div class="actions">${B({label:'Annuler le dernier scan',act:'mAnnuler',qui:['LUMECAV'],kind:'sec',actif:!!S.snap,raison:'Actif tant que rien d\'autre n\'a été scanné',silent:true})}</div></div>`;
+  }
+  if(q){
+    const sa=S.sachets.find(x=>x.id===q.id);const r=refObj(sa.ref);
+    h+=`<div class="block" style="border-color:var(--ink)"><div class="kv"><div class="k">${F('Sachet',41)}</div><div><b>${esc(sa.id)}</b> · ${esc(sa.ref)} · ${g(sa.poids)}</div><div class="k">Sachets vidés depuis le dernier Oui</div><div>${q.count-1} avant celui-ci ${q.count>=4?'<span class="orange">· 4e sachet : Oui obligatoire</span>':''}</div></div>`;
+    if(!q.oui){
+      h+=`<h3 style="margin-top:10px">Définir la small et la trim ?</h3><div class="actions">${B({label:'Oui',act:'mOui',qui:['LUMECAV'],kind:'big'})}${q.count>=4?'':B({label:'Non (le fond va dans le sachet neuf)',act:'mNon',qui:['LUMECAV'],kind:'sec'})}</div>`;
+    }else{
+      h+=`<div class="form" style="margin-top:10px"><label for="mSmall">${F('Small bud pesée (g)',66)}</label><input type="number" id="mSmall" class="next" style="max-width:120px" value="${esc(q.small||'')}"><label for="mTrim">${F('Trim pesée (g)',67)}</label><input type="number" id="mTrim" class="next" style="max-width:120px" value="${esc(q.trim||'')}"></div>${q.erreur?'<div class="note">Deux nombres, 0 ou plus.</div>':''}<div class="actions">${B({label:'Valider les pesées',act:'mOuiValider',qui:['LUMECAV']})}</div>`;
+    }
+    h+='</div>';
+  }
+  const r=S.ui.mRes;
+  if(r&&!q){h+=`<div class="block${r.refus?'':' ro'}" style="border-color:${r.refus?'var(--orange)':'var(--ok)'}"><div class="kv"><div class="k">Sachet</div><div><b>${esc(r.id)}</b> · ${esc(r.ref)}</div><div class="k">Résultat</div><div class="${r.refus?'orange':'ok'}">${esc(r.msg)}</div>${r.lignes?`<div class="k">Lignes écrites</div><div>${r.lignes.map(esc).join('<br>')}</div>`:''}${r.ecart!=null?`<div class="k">${F('Écart',69)}</div><div>${r.demarrage?'<span class="muted">'+sg(r.ecart)+' g, démarrage, ne compte pas</span>':'<b>'+sg(r.ecart)+' g</b> journalisé, sans alerte'}</div>`:''}</div></div>`;}
+  return h;
+}
+function picker(key,label,files,act){
+  const open=S.ui.pick===key;
+  let h=`<div class="up">${B({label,act:'pickOpen',args:[key],qui:['LUMECAV'],actif:files.length>0,raison:'Aucun sachet'})}`;
+  if(open)h+=`<div class="picker">${files.map(([id,name])=>`<button class="pf" data-act="${esc(act)}" data-args="${args([id])}">${esc(name)}</button>`).join('')}</div>`;
+  return h+'</div>';
+}
+
+/* ----- Mon poste ----- */
+function renderPoste(){
+  const ts=S.taches.filter(t=>t.ouverte&&(S.role==='Admin'||t.pour===S.role));
+  let h=`<h2>Mon poste</h2><p class="lead">${S.role==='Admin'?'Toutes les tâches ouvertes, tous rôles.':'Ce que le CRM attend de '+esc(S.role)+'.'}</p>`;
+  if(!ts.length)h+='<p class="empty">Rien à faire.</p>';
+  ts.forEach(t=>{h+=`<div class="task"><div><span class="tt" data-act="go" data-args="${args([t.screen,t.arg])}">${esc(t.titre)}</span><div class="tm">${S.role==='Admin'?who(t.pour)+' · ':''}créée le ${fmtDate(t.date)}</div></div>${B({label:'Fait',act:'tFait',args:[t.id],qui:[t.pour]})}</div>`;});
+  return h;
+}
+
+/* ----- Simulations ----- */
+function renderSim(){
+  const sel=(id,opts,cur)=>`<select id="${id}">${opts.map(o=>`<option ${o===cur?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+  const refs=S.refs.map(r=>r.nom);const bb=S.refs.filter(r=>r.forme==='big bud'&&sachetSpecial(r.nom,'SB')).map(r=>r.nom);
+  let h=`<h2>Simulations</h2><p class="lead">Ce que les autres outils envoient au CRM Stock. Chaque bouton fait exactement ce que la pipeline stock décrit, avec la source qui va avec.</p>`;
+  h+=`<div class="block" style="background:var(--sim-bg)"><div class="bt"><h3>CRM Réception : la fleur arrive et elle est pesée</h3><span class="small muted">colonne 1 et 2 · Source Réception</span></div><div class="actions" style="margin-top:0"><input type="text" id="rRef" placeholder="variété (existante ou nouvelle)" list="refsList" style="max-width:220px"><datalist id="refsList">${refs.map(r=>`<option value="${esc(r)}">`).join('')}</datalist><input type="number" id="rKg" placeholder="kg pesés" style="max-width:110px" step="0.1">${sel('rGram',['250','500','1000'])}${SIM('Valider le contrôle qualité','simReception')}</div><div class="why">Écrit une ligne Réception, crée les sachets Au box (le dernier au reste). Aucune perte.</div></div>`;
+  h+=`<div class="block" style="background:var(--sim-bg)"><div class="bt"><h3>Export des commandes (LU-13) : la fleur part</h3><span class="small muted">colonnes 4, 5, 8 · Source Site</span></div><div class="actions" style="margin-top:0">${sel('vRef',refs)}<input type="number" id="vVar" value="20" min="1" style="max-width:110px" title="grammes de la variation, lus sur la commande WooCommerce"><span class="small muted">g par unité</span><input type="number" id="vQ" value="1" min="1" style="max-width:70px"><label class="check" style="padding:0"><input type="checkbox" id="vOpt"> option small bud de la variété</label>${SIM('Exporter une commande','simExport')}</div><div class="actions">${sel('bBox',S.boxes.map(b=>b.nom))}<input type="number" id="bQ" value="1" min="1" style="max-width:70px">${SIM('Exporter un Box produit','simBox')}</div><div class="why">Une ligne Vente par produit exporté. Pas au paiement : les virements sont validés à la main.</div></div>`;
+  const jay=(S.role==='Jay'||S.role==='Admin');const lum=(S.role==='LUMECAV'||S.role==='Admin');
+  h+=`<div class="block" style="background:var(--sim-bg)"><div class="bt"><h3>CRM SAV 2.0 : Jay saisit un cas client</h3><span class="small muted">colonnes 9 à 12 · Source SAV · webhook n8n · prévient aussi le CRM Expédition</span></div><div class="actions" style="margin-top:0">${sel('sType',['Annulation vente','Échantillon','Cadeau','Échange','Renvoi'])}${sel('sRef',refs)}<input type="number" id="sG" placeholder="g" style="max-width:80px"><input type="text" id="sRefr" placeholder="commande ou ticket" style="max-width:160px">${SIM('Saisie CRM SAV','simSav',[],!jay)}</div><div class="actions"><input type="text" id="sRet" placeholder="commande" style="max-width:120px">${SIM('Annoncer un retour client','simAnnonceRetour',[],!jay)}</div><div class="why">${jay?'Annulation vente : seulement une commande déjà exportée. L\'annonce d\'un retour n\'écrit aucune ligne : elle prévient le CRM Réception.':'Réservé à Jay (ou Admin).'}</div></div>`;
+  h+=`<div class="block" style="background:var(--sim-bg)"><div class="bt"><h3>CRM Réception : LUMECAV réceptionne un retour client</h3><span class="small muted">colonne 13 · Source Réception</span></div>${S.retoursAttendus.length?`<div class="small" style="margin-bottom:6px">Retours attendus (annoncés par Jay) : ${S.retoursAttendus.map(esc).join(' · ')}</div>`:''}<div class="actions" style="margin-top:0"><input type="text" id="rtCmd" placeholder="commande" style="max-width:120px">${sel('rtRef',refs)}<input type="number" id="rtG" placeholder="g" style="max-width:80px">${sel('rtOk',['revendable : oui','revendable : non'])}${SIM('Réceptionner le retour','simRetour',[],!lum)}</div><div class="why">${lum?'Revendable oui : ligne Retour. Non : rien, la vente reste. Dans les deux cas, tâche à Jay.':'Réservé à LUMECAV (ou Admin).'}</div></div>`;
+  h+=`<div class="block" style="background:var(--sim-bg)"><div class="bt"><h3>Le temps passe</h3></div><div class="actions" style="margin-top:0">${SIM('+ 1 jour','nextDay')}${SIM('+ 7 jours','nextDays',[7])}</div><div class="why">Les vitesses de vente et les ruptures estimées se recalculent sur 30 jours.</div></div>`;
+  return h;
+}
+
+/* ---------- actions ---------- */
+const A={};
+A.go=(k,arg)=>{S.screen=k;S.arg=(arg==='box')?null:(arg||null);if(arg==='box')S.ui.stockTab='box';S.ui.pick=null;if(k!=='scan'){S.ui.mRes=null;}render();};
+A.setRole=v=>{S.role=v;if(!peutVoir(S.screen))S.screen='poste';render();};
+A.setDevice=v=>{S.device=v;render();};
+A.toggleChiffres=()=>{S.chiffres=!S.chiffres;render();};
+A.nextDay=()=>{S.date=addDays(S.date,1);S.refs.forEach(r=>checkAlertes(r.nom));render();};
+A.nextDays=n=>{S.date=addDays(S.date,n);S.refs.forEach(r=>checkAlertes(r.nom));render();};
+A.resetDemo=()=>{seed();render();toast('Démo réinitialisée');};
+A.stockTab=k=>{S.ui.stockTab=k;S.ui.boxForm=null;render();};
+A.boxNew=()=>{S.ui.boxForm={idx:null,nom:'',idWoo:'',comp:[]};render();};
+A.boxEdit=i=>{const b=S.boxes[i];S.ui.boxForm={idx:i,nom:b.nom,idWoo:b.idWoo,comp:b.comp.map(c=>({...c}))};render();};
+A.boxCancel=()=>{S.ui.boxForm=null;render();};
+A.boxSave=()=>{const bf=S.ui.boxForm;const nom=document.getElementById('bNom').value.trim();const idWoo=document.getElementById('bId').value.trim();
+  const comp=[0,1,2,3].map(i=>({ref:document.getElementById('bc'+i).value,g:Number(document.getElementById('bg'+i).value)})).filter(c=>c.ref&&c.g>0);
+  if(!nom||!idWoo||!comp.length){bf.nom=nom;bf.idWoo=idWoo;bf.comp=comp;bf.erreur=true;render();return;}
+  if(bf.idx==null){S.boxes.push({nom,idWoo,comp,depuis:S.date,histo:[]});toast('Box produit créé : '+nom);}
+  else{const b=S.boxes[bf.idx];b.histo=b.histo||[];b.histo.unshift({comp:b.comp,fin:S.date});b.comp=comp;b.idWoo=idWoo;b.depuis=S.date;toast('Composition de '+nom+' modifiée à partir du '+fmtDate(S.date));}
+  S.ui.boxForm=null;render();};
+A.stockSort=k=>{const s=S.ui.sort||{k:'rupt',d:1};S.ui.sort=s.k===k?{k,d:-s.d}:{k,d:1};render();};
+A.pickOpen=k=>{S.ui.pick=S.ui.pick===k?null:k;render();};
+A.mMode=m=>{S.ui.mMode=m;S.ui.mRes=null;S.ui.pick=null;render();};
+A.optionCreee=ref=>{refObj(ref).option=true;S.taches.filter(t=>t.ouverte&&t.titre.includes('option small bud sur '+ref)).forEach(t=>t.ouverte=false);toast('Option small bud créée sur la fiche '+ref);render();};
+A.tFait=id=>{const t=S.taches.find(x=>x.id===id);if(t)t.ouverte=false;render();};
+A.nOuvrir=()=>{S.ui.nAjout=true;S.ui.nForm={};render();};
+A.nFermer=()=>{S.ui.nAjout=false;render();};
+A.nAjouter=()=>{
+  const ref=document.getElementById('nRef').value,forme=document.getElementById('nForme').value,gq=Number(document.getElementById('nG').value),com=document.getElementById('nCom').value.trim();
+  if(!gq||!com){S.ui.nForm={ref,g:document.getElementById('nG').value,com,erreur:true};render();return;}
+  mvt({ref,forme,qte:gq,type:'Inventaire',source:'Inventaire',refr:'inventaire '+fmtDate(S.date),auteur:S.role,comm:com});
+  S.ui.nAjout=false;S.ui.nF={};checkAlertes(ref);toast('Ligne Inventaire écrite : '+sg(gq)+' g '+ref);render();
+};
+A.nFiltre=(k,v)=>{S.ui.nF=S.ui.nF||{};S.ui.nF[k]=v;render();};
+/* scan au local */
+A.mScanLocal=id=>{
+  const sa=S.sachets.find(x=>x.id===id);S.ui.pick=null;
+  if(!sa){S.ui.mRes={id,ref:'',refus:true,msg:'Étiquette inconnue'};render();return;}
+  if(sa.statut==='Vide'){S.ui.mRes={id,ref:sa.ref,refus:true,msg:'Ce sachet est vide, il ne peut pas revenir au local'};render();return;}
+  if(sa.statut==='En stock local'){S.ui.mRes={id,ref:sa.ref,refus:true,msg:'Déjà au local'};render();return;}
+  sa.statut='En stock local';sa.empl='local';sa.localLe=S.date;
+  S.ui.mRes={id,ref:sa.ref,refus:false,msg:'Passé En stock local. Aucune ligne Mouvements : le stock total ne change pas.'};
+  toast(`${sa.ref} : ${nb(sa.ref,'En stock local')} au local, ${nb(sa.ref,'Au box')} au box`);render();
+};
+/* scan sachet vide */
+A.mScanVide=id=>{
+  const sa=S.sachets.find(x=>x.id===id);S.ui.pick=null;
+  if(!sa){S.ui.mRes={id,ref:'',refus:true,msg:'Étiquette inconnue'};render();return;}
+  if(sa.statut==='Au box'){S.ui.mRes={id,ref:sa.ref,refus:true,msg:'Ce sachet est au box. Scanne-le d\'abord Au local.'};render();return;}
+  if(sa.statut==='Vide'){S.ui.mRes={id,ref:sa.ref,refus:true,msg:'Déjà vide'};render();return;}
+  const r=refObj(sa.ref);
+  S.snap=JSON.stringify({sachets:S.sachets,mvts:S.mvts,fins:S.fins,dernierOui:S.dernierOui,seq:S.seq,taches:S.taches,refs:S.refs,ruptures:S.ruptures,alertesFin:S.alertesFin});
+  const count=sachetsRef(sa.ref).filter(x=>x.statut==='Vide'&&!x.fermeOui).length+1;
+  S.ui.mQ={id,count,oui:false};S.ui.mRes=null;render();
+};
+A.mNon=()=>{
+  const q=S.ui.mQ;const sa=S.sachets.find(x=>x.id===q.id);
+  sa.statut='Vide';sa.videLe=S.date;sa.fermeOui=false;
+  S.fins.push({date:S.date,sachet:sa.id,ref:sa.ref,rep:'Non',qui:S.role});
+  S.ui.mQ=null;S.ui.mRes={id:sa.id,ref:sa.ref,refus:false,msg:'Non : le fond va dans le sachet neuf. Sachet Vide, aucune ligne Mouvements.'};
+  checkAlertes(sa.ref);render();
+};
+A.mOui=()=>{S.ui.mQ.oui=true;render();};
+A.mOuiValider=()=>{
+  const q=S.ui.mQ;const sa=S.sachets.find(x=>x.id===q.id);const r=refObj(sa.ref);
+  const smallEl=document.getElementById('mSmall');let small=smallEl?Number(smallEl.value):0;let trim=Number(document.getElementById('mTrim').value);
+  if(isNaN(small)||isNaN(trim)||small<0||trim<0||(smallEl&&smallEl.value==='')||document.getElementById('mTrim').value===''){q.small=smallEl?smallEl.value:'';q.trim=document.getElementById('mTrim').value;q.erreur=true;render();return;}
+  const dO=dernierOui(sa.ref);
+  sa.statut='Vide';sa.videLe=S.date;
+  const groupe=sachetsRef(sa.ref).filter(x=>x.statut==='Vide'&&!x.fermeOui);
+  const poids=groupe.reduce((s,x)=>s+x.poids,0);const sorties=sortiesDepuis(sa.ref,dO.seq,r.forme);
+  const smallIgn=(r.forme!=='big bud')?small:0;const trimIgn=(r.forme==='trim')?trim:0;small=small-smallIgn;trim=trim-trimIgn;
+  const attendu=poids-sorties;const ecart=attendu-small-trim;
+  const lignes=[];
+  const m1=mvt({ref:sa.ref,forme:r.forme,qte:-attendu,type:'Fin de sachet',source:'Scan',refr:sa.id,auteur:S.role,comm:(dO.j0?'premier Oui après J0, écart de démarrage':'')+(ecart<0?(dO.j0?' · ':'')+'écart négatif':'')});
+  lignes.push(`Fin de sachet, ${sg(-attendu)} g, ${r.forme}`);
+  if(small>0){const sb=sachetSpecial(sa.ref,'SB')||(S.sachets.push({id:sa.ref.replace(/\s+/g,'-')+'-SB',ref:sa.ref,batch:'',poids:0,statut:'En stock local',empl:'local',special:'SB',fermeOui:false,seq:S.seq}),S.sachets[S.sachets.length-1]);
+    mvt({ref:sa.ref,forme:'small bud',qte:small,type:'Small bud',source:'Scan',refr:sa.id,auteur:S.role});sb.poids+=small;lignes.push(`Small bud, + ${small} g, small bud (${sb.id})`);
+    if(!r.option){slack('#stock','Karol @Lukasz',`Ajouter le choix small bud sur la fiche ${sa.ref}`);pushTache('Karol',`Ajouter le choix small bud sur ${sa.ref}`,'stock','ref:'+sa.ref);}
+  }
+  if(trim>0){const tr=sachetSpecial(sa.ref,'TRIM')||(S.sachets.push({id:sa.ref.replace(/\s+/g,'-')+'-TRIM',ref:sa.ref,batch:'',poids:0,statut:'En stock local',empl:'local',special:'TRIM',fermeOui:false,seq:S.seq}),S.sachets[S.sachets.length-1]);
+    mvt({ref:sa.ref,forme:'trim',qte:trim,type:'Trim',source:'Scan',refr:sa.id,auteur:S.role});tr.poids+=trim;lignes.push(`Trim, + ${trim} g, trim (${tr.id})`);}
+  groupe.forEach(x=>x.fermeOui=true);
+  S.dernierOui[sa.ref]={date:S.date,seq:S.seq,j0:false};
+  S.fins.push({date:S.date,sachet:sa.id,ref:sa.ref,rep:'Oui',small,trim,attendu,ecart,demarrage:dO.j0,qui:S.role});
+  S.ui.mQ=null;S.ui.mRes={id:sa.id,ref:sa.ref,refus:false,msg:`Oui : ${groupe.length} sachet(s) fermés = ${poids} g, sorti depuis le dernier Oui ${sorties} g, il devait rester ${attendu} g, pesé ${small+trim} g.`+(smallIgn||trimIgn?` (${smallIgn+trimIgn} g ignorés : c'est le produit lui-même, à verser dans le sachet neuf)`:''),lignes,ecart,demarrage:dO.j0};
+  checkAlertes(sa.ref);render();
+};
+A.mAnnuler=()=>{if(!S.snap)return;const o=JSON.parse(S.snap);Object.assign(S,o);S.snap=null;S.ui.mQ=null;S.ui.mRes=null;toast('Dernier scan annulé');render();};
+/* simulations */
+A.simReception=()=>{
+  const nom=document.getElementById('rRef').value.trim().toUpperCase();const kg=Number(document.getElementById('rKg').value);const gram=Number(document.getElementById('rGram').value);
+  if(!nom||!kg||kg<=0){toast('Variété et kg pesés obligatoires');return;}
+  let r=refObj(nom);const batch=nextBatch();
+  if(!r){r={nom,batch,gram,cat:'Moyen',idWoo:String(5200+S.refs.length),forme:formeProduit(nom),option:false,taux:0.5};S.refs.push(r);}else{r.batch=batch;}
+  const total=Math.round(kg*1000);
+  mvt({ref:nom,forme:r.forme,qte:total,type:'Réception',source:'Réception',refr:'REC-2026-0'+(40+S.batch-5000)+' · Batch '+batch,auteur:'LUMECAV'});
+  let reste=total,n=0;while(reste>0){const p=reste>=gram?gram:reste;S.sachets.push({id:nextSachetId(),ref:nom,batch,poids:p,statut:'Au box',empl:'box',special:null,fermeOui:false});reste-=p;n++;}
+  const wasRupt=!!S.ruptures[nom];checkAlertes(nom);
+  toast(`Réception ${nom} : + ${total} g, ${n} sachets au box, batch ${batch}${wasRupt?' · tâche Karol : remettre en ligne':''}`);
+  S.screen='stock';S.arg='ref:'+nom;render();
+};
+A.simExport=()=>{
+  const ref=document.getElementById('vRef').value;const v=Number(document.getElementById('vVar').value);const q=Number(document.getElementById('vQ').value)||1;const opt=document.getElementById('vOpt').checked;
+  if(!v||v<=0){toast('Grammes de la variation obligatoires');return;}
+  const r=refObj(ref);
+  if(opt&&!sachetSpecial(ref,'SB')){toast(ref+' n\'a pas encore de small bud (aucun Oui)');return;}
+  S.cmd+=1;mvt({ref,forme:opt?'small bud':r.forme,qte:-v*q,type:'Vente',source:'Site',refr:'CMD '+S.cmd});
+  checkAlertes(ref);toast(`Export : commande ${S.cmd}, moins ${v*q} g ${ref}${opt?' (option small bud)':''}`);S.screen='stock';S.arg=null;S.ui.stockTab='ventes';render();
+};
+A.simBox=()=>{
+  const b=S.boxes.find(x=>x.nom===document.getElementById('bBox').value);const q=Number(document.getElementById('bQ').value)||1;
+  S.cmd+=1;b.comp.forEach(c=>{mvt({ref:c.ref,forme:refObj(c.ref).forme,qte:-c.g*q,type:'Vente Box produit',source:'Site',refr:'CMD '+S.cmd+' · '+b.nom});checkAlertes(c.ref);});S.boxVentes.push({date:S.date,cmd:'CMD '+S.cmd,box:b.nom,q});
+  toast(`Export : ${b.nom} × ${q}, une ligne par variété contenue`);S.screen='stock';S.arg=null;S.ui.stockTab='ventes';render();
+};
+A.simSav=()=>{
+  const type=document.getElementById('sType').value,ref=document.getElementById('sRef').value,gq=Number(document.getElementById('sG').value),refr=document.getElementById('sRefr').value.trim()||('SAV-'+(++S.sav));
+  if(!gq||gq<=0){toast('Grammes obligatoires');return;}
+  const r=refObj(ref);const s=TYPES[type].s;
+  mvt({ref,forme:r.forme,qte:s*gq,type,source:'SAV',refr,auteur:'Jay'});
+  const instr={'Annulation vente':`Commande annulée, ne pas envoyer`,'Cadeau':`Ajouter ${gq} g de ${ref} en cadeau`,'Échantillon':`Commande SAV à préparer : ${gq} g de ${ref} (échantillon)`,'Échange':`Commande SAV à préparer : ${gq} g de ${ref} (remplacement)`,'Renvoi':`Commande SAV à préparer : ${gq} g de ${ref} (renvoi colis perdu)`}[type];
+  S.expedition.push({date:S.date,cmd:refr,msg:instr});
+  checkAlertes(ref);toast(`SAV : ${type}, ${sg(s*gq)} g ${ref} · CRM Expédition : ${instr}`);S.screen='mvt';S.ui.nF={src:'SAV'};render();
+};
+
+A.simAnnonceRetour=()=>{const cmd=document.getElementById('sRet').value.trim();if(!cmd){toast('Numéro de commande obligatoire');return;}
+  if(!S.retoursAttendus.includes(cmd))S.retoursAttendus.push(cmd);toast(`Retour annoncé sur ${cmd} : le CRM Réception affiche « colis retour attendu ». Aucune ligne.`);render();};
+A.simRetour=()=>{const cmd=document.getElementById('rtCmd').value.trim()||'commande ?';const ref=document.getElementById('rtRef').value;const gq=Number(document.getElementById('rtG').value);const ok=document.getElementById('rtOk').value.includes('oui');
+  if(!gq||gq<=0){toast('Grammes obligatoires');return;}
+  S.retoursAttendus=S.retoursAttendus.filter(c=>c!==cmd);
+  if(ok){mvt({ref,forme:refObj(ref).forme,qte:gq,type:'Retour',source:'Réception',refr:cmd,auteur:'LUMECAV'});}
+  pushTache('Jay',`Retour reçu, ${cmd}, revendable ${ok?'oui':'non'} : traiter le client`,'mvt',null);slack('#stock','Lukasz',`retour ${cmd} reçu par LUMECAV, revendable ${ok?'oui':'non'}`);
+  checkAlertes(ref);toast(ok?`Retour : + ${gq} g ${ref}, source Réception, remis dans le sachet ouvert. Tâche Jay.`:`Retour non revendable : aucune ligne, la vente reste. Tâche Jay.`);S.screen='mvt';S.ui.nF={src:'Réception'};render();};
+/* ---------- événements ---------- */
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]');if(!el||el.disabled)return;
+  const act=el.getAttribute('data-act');const a=JSON.parse(el.getAttribute('data-args')||'[]');
+  if(A[act]){try{A[act](...a);}catch(err){toast('Erreur : '+err.message);console.error(err);}}
+});
+document.addEventListener('change',e=>{
+  const el=e.target.closest('[data-change]');if(!el)return;
+  const act=el.getAttribute('data-change');const a=JSON.parse(el.getAttribute('data-args')||'[]');
+  if(A[act])A[act](...a,el.value);
+});
+seed();render();
+
+</script>
+</body>
+</html>

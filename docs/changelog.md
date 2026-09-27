@@ -1,3 +1,54 @@
+# Changelog: stock pipeline v10 and stock mockup 06 against v58
+
+Received 2026-09-26, compared on 2026-09-27. Files: `pipeline-stock-v1-10.html` (22
+columns) and `crm-stock-maquette-06.html` (5 screens), both in `docs/reference/sources/`.
+
+These are **new documents, not new versions** of the spec or the mockup. The pipeline's
+footer says it is read alongside the reception pipeline v2-58 "qu'elle ne modifie pas", and
+that it replaces a stock-v1-09 we never received. It rewrites the stock half of v2-58
+(phases D and E) on top of one rule: nobody edits stock, every event appends a row to
+Mouvements, stock is the sum of the rows, a mistake is fixed by an inverse row.
+
+**Nothing here is decided yet.** The pipeline marks six places in red ("Change par rapport
+à la pipeline réception", columns 2, 3, 4, 7, 15, 17) as "à trancher par Lukasz avant de
+mettre à jour la v2-58". Until he rules, v2-58 stays the contract and the live code stays
+as it is.
+
+The footer also names the reception mockup as "v33". The latest we hold is maquette 31.
+
+## What changes against the live build
+
+| Topic | Live build (v2-58) | Stock pipeline v10 |
+|---|---|---|
+| Movement types | 10: `entrée local`, `entrée box`, `sortie vide`, `sortie box`, `sortie échantillon`, `perte`, `retour client`, `reconditionnement small bud / trim`, `remplacement`, `entrée small bud` (`0006_stock.sql`) | 13, each tied to one source: Réception, Vente, Vente Box produit, Fin de sachet, Small bud, Trim, Annulation vente, Échantillon, Cadeau, Échange, Renvoi, Retour, Inventaire. No "perte": a shortfall is an écart logged on the end of bag |
+| Reception (col 1, 2) | one `entrée box` row per bag (`0300_rpc_reception.sql:1232`) | one Réception row for the whole weighed quantity, written at "Valider le contrôle qualité", none during a dispute. Bagging writes no row; the last bag takes the remainder at its real weight |
+| Box to local scan (col 3) | `sortie box` + `entrée local` (`0501_rpc_stock.sql:342`, `0708_pas_recu_et_scan.sql:433`) | no row: only the bag's status changes |
+| Sales (col 4) | separate `vente` table, not a movement (v2-58: recorded at payment) | a Vente row in Mouvements, written at the LU-13 order export, never at payment. Grams read from the WooCommerce variation, product matched by ID produit WooCommerce (field 74). Unmatched product: row held, Slack #stock, task for Karol |
+| Box produit (col 5) | exploded at read time | one Vente Box produit row per contained variety at export, plus a "Box produit exportés" log to cross-check |
+| End of bag "Oui" (col 7) | `sortie vide` for the whole group's grams | Fin de sachet row for the remainder only: Attendu = bags emptied since the last Oui, minus every exit since (sales, Box, samples, gifts, exchanges, resends), plus cancellations and returns. Plus a Small bud (+) and a Trim (+) row. Écart = Attendu minus the two weighed amounts, negative allowed, never blocking |
+| New columns | `lieu`, `special`, `col` on `mouvement` | N° mouvement 52, Forme 53 (big bud / small bud / trim, derived from the product name, never typed), Quantité 54, Type 55, Source 56, Référence 57, Auteur 58, Date 59 |
+| Stock figures | `v_stock_ref`: local, box, total from signed movements | three side by side: Théorique 70 (sum of rows per ref and forme), Physique 71 (sum of non-empty, non-special bags), Vendables 72 (physical minus exits since the last Oui, plus returns). Their gap is "what nobody wrote" |
+| Small bud option (col 8) | one small bud stock | two separate stocks: the variety's "small bud" option (forme small bud on the big bud ref) and the site's own "Small bud ..." products, never mixed |
+| SAV (col 9 to 12) | `n_sav` RPC writing SAV movement types; the screen's CRM SAV panel stands in for the webhook | Jay types in a separate "CRM SAV 2.0". One n8n webhook per entry writes the row here **and** an instruction in a separate "CRM Expédition" (shipping station that scans a "récipient"): "annulée, ne pas envoyer", "ajouter 5 g en cadeau", or a SAV order to prepare with no Vente row |
+| Customer returns (col 13) | `retour client` movement | a new reception type "Retour client" in the reception flow: no weighing, no QC, no batch; per product "revendable oui / non". Only "oui" writes a Retour row (source Réception). Jay's announcement in the SAV is information only ("retour attendu") |
+| Mouvements screen (col 15) | "Ajouter un mouvement" takes any type (`n_ajouter_mouvement`), comment required | only an Inventaire row can be added by hand, with a mandatory comment. No row editable or deletable, Admin included. A type that does not match its source is refused |
+| Alerts (col 16) | same rules | same rules, now read from the ledger and the bags. Adds a "remettre en ligne" task when a new batch is scanned in, and an orange alert on every Box produit that contains a variety in stockout |
+| Réachat (col 17) | none | new Stock tab generated on the 1st of the month: sold last month, projection to December, physical stock, in transit (paid supplier orders), to rebuy, reorder rate. Replaces Lukasz's 16 manual month-start steps and two sheets |
+| Go-live (col 19 to 22) | demo data purged, real clock on | import the label file (S-0001 to S-1393) then set each bag's status from "Retour collage"; on day J0 one Inventaire row per variety and forme, no history imported; opened bags labelled and weighed later, and until then the first écart per variety is marked "démarrage" and does not count |
+| Karol notifications | | every stock Slack or task for Karol also goes to Lukasz |
+
+## The stock mockup 06
+
+- Five screens: Stock (tabs Stock, Ventes, Small bud, Box produit, Réachat, Derniers
+  sachets), Mouvements, Scan (modes Au local and Sachet vide), Mon poste, Simulations.
+- Roles: Lukasz, Karol, LUMECAV, Jay, Admin. No Gauthier.
+- Access differs from v2-58: LUMECAV and Jay see Mouvements, Jay does not see Stock.
+- Scan is still a picker, not a live camera ("la caméra lit l'ID, rien d'autre").
+- Rules we already have are unchanged: the 4th bag in a row forces Oui, "Annuler le dernier
+  scan" works until something else is scanned.
+
+---
+
 # Changelog: spec v56 to v58, mockup 25 to 31
 
 Compared on 2026-09-22.

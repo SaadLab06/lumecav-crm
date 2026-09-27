@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pipeline stock LUMECAV : la vie d'un gramme de fleur (v10)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+
+  :root{
+    --bg:#f4f6f3;
+    --card:#ffffff;
+    --ink:#1f2a1e;
+    --muted:#66715f;
+    --line:#dde3d8;
+    --lukasz:#2e5e9e;
+    --karol:#7a4fa3;
+    --fourn:#b06a1f;
+    --lumecav:#2e7d4f;
+    --auto:#c2452e;
+    --gauthier:#a8437a;
+    --jay:#6a7a2f;
+    --saad:#4f5a63;
+    --crm:#6b7b8c;
+    --data:#3f7f8c;
+    --pill:#eef2ea;
+    --colw:270px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:'Archivo',system-ui,sans-serif;
+    background:var(--bg);
+    color:var(--ink);
+    padding:26px 0 50px;
+    line-height:1.5;
+  }
+  .head{max-width:1100px;margin:0 auto;padding:0 20px}
+  h1{font-size:24px;font-weight:800;letter-spacing:-.02em}
+  .sub{color:var(--muted);font-size:13.5px;margin:5px 0 14px}
+
+  .statuses{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:18px}
+  .status{
+    background:var(--card);border:1px solid var(--line);
+    border-radius:999px;padding:4px 12px;
+    font-size:12.5px;font-weight:600;
+  }
+  .arrow{color:var(--muted);font-size:12px}
+
+  .board-outer{
+    overflow-x:auto;
+    padding:0 20px;
+    -webkit-overflow-scrolling:touch;
+    cursor:grab;
+  }
+  .board-outer.dragging{cursor:grabbing;user-select:none}
+  .board{
+    display:grid;
+    gap:6px 8px;
+    min-width:max-content;
+    padding-bottom:8px;
+  }
+  
+
+  .stepnum{
+    grid-row:1;
+    display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+    gap:3px;
+    padding:12px 4px 4px;
+    min-height:64px;
+    font-size:13px;font-weight:800;
+    color:var(--muted);
+    position:relative;
+    text-align:center;
+  }
+  .stepnum .num{line-height:1}
+  .stepnum .ttl{
+    font-size:10.5px;font-weight:600;line-height:1.2;
+    color:var(--muted);
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .stepnum .ttl .n{font-size:10.5px}
+  .stepnum::after{
+    content:'›';
+    position:absolute;right:-9px;top:12px;
+    color:#c2cbbb;font-size:14px;
+  }
+  .stepnum.last::after{content:''}
+  .lane-label{
+    grid-column:1;
+    display:flex;align-items:center;gap:7px;
+    font-size:12.5px;font-weight:700;
+    position:sticky;left:0;
+    background:var(--bg);
+    z-index:2;
+    padding-right:6px;
+  }
+  .dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+
+  .card{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-top:4px solid var(--c,#999);
+    border-radius:10px;
+    padding:9px 13px 11px;
+    font-size:13.5px;
+    font-weight:500;
+    align-self:stretch;
+  }
+  .card b{font-weight:800}
+  .card .s{margin-top:12px}
+  .card .where + .s,.card > .s:first-child,.card .where + .cond,.card > .cond:first-child{margin-top:0}
+  .card .li{padding-left:10px;margin-top:7px}
+  .card .cond{margin-top:6px}
+  .card .cond + .li{margin-top:4px}
+  /* Où se passe l'action : discret, en haut à gauche */
+  .where{
+    display:block;
+    font-size:9.5px;font-weight:600;
+    letter-spacing:.07em;text-transform:uppercase;
+    color:#9aa394;
+    margin-bottom:4px;
+  }
+  .card .mini{
+    margin-top:6px;font-size:11.5px;
+    background:#f7f9f5;border-radius:6px;padding:4px 7px;
+  }
+  .card .mini.ko{background:#fbeceb;color:#7c2d24}
+  .card .todo{color:var(--muted);font-style:italic}
+
+  /* Couloir données : ce qui rentre dans la BDD */
+  .card.data{font-size:12px;background:#f3f8f8;line-height:1.5}
+  .card.data .grp{font-weight:800;margin-top:5px}
+  .card.data .grp:first-of-type{margin-top:0}
+  .card.data .col{padding-left:2px;margin-top:6px}
+  .n{font-weight:800;color:var(--data)}
+  .card.data .note{color:var(--muted);font-size:10.5px;margin-top:4px}
+
+  /* Couloir Écran CRM : quelle page, quel contenu, qui la voit */
+  .card.crm{font-size:12.5px;background:#eef1f4;line-height:1.5}
+  .card.crm .line{margin-top:6px}
+
+  /* Couloir Saad : consignes de développement */
+  .card.dev{font-size:12px;background:#f1f3f4;line-height:1.5}
+  .card.dev .rule{margin-top:11px}
+  .card.dev .sub{margin-top:6px;padding-left:10px}
+  .card.dev .hd{font-weight:800;margin-top:12px}
+  .card.dev .hd:first-of-type{margin-top:0}
+
+  /* Lignes */
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+
+
+  .foot{max-width:1100px;margin:22px auto 0;padding:0 20px;color:var(--muted);font-size:12px}
+
+  .board.a{grid-template-columns:110px repeat(22, var(--colw));grid-template-rows:auto repeat(8, auto);}
+  .board.a .r-crm{grid-row:2}.board.a .r-lukasz{grid-row:3}.board.a .r-karol{grid-row:4}.board.a .r-jay{grid-row:5}
+  .board.a .r-auto{grid-row:6}.board.a .r-lumecav{grid-row:7}.board.a .r-data{grid-row:8}.board.a .r-saad{grid-row:9}
+  .stepnum.p1::before,.stepnum.p2::before,.stepnum.p3::before,.stepnum.p4::before,.stepnum.p5::before{
+    position:absolute;top:0;left:0;right:0;text-align:center;font-size:8.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--data);}
+  .stepnum.p1::before{content:'1 · Réception'}.stepnum.p2::before{content:'2 · Ventes CBDOO'}.stepnum.p3::before{content:'3 · SAV 2.0'}
+  .stepnum.p4::before{content:'4 · Ce que tu vois'}.stepnum.p5::before{content:'5 · Démarrage'}
+  :root{--colw:300px}
+  .ref{display:block;font-size:10.5px;color:var(--data);margin-top:8px;font-weight:600}
+  .card .mini{margin-top:8px;font-size:12px;line-height:1.45}
+  .glos{max-width:1100px;margin:0 auto 14px;padding:12px 20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:12.5px;line-height:1.55}
+  .glos b{font-weight:800}
+  .glos .row{margin-top:4px}
+  .glos table{border-collapse:collapse;margin-top:6px;width:100%}
+  .glos th,.glos td{border:1px solid var(--line);padding:4px 7px;text-align:left;vertical-align:top;font-size:12px}
+  .glos th{background:var(--pill);font-weight:800}
+
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>Pipeline stock LUMECAV : la vie d'un gramme de fleur (v10)</h1>
+  <div class="sub" style="max-width:1100px;line-height:1.55">
+<p style="margin:0 0 6px"><b>Comment lire</b></p>
+<p style="margin:0">On suit la fleur dans l'ordre : elle arrive (1 · Réception), elle part (2 · Ventes CBDOO), elle revient ou on la remplace (3 · SAV 2.0). Puis ce que tu vois à l'écran (4), et ce qu'on fait une seule fois pour démarrer (5).</p>
+<p style="margin:0">Une colonne = un événement. Chaque colonne dit : ce qui se passe, un exemple avec Amnesia Haze, et la ligne écrite dans la table Mouvements (ou « aucune »).</p>
+<p style="margin:0">Une ligne = une personne. Ligne du haut : l'écran. Avant-dernière : ce qui rentre en base. Dernière : consignes pour Saad. Les chiffres sont les noms des champs : 1 à 51 viennent de la pipeline réception, 52 à 74 sont créés ici.</p>
+<p style="margin:0 0 10px">Ligne bleue « Pipeline réception v2-58 · colonne … » : la connexion avec l'autre document. Case rouge « Change par rapport à la pipeline réception » : à trancher par Lukasz avant de mettre à jour la v2-58. 13 types de lignes, aucun ne s'appelle « perte » : ce qui manque au fond d'un sachet est un écart, journalisé sur la fin de sachet.</p>
+<p style="margin:0 0 6px"><b>La règle, en trois phrases</b></p>
+<p style="margin:0">1. Personne ne modifie le stock. Chaque événement ajoute une ligne dans la table Mouvements. Le stock d'une variété, c'est l'addition de ses lignes.</p>
+<p style="margin:0">2. Une ligne ne se modifie pas et ne s'efface pas. Une erreur se corrige par une ligne inverse.</p>
+<p style="margin:0">3. Les sachets disent où est la fleur (box, local, vide). Ils n'écrivent jamais de grammes. Passer du box au local n'est pas un mouvement de stock.</p>
+<p style="margin:0">Tout Slack et toute tâche stock adressés à Karol sont aussi envoyés à Lukasz.</p>
+<p style="margin:0 0 6px">Forme <span class="n">53</span> : personne ne la tape, le CRM la déduit. Nom du produit qui commence par « Small bud » : small bud. Par « Trim » : trim. Sinon : big bud. Sur une variété big bud, la small bud et la trim pesées au Oui (et l'option small bud de la fiche) ont leur propre forme. Elle sert à séparer les trois stocks d'une même variété.</p>
+</div>
+  <div class="glos">
+    <b>Qui écrit quoi</b>
+    <table>
+      <tr><th>Quand</th><th>Qui</th><th>Type de ligne <span class="n">55</span></th><th>Source <span class="n">56</span></th></tr>
+      <tr><td>La fleur arrive (colonne 1), un colis client revient (colonne 13)</td><td>LUMECAV reçoit, le CRM écrit</td><td>Réception (+), Retour (+)</td><td>Réception</td></tr>
+      <tr><td>Les commandes sont exportées (colonnes 4, 5, 8)</td><td>L'export LU-13, le CRM écrit</td><td>Vente (−), Vente Box produit (−)</td><td>Site</td></tr>
+      <tr><td>Un sachet est fini avec Oui (colonne 7)</td><td>LUMECAV pèse, le CRM écrit</td><td>Fin de sachet (−), Small bud (+), Trim (+)</td><td>Scan</td></tr>
+      <tr><td>Jay traite un cas client (colonnes 9 à 12)</td><td>Jay saisit dans le SAV, n8n écrit, et prévient le CRM Expédition</td><td>Annulation vente (+), Échantillon (−), Cadeau (−), Échange (−), Renvoi (−)</td><td>SAV</td></tr>
+      <tr><td>Un chiffre est faux (colonne 18), le jour J0 (colonne 20), les sachets entamés (colonne 22)</td><td>Lukasz ou Karol, à la main</td><td>Inventaire (+ ou −)</td><td>Inventaire</td></tr>
+    </table>
+    <div class="row" style="margin-top:8px"><b>Les chiffres créés ici</b></div>
+    <div class="row">Table Mouvements · N° mouvement <span class="n">52</span> · Forme <span class="n">53</span> (big bud, small bud, trim) · Quantité (g) <span class="n">54</span> · Type <span class="n">55</span> · Source <span class="n">56</span> · Référence <span class="n">57</span> · Auteur <span class="n">58</span> · Date <span class="n">59</span> · avec Réf. CBDOO <span class="n">6</span> et Commentaire <span class="n">17</span></div>
+    <div class="row">Table Sachets · Sachet <span class="n">41</span> · Statut <span class="n">60</span> (Au box, En stock local, Vide) · Emplacement <span class="n">61</span> · Poids sachet <span class="n">62</span> · Sachet spécial <span class="n">63</span> (small bud ou trim d'une variété) · avec Batch <span class="n">5</span> et Grammage <span class="n">40</span></div>
+    <div class="row">Fin de sachet · Dernier Oui <span class="n">64</span> · Réponse <span class="n">65</span> · Small pesée <span class="n">66</span> · Trim pesée <span class="n">67</span> · Attendu <span class="n">68</span> · Écart <span class="n">69</span></div>
+    <div class="row">Calculés · Stock théorique <span class="n">70</span> · Stock physique <span class="n">71</span> · Vendables <span class="n">72</span> · Autres · Composition Box produit <span class="n">73</span> · ID produit WooCommerce <span class="n">74</span></div>
+  </div>
+  <div class="statuses">
+    <span class="status">Sachet : Au box</span><span class="arrow">›</span>
+    <span class="status">En stock local</span><span class="arrow">›</span>
+    <span class="status">Vide</span>
+    <span class="arrow">·</span>
+    <span class="status">Sachet spécial (small bud, trim de la variété) : jamais vide</span>
+  </div>
+</div>
+
+<div class="board-outer">
+<div class="board a">
+<div class="lane-label" style="grid-row:2"><span class="dot" style="background:var(--crm)"></span>Écran CRM</div>
+<div class="lane-label" style="grid-row:3"><span class="dot" style="background:var(--lukasz)"></span>Lukasz</div>
+<div class="lane-label" style="grid-row:4"><span class="dot" style="background:var(--karol)"></span>Karol</div>
+<div class="lane-label" style="grid-row:5"><span class="dot" style="background:var(--jay)"></span>Jay</div>
+<div class="lane-label" style="grid-row:6"><span class="dot" style="background:var(--auto)"></span>Automatique</div>
+<div class="lane-label" style="grid-row:7"><span class="dot" style="background:var(--lumecav)"></span>LUMECAV</div>
+<div class="lane-label" style="grid-row:8"><span class="dot" style="background:var(--data)"></span>BDD</div>
+<div class="lane-label" style="grid-row:9"><span class="dot" style="background:var(--saad)"></span>Saad</div>
+<div class="stepnum p1" style="grid-column:2"><span class="num">1</span><span class="ttl">La fleur arrive : elle est pesée</span></div>
+<div class="card crm r-crm" style="grid-column:2;--c:var(--crm)"><span class="where">Parcours réception, contrôle qualité</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Le colis du fournisseur est ouvert, le produit est pesé, LUMECAV valide le contrôle qualité.</div><div class="li">C'est à ce moment là, et seulement là, que la fleur entre dans le stock.</div><div class="mini"><b>Exemple</b> : 10 kg d'Amnesia Haze arrivent. LUMECAV pèse 10 000 g. Le stock d'Amnesia Haze passe de 0 à 10 000 g.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Réception, + 10 000 g, Amnesia Haze, big bud. Source : Réception. Référence : le n° de réception.</div><div class="ref">Pipeline réception v2-58 · colonnes 41 à 53 (contrôle qualité et pesée)</div></div>
+<div class="card r-auto" style="grid-column:2;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Écrit la ligne</b></div><div class="li">Type <span class="n">55</span> = Réception, Quantité <span class="n">54</span> = kg pesés × 1000, Réf. CBDOO <span class="n">6</span>, Forme <span class="n">53</span> = big bud (ou small bud / trim si c'est un produit Small bud ou Trim), Source <span class="n">56</span> = Réception</div></div>
+<div class="card r-lumecav" style="grid-column:2;--c:var(--lumecav)"><span class="where">Balance + CRM</span><div class="s"><b>Pèse</b></div><div class="li">saisit Quantité reçue (kg) <span class="n">4</span>, clique Valider le contrôle qualité</div></div>
+<div class="card data r-data" style="grid-column:2;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : 1 ligne Réception</div></div>
+<div class="card dev r-saad" style="grid-column:2;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">La ligne s'écrit au clic Valider le contrôle qualité. Jamais avant. Litige : pas de ligne tant que Lukasz n'a pas tranché.</div></div>
+<div class="stepnum p1" style="grid-column:3"><span class="num">2</span><span class="ttl">La fleur est mise en sachets, étiquetée</span></div>
+<div class="card crm r-crm" style="grid-column:3;--c:var(--crm)"><span class="where">Stock, fiche du Batch</span><div class="s"><b>Ce qui se passe</b></div><div class="li">LUMECAV met les 10 kg en sachets de 250 g. Chaque sachet reçoit une étiquette QR. Le CRM crée un sachet par étiquette.</div><div class="li">Le stock ne change pas : les 10 000 g sont déjà entrés à la colonne 1. On sait juste maintenant qu'ils sont dans 40 sachets. Le dernier sachet prend le reste, à son vrai poids : la somme des sachets est toujours égale à la pesée.</div><div class="mini"><b>Exemple</b> : 40 sachets d'Amnesia Haze, S-1401 à S-1440, tous « Au box ».</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : aucune</div><div class="ref">Pipeline réception v2-58 · colonnes 50 à 53, 96 (étiquettes, sachets au box)</div><div class="mini ko"><b>Change par rapport à la pipeline réception :</b> la pipeline réception écrit une ligne « entrée box » par sachet. Ici aucune : les grammes sont déjà comptés, le sachet ne sert qu'à dire où est la fleur.</div></div>
+<div class="card r-auto" style="grid-column:3;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Crée les sachets</b></div><div class="li">un Sachet <span class="n">41</span> par étiquette : Statut <span class="n">60</span> = Au box, Poids sachet <span class="n">62</span> = 250, le dernier à son vrai poids</div></div>
+<div class="card r-lumecav" style="grid-column:3;--c:var(--lumecav)"><span class="where">Table + imprimante</span><div class="s"><b>Ensache, imprime, colle</b></div><div class="li"><span class="n">40</span> = 250 g, 500 g ou 1 kg. Le dernier sachet a son vrai poids.</div></div>
+<div class="card data r-data" style="grid-column:3;--c:var(--data)"><span class="where">BDD</span><div class="col">Sachets : 40 lignes, Statut <span class="n">60</span> Au box</div></div>
+<div class="stepnum p1" style="grid-column:4"><span class="num">3</span><span class="ttl">La fleur bouge entre le box et le local</span></div>
+<div class="card crm r-crm" style="grid-column:4;--c:var(--crm)"><span class="where">Scan, mode Au local</span><div class="s"><b>Ce qui se passe</b></div><div class="li">LUMECAV ramène des sachets du box au local. À l'arrivée, il scanne chaque sachet. Le CRM note : ce sachet est maintenant au local.</div><div class="li">Le stock total ne change pas. Seule la case « où » du sachet change.</div><div class="mini"><b>Exemple</b> : LUMECAV ramène 4 sachets d'Amnesia Haze. Écran Stock : 36 au box, 4 au local. Toujours 10 000 g.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : aucune</div><div class="ref">Pipeline réception v2-58 · colonnes 95, 112 (scan au local, retour du box)</div><div class="mini ko"><b>Change par rapport à la pipeline réception :</b> la pipeline réception écrit deux lignes à chaque scan (sortie box, entrée local). Ici aucune : local et box se lisent sur les sachets.</div></div>
+<div class="card r-auto" style="grid-column:4;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Met à jour le sachet</b></div><div class="li">Statut <span class="n">60</span> = En stock local, Emplacement <span class="n">61</span> = local, date</div></div>
+<div class="card r-lumecav" style="grid-column:4;--c:var(--lumecav)"><span class="where">Tablette, scan QR</span><div class="s"><b>Scanne</b></div><div class="li">chaque sachet ramené, un par un</div></div>
+<div class="card data r-data" style="grid-column:4;--c:var(--data)"><span class="where">BDD</span><div class="col">Sachets : Statut <span class="n">60</span>, Emplacement <span class="n">61</span></div></div>
+<div class="stepnum p2" style="grid-column:5"><span class="num">4</span><span class="ttl">Les commandes sont exportées pour préparation</span></div>
+<div class="card crm r-crm" style="grid-column:5;--c:var(--crm)"><span class="where">Stock, onglet Ventes</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Chaque matin, l'export des commandes (LU-13) envoie à LUMECAV ce qu'il y a à préparer. C'est à ce moment là que le CRM écrit une ligne Vente par produit exporté : la fleur sort du sachet pour aller dans un colis.</div><div class="li">Pas au paiement : une commande payée par virement est validée à la main, parfois des jours après. L'export est le seul moment sûr.</div><div class="mini"><b>Exemple</b> : Une commande = une ligne. Lundi matin, l'export contient la commande 48211 : 20 g d'Amnesia Haze. Ligne Vente, moins 20 g. Stock : 10 000 moins 20 = 9 980 g. Chaque matin, une ligne par commande exportée. Au bout de trois semaines, toutes ces lignes font 720 g partis en commandes. Ce 720 sert au calcul du Oui, colonne 7.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Vente, moins 20 g, Amnesia Haze, big bud. Source : Site. Référence : commande 48211.</div><div class="ref">Pipeline réception v2-58 · colonnes 100, 107 (vente enregistrée, export) · LU-13</div><div class="mini ko"><b>Change par rapport à la pipeline réception :</b> la pipeline réception dit « vente = information, pas un mouvement », écrite au paiement. Ici la vente est une ligne comme les autres, écrite à l'export. Une seule table pour tout.</div></div>
+<div class="card r-karol" style="grid-column:5;--c:var(--karol)"><span class="where">CRM, fiche produit</span><div class="s"><b>Si le produit n'est pas reconnu</b></div><div class="li">colle l'ID produit WooCommerce <span class="n">74</span> sur la fiche produit. La ligne s'écrit alors.</div></div>
+<div class="card r-auto" style="grid-column:5;--c:var(--auto)"><span class="where">CRM + export LU-13</span><div class="s"><b>Écrit une ligne par produit exporté</b></div><div class="li">Type <span class="n">55</span> = Vente, Quantité <span class="n">54</span> = moins (grammes de la variation × quantité), Source <span class="n">56</span> = Site</div><div class="li">produit retrouvé par son ID produit WooCommerce <span class="n">74</span></div><div class="li">produit non reconnu : ligne en attente, Slack #stock @Karol @Lukasz, tâche Karol</div></div>
+<div class="card data r-data" style="grid-column:5;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : 1 ligne Vente par produit</div></div>
+<div class="card dev r-saad" style="grid-column:5;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Déclencheur : l'export des commandes (LU-13), pas le paiement.</div><div class="rule">Les grammes sont lus sur la variation WooCommerce de la commande, quelle qu'elle soit (1 g, 2 g, 4 g, 10 g, 20 g, 50 g, 100 g ou autre). Pas de liste fixe.</div><div class="rule">Le CRM ne renvoie jamais rien vers le site.</div></div>
+<div class="stepnum p2" style="grid-column:6"><span class="num">5</span><span class="ttl">Un client commande un Box produit</span></div>
+<div class="card crm r-crm" style="grid-column:6;--c:var(--crm)"><span class="where">Stock, onglet Box produit</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Un Box produit, c'est plusieurs variétés dans un seul produit du site. Karol a écrit sa composition dans le CRM. À l'export, le CRM écrit une ligne par variété contenue.</div><div class="mini"><b>Exemple</b> : Box Découverte = 10 g Amnesia Haze + 10 g Harlequin. Exporté une fois : moins 10 g Amnesia Haze, moins 10 g Harlequin. Ces 10 g font partie des 720 g de la colonne 4.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Vente Box produit, moins 10 g, Amnesia Haze. Vente Box produit, moins 10 g, Harlequin. Référence : commande + nom du Box.</div><div class="li">En plus des lignes par variété, le CRM note le Box produit lui-même : date, commande, quel Box, combien. Onglet Ventes, bloc « Box produit exportés », pour croiser avec les lignes et vérifier que ça tombe juste.</div><div class="li">La table des Box produit sert aussi à l'alerte : quand une variété passe en rupture (colonne 16), chaque Box qui la contient passe en alerte.</div><div class="ref">Pipeline réception v2-58 · colonnes 109, 110 (composition, alerte Box produit)</div></div>
+<div class="card r-karol" style="grid-column:6;--c:var(--karol)"><span class="where">CRM</span><div class="s"><b>Écrit la composition</b></div><div class="li">Composition <span class="n">73</span> de chaque Box produit : quelles variétés, combien de grammes. La met à jour à chaque changement, ici et sur le site.</div></div>
+<div class="card r-auto" style="grid-column:6;--c:var(--auto)"><span class="where">CRM + export LU-13</span><div class="s"><b>Écrit une ligne par variété contenue</b></div><div class="li">Type <span class="n">55</span> = Vente Box produit, Source <span class="n">56</span> = Site</div></div>
+<div class="card data r-data" style="grid-column:6;--c:var(--data)"><span class="where">BDD</span><div class="col">Composition <span class="n">73</span> par Box produit, datée</div><div class="col">Mouvements : 1 ligne par variété contenue</div><div class="col">Box produit exportés : date, commande, Box produit, quantité</div></div>
+<div class="stepnum p2" style="grid-column:7"><span class="num">6</span><span class="ttl">Le préparateur finit un sachet et répond Non</span></div>
+<div class="card crm r-crm" style="grid-column:7;--c:var(--crm)"><span class="where">Scan, mode Sachet vide</span><div class="s"><b>Ce qui se passe</b></div><div class="li">En préparant les commandes, le préparateur arrive au fond d'un sachet de 250 g. Il le scanne. La tablette demande : « Définir la small et la trim ? »</div><div class="li">S'il répond Non (rush), il verse tout le fond dans le sachet neuf et continue. Rien à peser.</div><div class="li">Le stock ne bouge pas : ce qui restait est dans le sachet suivant.</div><div class="li">Même question et mêmes deux cases pour tous les produits, big bud, Small bud ou Trim. Aucune différence à l'écran pour le préparateur. Ce qui ne s'applique pas à un produit (la small bud d'un produit Small bud, par exemple), le CRM l'ignore tout seul.</div><div class="mini"><b>Exemple</b> : Sachet S-1401 fini, Non. Le fond passe dans S-1402. Écran Stock : 39 sachets non vides.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : aucune</div><div class="ref">Pipeline réception v2-58 · colonne 102 (sachet vide, Oui / Non)</div></div>
+<div class="card r-auto" style="grid-column:7;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Note</b></div><div class="li">Sachet <span class="n">41</span> : Statut <span class="n">60</span> = Vide</div><div class="li">Fin de sachet : Réponse <span class="n">65</span> = Non, sachet, variété, préparateur, date</div></div>
+<div class="card r-lumecav" style="grid-column:7;--c:var(--lumecav)"><span class="where">Tablette, scan QR</span><div class="s"><b>Scanne le sachet fini, répond Non</b></div><div class="li">verse le fond dans le sachet neuf, enchaîne</div><div class="li">au 4e sachet d'affilée sans pesée, le Non disparaît : il doit répondre Oui</div></div>
+<div class="card data r-data" style="grid-column:7;--c:var(--data)"><span class="where">BDD</span><div class="col">Sachets : Statut <span class="n">60</span> Vide</div><div class="col">Fin de sachet : Réponse <span class="n">65</span> Non</div></div>
+<div class="stepnum p2" style="grid-column:8"><span class="num">7</span><span class="ttl">Le préparateur finit un sachet et répond Oui</span></div>
+<div class="card crm r-crm" style="grid-column:8;--c:var(--crm)"><span class="where">Scan, mode Sachet vide</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Il répond Oui. Il pèse la small bud du fond, la met dans le sachet small bud de la variété. Il pèse la trim, la met dans le sachet trim de la variété. Il tape les deux poids.</div><div class="li">Le CRM calcule ce qui devait rester dans le fond : les sachets vidés depuis le dernier Oui, moins tout ce qui en est sorti entre-temps (commandes, Box produit, cadeaux, échantillons, échanges, renvois), plus ce qui y est revenu (annulations, retours). Ce reste quitte la big bud : une partie devient small bud, une partie trim, et ce qui manque entre les deux, c'est l'écart (séchage, miettes).</div><div class="mini"><b>Exemple</b> : 3 sachets vidés depuis le dernier Oui = 750 g. Sorti entre-temps : 720 g. Il devait rester 30 g. Pesé : 20 g de small, 5 g de trim. Écart : 5 g, journalisé, sans alerte.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Fin de sachet, moins 30 g, Amnesia Haze, big bud. Small bud, + 20 g, Amnesia Haze, small bud. Trim, + 5 g, Amnesia Haze, trim. Source : Scan. L'écart de 5 g est dans la première ligne.</div><div class="ref">Pipeline réception v2-58 · colonnes 101, 102 (deux calculs, fin de sachet)</div><div class="mini ko"><b>Change par rapport à la pipeline réception :</b> la pipeline réception écrit au Oui une ligne « sortie vide » avec tous les grammes du groupe. Ici la ligne Fin de sachet ne contient que ce qui restait au fond : les commandes sont déjà des lignes (colonne 4). Sinon on compte deux fois.</div></div>
+<div class="card r-karol" style="grid-column:8;--c:var(--karol)"><span class="where">WordPress + CRM</span><div class="s"><b>La première fois pour une variété</b></div><div class="li">ajoute le choix « small bud » sur la fiche produit du site, à la main, puis clique Option créée dans le CRM. Le CRM envoie un Slack à Karol et Lukasz, et une tâche à Karol.</div><div class="li">Avant la toute première fois : la maquette de Michal pour ce choix doit être validée par Lukasz (tâche LUMECAV).</div></div>
+<div class="card r-auto" style="grid-column:8;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Calcule et écrit trois lignes</b></div><div class="li">Attendu <span class="n">68</span> = sachets vidés depuis le Dernier Oui <span class="n">64</span>, moins toutes les sorties big bud depuis le Dernier Oui (Vente, Vente Box produit, Échantillon, Cadeau, Échange, Renvoi), plus les Annulations et les Retours</div><div class="li">ligne Fin de sachet = moins Attendu <span class="n">68</span>. Écart <span class="n">69</span> = Attendu moins (small + trim), journalisé</div><div class="li">compteur remis à zéro, Dernier Oui <span class="n">64</span> = maintenant</div><div class="li">premier Oui d'une variété après J0 : les trois lignes s'écrivent, l'écart est marqué « démarrage » et ne compte pas (colonnes 19, 22)</div></div>
+<div class="card r-lumecav" style="grid-column:8;--c:var(--lumecav)"><span class="where">Tablette + balance</span><div class="s"><b>Scanne, répond Oui, pèse</b></div><div class="li">tape Small pesée <span class="n">66</span> et Trim pesée <span class="n">67</span></div><div class="li">la première fois pour une variété : imprime et colle les deux étiquettes QR des sachets small bud et trim</div></div>
+<div class="card data r-data" style="grid-column:8;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : 3 lignes (Fin de sachet, Small bud, Trim)</div><div class="col">Fin de sachet : Oui, <span class="n">66</span>, <span class="n">67</span>, <span class="n">68</span>, <span class="n">69</span></div><div class="col">Sachets small bud et trim de la variété : Sachet spécial <span class="n">63</span> = oui, jamais vides</div></div>
+<div class="card dev r-saad" style="grid-column:8;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Pesé plus grand que l'attendu : la ligne Fin de sachet vaut quand même moins Attendu, l'écart est négatif, commentaire automatique « écart négatif ». Jamais bloquant.</div><div class="rule">Un Oui se corrige tant que rien d'autre n'est scanné sur la variété : trois lignes inverses.</div></div>
+<div class="stepnum p2" style="grid-column:9"><span class="num">8</span><span class="ttl">La small bud d'une variété se vend sur le site</span></div>
+<div class="card crm r-crm" style="grid-column:9;--c:var(--crm)"><span class="where">Stock, fiche de la variété</span><div class="s"><b>Ce qui se passe</b></div><div class="li">La small bud pesée au Oui se vend sur la fiche Amnesia Haze, par l'option « small bud ». Une vente de cette option est une ligne Vente, forme small bud.</div><div class="li">Elle ne se mélange jamais avec le produit « Small bud » du site, qui est acheté comme tel et a ses propres sachets.</div><div class="mini"><b>Exemple</b> : Un client achète 10 g d'Amnesia Haze small bud. Stock small bud d'Amnesia Haze : 20 moins 10 = 10 g.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Vente, moins 10 g, Amnesia Haze, small bud. Source : Site.</div><div class="ref">Pipeline réception v2-58 · colonne 105 (deux stocks small bud)</div></div>
+<div class="card r-auto" style="grid-column:9;--c:var(--auto)"><span class="where">CRM + WooCommerce</span><div class="s"><b>Écrit</b></div><div class="li">Type <span class="n">55</span> = Vente, Forme <span class="n">53</span> = small bud, sur la Réf. CBDOO <span class="n">6</span> de la variété</div></div>
+<div class="card data r-data" style="grid-column:9;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : ligne Vente, forme small bud</div><div class="col">Stock small bud de la variété = lignes Small bud moins lignes Vente small bud</div></div>
+<div class="stepnum p3" style="grid-column:10"><span class="num">9</span><span class="ttl">Jay annule une commande déjà préparée</span></div>
+<div class="card crm r-crm" style="grid-column:10;--c:var(--crm)"><span class="where">CRM SAV 2.0</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Une commande a été exportée et préparée, puis le client annule ou Jay rembourse avant l'envoi. La ligne Vente a déjà été écrite (colonne 4), mais le colis ne part pas.</div><div class="li">Jay saisit l'annulation dans le SAV. Le CRM écrit une ligne inverse. La ligne Vente reste, on ne l'efface jamais. LUMECAV ouvre le sachet client et remet la fleur dans le sachet ouvert de la variété.</div><div class="li">Une commande annulée avant l'export : rien à faire, aucune ligne n'a jamais été écrite.</div><div class="mini"><b>Exemple</b> : Commande 48260, 20 g d'Amnesia Haze, exportée le matin, annulée à midi. Ligne + 20 g. Les 20 g retournent dans le sachet ouvert d'Amnesia Haze.</div><div class="li">Le SAV prévient aussi le CRM Expédition : au scan du récipient de cette commande à la station d'expédition, LUMECAV voit un message bloquant « Commande annulée, ne pas envoyer ».</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Annulation vente, + 20 g, Amnesia Haze, big bud. Source : SAV. Référence : commande 48260.</div></div>
+<div class="card r-jay" style="grid-column:10;--c:var(--jay)"><span class="where">CRM SAV</span><div class="s"><b>Saisit l'annulation</b></div><div class="li">la commande, les produits</div></div>
+<div class="card r-auto" style="grid-column:10;--c:var(--auto)"><span class="where">n8n</span><div class="s"><b>Écrit une ligne inverse par produit</b></div><div class="li">Type <span class="n">55</span> = Annulation vente, Quantité <span class="n">54</span> positive, Source <span class="n">56</span> = SAV</div></div>
+<div class="card r-lumecav" style="grid-column:10;--c:var(--lumecav)"><span class="where">Station d'expédition</span><div class="s"><b>Au scan du récipient</b></div><div class="li">voit « annulée, ne pas envoyer », ouvre le sachet client, remet la fleur dans le sachet ouvert de la variété</div></div>
+<div class="card data r-data" style="grid-column:10;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : ligne Annulation vente</div></div>
+<div class="card dev r-saad" style="grid-column:10;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Rien d'automatique depuis WooCommerce : c'est Jay qui annule dans le SAV. Seulement pour une commande déjà exportée. Après expédition, ce n'est plus une annulation : colonnes 12 et 13.</div><div class="rule">Le webhook de l'annulation écrit deux choses : la ligne Annulation vente dans le CRM Stock, et la marque « annulée, ne pas envoyer » sur la commande dans le CRM Expédition, bloquante au scan du récipient.</div></div>
+<div class="stepnum p3" style="grid-column:11"><span class="num">10</span><span class="ttl">Jay offre un échantillon ou un cadeau</span></div>
+<div class="card crm r-crm" style="grid-column:11;--c:var(--crm)"><span class="where">CRM SAV 2.0</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Jay ajoute un cadeau dans un colis, ou envoie un échantillon à un client. Il le saisit dans le SAV. Le CRM écrit une ligne en moins.</div><div class="li">Plus de cadeau écrit en note de commande : une note est invisible pour le stock.</div><div class="li">Le SAV prévient aussi le CRM Expédition : au scan du récipient de la commande, LUMECAV voit « Ajouter 5 g d'Amnesia Haze en cadeau » et ne peut pas valider l'expédition sans avoir coché l'ajout.</div><div class="li">Un échantillon envoyé seul, sans commande client : le SAV crée une commande SAV dans le CRM Expédition, à préparer, sans ligne Vente (la ligne est Échantillon).</div><div class="mini"><b>Exemple</b> : Jay offre 5 g d'Amnesia Haze dans la commande 48250. Stock : moins 5 g.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Cadeau (ou Échantillon), moins 5 g, Amnesia Haze, big bud. Source : SAV.</div><div class="ref">Pipeline réception v2-58 · colonnes 103, 104 (échantillons, autres mouvements SAV)</div></div>
+<div class="card r-karol" style="grid-column:11;--c:var(--karol)"><span class="where">CRM SAV</span><div class="s"><b>Définit le process de saisie</b></div><div class="li">pour tous les cas des colonnes 9 à 13 : quel écran, quels champs</div><div class="ref">Pipeline réception v2-58 · colonne 101 (Karol : mouvements et CRM SAV)</div></div>
+<div class="card r-jay" style="grid-column:11;--c:var(--jay)"><span class="where">CRM SAV</span><div class="s"><b>Saisit</b></div><div class="li">le client ou la commande, la variété, les grammes</div></div>
+<div class="card r-auto" style="grid-column:11;--c:var(--auto)"><span class="where">n8n</span><div class="s"><b>Écrit</b></div><div class="li">Type <span class="n">55</span> = Cadeau ou Échantillon, Source <span class="n">56</span> = SAV, Auteur <span class="n">58</span> = Jay</div></div>
+<div class="card r-lumecav" style="grid-column:11;--c:var(--lumecav)"><span class="where">Station d'expédition</span><div class="s"><b>Au scan du récipient</b></div><div class="li">voit l'ajout à faire, le coche, puis valide l'expédition</div></div>
+<div class="card data r-data" style="grid-column:11;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : ligne Cadeau ou Échantillon</div></div>
+<div class="card dev r-saad" style="grid-column:11;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Liaison SAV vers CRM Stock : un webhook n8n par saisie. Le SAV envoie type, variété, forme, grammes, référence, qui. Jamais dans l'autre sens.</div><div class="rule">Même webhook, deux écritures : la ligne dans le CRM Stock, et l'instruction « ajouter » sur la commande dans le CRM Expédition. Échantillon seul : commande SAV créée dans le CRM Expédition.</div></div>
+<div class="stepnum p3" style="grid-column:12"><span class="num">11</span><span class="ttl">Jay envoie un produit de remplacement</span></div>
+<div class="card crm r-crm" style="grid-column:12;--c:var(--crm)"><span class="where">CRM SAV 2.0</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Un client a reçu un mauvais produit ou un produit abîmé. Jay en envoie un autre. Le produit envoyé sort du stock. Le produit reçu par le client a déjà été compté à la vente.</div><div class="mini"><b>Exemple</b> : Le client reçoit 20 g de Harlequin au lieu d'Amnesia Haze. Jay renvoie 20 g d'Amnesia Haze. Ligne : moins 20 g Amnesia Haze. Le Harlequin envoyé par erreur reste compté en vente.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Échange, moins 20 g, Amnesia Haze, big bud. Source : SAV. Référence : ticket SAV.</div><div class="ref">Pipeline réception v2-58 · LU-18 (remplacement dans le CRM SAV)</div></div>
+<div class="card r-jay" style="grid-column:12;--c:var(--jay)"><span class="where">CRM SAV</span><div class="s"><b>Saisit</b></div><div class="li">le produit envoyé en remplacement, les grammes</div><div class="li">si le produit d'origine revient : colonne 13</div></div>
+<div class="card r-auto" style="grid-column:12;--c:var(--auto)"><span class="where">n8n</span><div class="s"><b>Écrit</b></div><div class="li">Type <span class="n">55</span> = Échange, Quantité <span class="n">54</span> = moins grammes du produit envoyé</div><div class="li">crée une commande SAV dans le CRM Expédition, à préparer, sans ligne Vente</div></div>
+<div class="card r-lumecav" style="grid-column:12;--c:var(--lumecav)"><span class="where">Station d'expédition</span><div class="s"><b>Prépare</b></div><div class="li">la commande SAV de remplacement, comme une commande normale</div></div>
+<div class="card data r-data" style="grid-column:12;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : ligne Échange</div><div class="col">CRM Expédition : commande SAV à préparer</div></div>
+<div class="card dev r-saad" style="grid-column:12;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Une saisie SAV d'échange = une ligne Échange dans le CRM Stock + une commande SAV à préparer dans le CRM Expédition. Jamais de ligne Vente sur une commande SAV.</div></div>
+<div class="stepnum p3" style="grid-column:13"><span class="num">12</span><span class="ttl">Jay renvoie un colis perdu</span></div>
+<div class="card crm r-crm" style="grid-column:13;--c:var(--crm)"><span class="where">CRM SAV 2.0</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Le transporteur a perdu le colis. Jay renvoie la même commande. La fleur sort une deuxième fois du stock.</div><div class="mini"><b>Exemple</b> : Commande 48213 perdue, 50 g d'Amnesia Haze. Renvoi : moins 50 g de plus. En tout la commande a coûté 100 g.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Renvoi, moins 50 g, Amnesia Haze, big bud. Source : SAV. Référence : commande 48213.</div></div>
+<div class="card r-jay" style="grid-column:13;--c:var(--jay)"><span class="where">CRM SAV</span><div class="s"><b>Saisit le renvoi</b></div><div class="li">la commande, les produits renvoyés</div></div>
+<div class="card r-auto" style="grid-column:13;--c:var(--auto)"><span class="where">n8n</span><div class="s"><b>Écrit une ligne par produit</b></div><div class="li">Type <span class="n">55</span> = Renvoi</div><div class="li">crée une commande SAV dans le CRM Expédition, à préparer, sans ligne Vente</div></div>
+<div class="card r-lumecav" style="grid-column:13;--c:var(--lumecav)"><span class="where">Station d'expédition</span><div class="s"><b>Prépare</b></div><div class="li">la commande SAV de renvoi, comme une commande normale</div></div>
+<div class="card data r-data" style="grid-column:13;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : lignes Renvoi</div><div class="col">CRM Expédition : commande SAV à préparer</div></div>
+<div class="card dev r-saad" style="grid-column:13;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Le colis perdu a déjà été compté en Vente (colonne 4). Le renvoi est une deuxième sortie, pas une annulation. Une saisie SAV de renvoi = une ligne Renvoi + une commande SAV à préparer.</div></div>
+<div class="stepnum p3" style="grid-column:14"><span class="num">13</span><span class="ttl">Un colis revient chez LUMECAV</span></div>
+<div class="card crm r-crm" style="grid-column:14;--c:var(--crm)"><span class="where">CRM Réception, type « Retour client »</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Deux choses, complémentaires. Jay, dans le CRM SAV, annonce le retour sur la commande (le client renvoie, ou un colis revient) : c'est une information, le CRM Réception affiche « colis retour attendu », aucune ligne de stock. LUMECAV, dans le CRM Réception, réceptionne le colis quand il arrive, bouton « Retour client », et le relie à la commande (proposée si Jay l'a annoncée, choisie sinon).</div><div class="li">Un colis peut revenir sans que Jay le sache : LUMECAV le réceptionne quand même, Jay l'apprend par la tâche. Le stock ne bouge qu'à la réception physique, jamais à l'annonce.</div><div class="li">Pour chaque produit, LUMECAV dit : revendable oui ou non. Oui : la fleur rentre dans le stock, ligne Retour, LUMECAV ouvre le sachet client et remet la fleur dans le sachet ouvert de la variété. Non : rien à écrire, la fleur est déjà sortie à la vente, elle est jetée.</div><div class="li">Jay reçoit une tâche pour traiter le client. Il ne saisit plus rien pour le stock.</div><div class="mini"><b>Exemple</b> : Commande 48230 revient intacte, 50 g d'Amnesia Haze. LUMECAV la reçoit en « Retour client », revendable oui. Retour : + 50 g. Sachet ouvert : rien, la vente reste, la fleur est jetée.</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Retour, + 50 g, Amnesia Haze, big bud. Source : Réception. Référence : commande 48230. Rien si pas revendable.</div><div class="ref">Pipeline réception v2-58 · phase B (réception) : nouvelle colonne à créer à côté de la réception fournisseur</div></div>
+<div class="card r-jay" style="grid-column:14;--c:var(--jay)"><span class="where">CRM SAV + Mon poste</span><div class="s"><b>Annonce le retour</b></div><div class="li">sur la commande, dans le SAV, quand il l'apprend. Aucune ligne de stock.</div><div class="s"><b>Reçoit la tâche</b></div><div class="li">« Retour reçu, commande 48230, revendable oui / non », traite le client (remboursement, réponse)</div></div>
+<div class="card r-auto" style="grid-column:14;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Écrit</b></div><div class="li">Type <span class="n">55</span> = Retour, seulement si revendable, Source <span class="n">56</span> = Réception</div><div class="li">tâche Jay, Slack #stock @Lukasz</div></div>
+<div class="card r-lumecav" style="grid-column:14;--c:var(--lumecav)"><span class="where">CRM Réception</span><div class="s"><b>Reçoit le colis en « Retour client »</b></div><div class="li">relie la commande, dit revendable oui ou non par produit</div><div class="li">produit revendable : ouvre le sachet client, remet la fleur dans le sachet ouvert de la variété</div></div>
+<div class="card data r-data" style="grid-column:14;--c:var(--data)"><span class="where">BDD</span><div class="col">Retour attendu sur la commande (annonce de Jay, information)</div><div class="col">Réception de type Retour client, reliée à la commande, revendable oui / non par produit</div><div class="col">Mouvements : ligne Retour, ou rien</div></div>
+<div class="card dev r-saad" style="grid-column:14;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Nouveau type de réception « Retour client » dans le parcours réception de LUMECAV : pas de pesée, pas de contrôle qualité, pas de batch. La commande, les produits, revendable oui / non.</div><div class="rule">L'annonce de Jay dans le SAV crée un « retour attendu » sur la commande, affiché dans le CRM Réception. Elle n'écrit rien dans Mouvements.</div><div class="rule">Le type Retour n'est plus un type SAV : Source = Réception. La fleur revenue va dans le sachet ouvert : elle compte en plus dans l'attendu du prochain Oui et dans les vendables.</div></div>
+<div class="stepnum p4" style="grid-column:15"><span class="num">14</span><span class="ttl">L'écran Stock : deux chiffres côte à côte</span></div>
+<div class="card crm r-crm" style="grid-column:15;--c:var(--crm)"><span class="where">Stock</span><div class="s"><b>Ce que tu lis, par variété</b></div><div class="li">Stock théorique <span class="n">70</span> : l'addition de toutes les lignes (réception, ventes, SAV, scan). C'est ce que tu devrais avoir.</div><div class="li">Stock physique <span class="n">71</span> : l'addition des sachets non vides, box + local. C'est ce que les sachets disent que tu as.</div><div class="li">Vendables <span class="n">72</span> : le physique moins tout ce qui est sorti du sachet ouvert depuis le dernier Oui (commandes, Box produit, cadeaux, échantillons, échanges, renvois), plus ce qui y est revenu (annulations, retours). C'est ce que tu peux encore vendre.</div><div class="li">L'écart entre théorique et vendables, c'est ce que personne n'a écrit.</div><div class="mini"><b>Exemple</b> : Amnesia Haze, après les colonnes 1 à 12. Théorique : 10 000 reçus, moins 720 exportés avant le Oui, moins 30 de fin de sachet, moins 20 (commande 48260) plus 20 (son annulation), moins 5 cadeau, moins 20 échange, moins 50 renvoi = 9 175 g. Physique : 37 sachets × 250 = 9 250 g. Sorti depuis le Oui : 20 + 5 + 20 + 50 = 95 g, moins 20 d'annulation = 75 g. Vendables : 9 250 moins 75 = 9 175 g. Écart : 0. Tout le monde a écrit sa ligne.</div><div class="mini"><b>Exemple</b> : Après la colonne 13 (retour de 50 g remis dans le sachet ouvert) : théorique 9 225 g, vendables 9 175 + 50 = 9 225 g. Écart : toujours 0.</div><div class="ref">Pipeline réception v2-58 · colonnes 99, 101 (écran Stock, deux calculs)</div></div>
+<div class="card r-lukasz" style="grid-column:15;--c:var(--lukasz)"><span class="where">CRM</span><div class="s"><b>Lit l'écart</b></div><div class="li">un écart qui grandit sur une variété = une source qui n'écrit pas</div></div>
+<div class="card r-karol" style="grid-column:15;--c:var(--karol)"><span class="where">CRM</span><div class="s"><b>Lit le stock</b></div><div class="li">pour les achats (colonne 17)</div></div>
+<div class="card r-auto" style="grid-column:15;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Recalcule</b></div><div class="li">à chaque ligne et à chaque scan. Rien n'est stocké à la main.</div></div>
+<div class="card r-lumecav" style="grid-column:15;--c:var(--lumecav)"><span class="where">CRM</span><div class="s"><b>Lit</b></div><div class="li">grammes au local, sachets au box, à ramener</div></div>
+<div class="card data r-data" style="grid-column:15;--c:var(--data)"><span class="where">BDD</span><div class="col"><span class="n">70</span>, <span class="n">71</span>, <span class="n">72</span> : calculés, jamais saisis</div></div>
+<div class="card dev r-saad" style="grid-column:15;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Théorique = SUM(Quantité <span class="n">54</span>) par Réf. CBDOO <span class="n">6</span> et Forme <span class="n">53</span>. Physique = SUM(Poids sachet <span class="n">62</span>) des sachets non vides non spéciaux. Vendables = Physique moins les lignes Vente, Vente Box produit, Échantillon, Cadeau, Échange, Renvoi depuis le Dernier Oui <span class="n">64</span>, plus les Annulations et les Retours. Aucune table « stock ».</div></div>
+<div class="stepnum p4" style="grid-column:16"><span class="num">15</span><span class="ttl">L'écran Mouvements : la liste de tout</span></div>
+<div class="card crm r-crm" style="grid-column:16;--c:var(--crm)"><span class="where">Mouvements</span><div class="s"><b>Ce que tu lis</b></div><div class="li">toutes les lignes, la plus récente en haut : Date <span class="n">59</span>, Réf. CBDOO <span class="n">6</span>, Forme <span class="n">53</span>, Type <span class="n">55</span>, Quantité <span class="n">54</span>, Source <span class="n">56</span>, Référence <span class="n">57</span>, Auteur <span class="n">58</span>, Commentaire <span class="n">17</span></div><div class="li">filtres : variété, type, source, période</div><div class="li">un seul bouton : Ajouter un mouvement, type Inventaire uniquement (colonne 18). Rien d'autre ne se saisit ici.</div><div class="mini"><b>Exemple</b> : Tu filtres Amnesia Haze, Source SAV : tu vois que Jay n'a rien saisi depuis 3 semaines alors qu'il y a eu des échanges. Tu sais où chercher.</div><div class="ref">Pipeline réception v2-58 · colonnes 103, 104</div><div class="mini ko"><b>Change par rapport à la pipeline réception :</b> la pipeline réception a une autre liste de types (entrée box, transfert, sortie vide…). Ici les 13 types de l'en-tête remplacent cette liste.</div></div>
+<div class="card r-jay" style="grid-column:16;--c:var(--jay)"><span class="where">CRM</span><div class="s"><b>Lit ses lignes</b></div><div class="li">vérifie que la liaison n8n a bien écrit ce qu'il a saisi</div></div>
+<div class="card dev r-saad" style="grid-column:16;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Aucune ligne modifiable ni effaçable, Admin compris. Le CRM refuse une ligne dont le type ne va pas avec la source.</div></div>
+<div class="stepnum p4" style="grid-column:17"><span class="num">16</span><span class="ttl">Les alertes : fin de variété, rupture, box</span></div>
+<div class="card crm r-crm" style="grid-column:17;--c:var(--crm)"><span class="where">Stock + Scan + Slack</span><div class="s"><b>Ce qui se passe tout seul</b></div><div class="li">Fin de variété proche : il ne reste que 2 sachets non vides, ou les vendables tombent à 10 % du dernier lot. Bandeau « derniers sachets », Slack #stock à Karol et Lukasz.</div><div class="li">Rupture : vendables à 0, ou dernier sachet scanné vide. Slack, tâche à Karol : couper la variété sur le site. Le CRM ne touche jamais au site.</div><div class="li">Retour en stock : un nouveau lot scanné au local, tâche à Karol : remettre en ligne.</div><div class="li">Box produit : à la rupture d'une variété, chaque Box qui la contient passe en alerte. Slack #stock à Karol et Lukasz, tâche à Karol : « Box Découverte contient Amnesia Haze, en rupture : retirer le Box du site ou changer sa composition ». Le Box reste en orange dans l'onglet Box produit tant qu'une de ses variétés est en rupture.</div><div class="li">À ramener du box : un sachet plein ou moins au local et des sachets au box. Liste, Slack deux fois par semaine.</div><div class="li">À recommander : à risque et plus rien au box. Slack à Lukasz.</div><div class="mini"><b>Exemple</b> : Amnesia Haze, vitesse 100 g / jour, vendables 1 200 g : rupture estimée dans 12 jours, en orange. À risque sous 14 jours.</div><div class="ref">Pipeline réception v2-58 · colonnes 106 à 108, 113 à 116</div></div>
+<div class="card r-lukasz" style="grid-column:17;--c:var(--lukasz)"><span class="where">Slack</span><div class="s"><b>Reçoit</b></div><div class="li">les listes à ramener et à recommander</div></div>
+<div class="card r-karol" style="grid-column:17;--c:var(--karol)"><span class="where">WordPress + CRM</span><div class="s"><b>Coupe, remet en ligne</b></div><div class="li">clique Fait sur la tâche</div></div>
+<div class="card r-auto" style="grid-column:17;--c:var(--auto)"><span class="where">CRM, chaque jour</span><div class="s"><b>Calcule</b></div><div class="li">vitesse de vente sur 30 jours = lignes Vente et Vente Box produit moins Annulation, divisé par 30</div><div class="li">jours restants = vendables divisés par la vitesse</div></div>
+<div class="card dev r-saad" style="grid-column:17;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Mêmes règles que la pipeline réception. Seule la source change : les lignes Mouvements et les Sachets.</div></div>
+<div class="stepnum p4" style="grid-column:18"><span class="num">17</span><span class="ttl">Le calcul mensuel de réachat, tout seul</span></div>
+<div class="card crm r-crm" style="grid-column:18;--c:var(--crm)"><span class="where">Stock, onglet Réachat</span><div class="s"><b>Ce que tu lis, le 1er du mois, par variété</b></div><div class="li">vendus le mois dernier</div><div class="li">projection : vendus × mois restants jusqu'à décembre</div><div class="li">stock physique</div><div class="li">en transit : commandes fournisseur payées pas encore reçues (Quantité commandée <span class="n">23</span>)</div><div class="li">à racheter = projection moins stock moins en transit</div><div class="li">taux de recommande, total par catégorie</div><div class="mini"><b>Exemple</b> : Amnesia Haze : 3 000 g vendus en octobre, 2 mois restants = 6 000 g. Stock 9 250 g, en transit 0. À racheter : 0. Harlequin : 4 000 g vendus, 8 000 g nécessaires, stock 2 500 g : à racheter 5 500 g.</div><div class="mini ko"><b>Change par rapport à la pipeline réception :</b> nouveau. Remplace tes 16 étapes du début de mois : plus d'export WooCommerce à la main, plus de sheet « vendus en… », plus de sheet « estimation fin… ».</div></div>
+<div class="card r-lukasz" style="grid-column:18;--c:var(--lukasz)"><span class="where">CRM</span><div class="s"><b>Lit, décide les achats</b></div><div class="li">même structure que ton sheet « estimation », les colonnes gardent leurs noms</div></div>
+<div class="card r-karol" style="grid-column:18;--c:var(--karol)"><span class="where">CRM</span><div class="s"><b>Prépare les commandes fournisseur</b></div><div class="li">à partir de la colonne « à racheter »</div></div>
+<div class="card r-auto" style="grid-column:18;--c:var(--auto)"><span class="where">CRM, le 1er du mois</span><div class="s"><b>Génère l'onglet</b></div><div class="li">à partir des lignes Mouvements, des Sachets et des commandes fournisseur</div></div>
+<div class="card dev r-saad" style="grid-column:18;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Taux de recommande : importé une fois depuis le sheet existant sur chaque Réf. CBDOO <span class="n">6</span>, puis saisi dans le CRM.</div></div>
+<div class="stepnum p4" style="grid-column:19"><span class="num">18</span><span class="ttl">Quand un chiffre est faux : la ligne Inventaire</span></div>
+<div class="card crm r-crm" style="grid-column:19;--c:var(--crm)"><span class="where">Mouvements, Ajouter un mouvement</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Quelqu'un pèse ou compte une variété et trouve un écart confirmé. Il écrit une ligne Inventaire, en plus ou en moins, avec la raison. C'est la seule façon de corriger le théorique.</div><div class="li">Pas de bouton « recalculer », pas de correction en base, jamais.</div><div class="mini"><b>Exemple</b> : Inventaire : LUMECAV compte 36 sachets d'Amnesia Haze au box, le CRM en dit 37. Un sachet a disparu. Ligne Inventaire, moins 250 g, commentaire « sachet manquant au box, comptage du 15/11 ».</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Inventaire, moins 250 g, Amnesia Haze, big bud. Source : Inventaire. Commentaire <span class="n">17</span> obligatoire.</div><div class="ref">Pipeline réception v2-58 · colonne 104 (ajouter un mouvement)</div><div class="s" style="color:#c2452e;font-weight:700">À définir</div><div class="li" style="color:#c2452e;font-weight:700">Seuils d'alerte sur l'Écart <span class="n">69</span> des fins de sachet (en g ou en %) : Lukasz, après quelques semaines de journal. Sans alerte en attendant.</div></div>
+<div class="card r-lukasz" style="grid-column:19;--c:var(--lukasz)"><span class="where">CRM</span><div class="s"><b>Écrit la ligne</b></div><div class="li">quand l'écart est confirmé, avec la raison. Lit les Écarts <span class="n">69</span> par variété pour fixer les seuils (LU-19).</div></div>
+<div class="card r-karol" style="grid-column:19;--c:var(--karol)"><span class="where">CRM</span><div class="s"><b>Écrit la ligne</b></div><div class="li">pour les écarts qu'il constate sur les achats ou le SAV</div></div>
+<div class="card data r-data" style="grid-column:19;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : ligne Inventaire</div></div>
+<div class="stepnum p5" style="grid-column:20"><span class="num">19</span><span class="ttl">Une fois : coller les étiquettes</span></div>
+<div class="card crm r-crm" style="grid-column:20;--c:var(--crm)"><span class="where">Hors CRM</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Tout le stock existant reçoit une étiquette QR : box et local, sacs pleins. Karol + 5 étiquettes par variété, sans numérotation n/N. Ce qui reste dans la main après le collage, c'est l'écart de comptage.</div><div class="li">Le sac ouvert en production : pas d'étiquette pour l'instant. D'abord la mise en place, la précision vient après (colonne 22). Jusque là, le stock de chaque variété est approximatif d'un sachet au maximum, et le premier écart calculé ne compte pas.</div><div class="mini"><b>Exemple</b> : Amnesia Haze : 43 comptés au box, 48 étiquettes imprimées. Lukasz en colle 41 au box et 2 au local. 5 restantes : supprimées.</div><div class="ref">Pipeline réception v2-58 · fichier etiquettes_liste_v2, onglets Étiquettes et Retour collage</div></div>
+<div class="card r-lukasz" style="grid-column:20;--c:var(--lukasz)"><span class="where">Box + local</span><div class="s"><b>Colle</b></div><div class="li">dans l'ordre des numéros, box d'abord, local ensuite. Renvoie le Retour collage : collées au box, collées au local, par variété.</div></div>
+<div class="card r-auto" style="grid-column:20;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Crée les sachets</b></div><div class="li">un par étiquette collée, Statut <span class="n">60</span> = Au box ou En stock local selon le Retour collage. Les numéros non collés sont supprimés.</div></div>
+<div class="card r-lumecav" style="grid-column:20;--c:var(--lumecav)"><span class="where">Local</span><div class="s"><b>Compte avec Lukasz</b></div><div class="li">les sacs pleins au local. Pèse les sacs à part (small bud, trim, restes) et écrit le poids sur l'étiquette.</div></div>
+<div class="card data r-data" style="grid-column:20;--c:var(--data)"><span class="where">BDD</span><div class="col">Sachets : tous les sacs étiquetés, avec leur position</div></div>
+<div class="card dev r-saad" style="grid-column:20;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Import du fichier des étiquettes : 1 393 lignes, S-0001 à S-1393. QR = ID seul. Puis mise à jour des statuts depuis le Retour collage.</div></div>
+<div class="stepnum p5" style="grid-column:21"><span class="num">20</span><span class="ttl">Une fois : le jour J0, le stock de départ</span></div>
+<div class="card crm r-crm" style="grid-column:21;--c:var(--crm)"><span class="where">Mouvements</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Un matin, avant l'export des commandes, le CRM écrit une ligne Inventaire par variété : la somme des sachets étiquetés. C'est le point zéro. Ce jour là, théorique = physique.</div><div class="li">Tout ce qui est vendu après J0 est une ligne Vente. Tout ce qui est vendu avant reste dans le passé.</div><div class="mini"><b>Exemple</b> : Amnesia Haze : 43 sachets × 250 g = 10 750 g. Ligne Inventaire, + 10 750 g, référence « J0 06/10/2026 ».</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Inventaire, + 10 750 g, Amnesia Haze, big bud. Source : Inventaire. Auteur : Lukasz.</div></div>
+<div class="card r-lukasz" style="grid-column:21;--c:var(--lukasz)"><span class="where">Chat</span><div class="s"><b>Fixe la date J0</b></div><div class="li">compare une fois l'inventaire J0 avec ton calcul papier (dernier « stock au … » + réceptions moins ventes). Un gros écart = une donnée manquante, on sait où chercher. Rien n'est écrit pour ça, J0 fait foi.</div></div>
+<div class="card r-auto" style="grid-column:21;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Écrit</b></div><div class="li">une ligne Inventaire par variété et par Forme <span class="n">53</span>. Dernier Oui <span class="n">64</span> = J0 pour chaque variété.</div></div>
+<div class="card data r-data" style="grid-column:21;--c:var(--data)"><span class="where">BDD</span><div class="col">Mouvements : lignes Inventaire J0</div><div class="col">Réf. CBDOO <span class="n">6</span> : Dernier Oui <span class="n">64</span> = J0</div></div>
+<div class="card dev r-saad" style="grid-column:21;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Aucune ligne avant J0. L'historique d'avant reste dans le 2suivi et les sheets, il n'est pas importé.</div></div>
+<div class="stepnum p5" style="grid-column:22"><span class="num">21</span><span class="ttl">Une fois : le scan, première brique</span></div>
+<div class="card crm r-crm" style="grid-column:22;--c:var(--crm)"><span class="where">Scan, mode Au local</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Le premier écran construit, avant tout le reste du CRM : la tablette de LUMECAV, un seul mode, Au local. Il lit le QR et passe le sachet du box au local.</div><div class="li">Le mode Sachet vide (colonnes 6, 7) vient juste après.</div><div class="mini"><b>Exemple</b> : Dès le premier jour, l'écran Stock dit pour chaque variété : tant au box, tant au local. Sans que personne compte.</div><div class="ref">Pipeline réception v2-58 · colonnes 95, 112</div></div>
+<div class="card r-lumecav" style="grid-column:22;--c:var(--lumecav)"><span class="where">Tablette</span><div class="s"><b>Scanne</b></div><div class="li">chaque sachet ramené du box</div></div>
+<div class="card dev r-saad" style="grid-column:22;--c:var(--saad)"><span class="where">Consigne</span><div class="rule">Table Sachets (colonne 19) + écran Scan. Base : Postgres sur le VPS. Un ID inconnu : « étiquette inconnue ».</div></div>
+<div class="stepnum p5 last" style="grid-column:23"><span class="num">22</span><span class="ttl">Plus tard : les sachets entamés</span></div>
+<div class="card crm r-crm" style="grid-column:23;--c:var(--crm)"><span class="where">Hors CRM + Mouvements</span><div class="s"><b>Ce qui se passe</b></div><div class="li">Quand les étiquettes et le scan tournent bien, on finit le travail : chaque sac entamé, un par variété, est pesé et reçoit une étiquette. À partir de là, le stock est exact, et chaque écart de fin de sachet compte.</div><div class="mini"><b>Exemple</b> : Amnesia Haze : le sac ouvert pèse 130 g. Étiquette S-1394, Poids sachet 130 g, En stock local. Ligne Inventaire, + 130 g, référence « sachets entamés ».</div><div class="mini" style="background:#e8f1f3"><b>Ligne écrite</b> : Inventaire, + 130 g, Amnesia Haze, big bud. Source : Inventaire. Commentaire : sac entamé pesé le [date].</div></div>
+<div class="card r-lukasz" style="grid-column:23;--c:var(--lukasz)"><span class="where">Chat</span><div class="s"><b>Décide quand</b></div><div class="li">pas avant que la mise en place soit stable</div></div>
+<div class="card r-auto" style="grid-column:23;--c:var(--auto)"><span class="where">CRM</span><div class="s"><b>Écrit</b></div><div class="li">un Sachet <span class="n">41</span> au poids pesé, Statut <span class="n">60</span> = En stock local, et une ligne Inventaire du même poids. Dernier Oui <span class="n">64</span> = ce jour pour la variété.</div></div>
+<div class="card r-lumecav" style="grid-column:23;--c:var(--lumecav)"><span class="where">Balance + imprimante</span><div class="s"><b>Pèse et étiquette</b></div><div class="li">chaque sac entamé, un par variété. Scanne le sachet Au local.</div></div>
+<div class="card data r-data" style="grid-column:23;--c:var(--data)"><span class="where">BDD</span><div class="col">Sachets : un par sac entamé</div><div class="col">Mouvements : lignes Inventaire</div></div>
+</div>
+</div>
+
+<div class="foot">Pipeline stock LUMECAV · v10 (stock-v1-10) · 26/09/2026 · 22 colonnes · remplace la stock-v1-09 · à lire avec la pipeline réception v2-58 (v33), qu'elle ne modifie pas</div>
+<script>
+(function(){
+  var el=document.querySelector('.board-outer');
+  if(!el) return;
+  var down=false,moved=false,startX=0,startScroll=0;
+  el.addEventListener('mousedown',function(e){
+    if(e.button!==0) return;
+    down=true;moved=false;startX=e.pageX;startScroll=el.scrollLeft;
+  });
+  window.addEventListener('mousemove',function(e){
+    if(!down) return;
+    var dx=e.pageX-startX;
+    if(!moved && Math.abs(dx)>3){
+      moved=true;
+      el.classList.add('dragging');
+      var s=window.getSelection(); if(s) s.removeAllRanges();
+    }
+    if(moved){e.preventDefault();el.scrollLeft=startScroll-dx*2;}
+  });
+  function up(){ if(!down) return; down=false; el.classList.remove('dragging'); }
+  window.addEventListener('mouseup',up);
+  document.addEventListener('mouseleave',up);
+  el.addEventListener('click',function(e){ if(moved){e.preventDefault();e.stopPropagation();moved=false;} },true);
+  // Défilement horizontal (shift + molette, ou geste horizontal du trackpad) : 3 fois plus vite.
+  // Le défilement vertical n'est pas touché.
+  var speed=3;
+  el.addEventListener('wheel',function(e){
+    if(e.ctrlKey) return;
+    var dx=e.deltaX;
+    if(e.shiftKey && dx===0) dx=e.deltaY;
+    if(dx===0) return;
+    if(e.deltaMode===1) dx*=16; else if(e.deltaMode===2) dx*=el.clientWidth;
+    e.preventDefault();
+    el.scrollLeft+=dx*speed;
+  },{passive:false});
+  // Flèches gauche / droite : une colonne à la fois.
+  window.addEventListener('keydown',function(e){
+    if(e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    var col=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--colw'))||270;
+    if(e.key==='ArrowRight'){el.scrollLeft+=col+8;e.preventDefault();}
+    if(e.key==='ArrowLeft'){el.scrollLeft-=col+8;e.preventDefault();}
+  });
+})();
+</script>
+</body>
+</html>
