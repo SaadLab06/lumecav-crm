@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Actions, Btn, EcranNonVisible, EnAttenteDeLukasz, Block, Kv, KvLigne, TitreEcran } from '@/components';
 import type { ScreenProps } from '@/components';
@@ -96,6 +96,10 @@ export default function Scan({ embedded }: ScreenProps) {
   const [dernierTraite, setDernierTraite] = useState<string | null>(null);
   // Mockup `S.snap`: the last bag scanned empty, what "Annuler le dernier scan" acts on.
   const [dernierScan, setDernierScan] = useState<string | null>(null);
+  // Re-review L3: a keyboard-wedge QR scanner sends Enter by itself, so Enter and a tap can
+  // fire two scans in the same tick, before `isPending` re-renders; the second one (a
+  // refusal) would wipe the Oui / Non question. This ref closes that window.
+  const scanEnVol = useRef(false);
 
   if (!peutVoir('M')) {
     return (
@@ -106,6 +110,7 @@ export default function Scan({ embedded }: ScreenProps) {
   }
 
   const aRamener = (stock ?? []).filter((v) => v.aRamener);
+  const scanEnCours = scanLocal.isPending || scanVide.isPending;
 
   function changerMode(m: Mode) {
     setMode(m);
@@ -132,7 +137,8 @@ export default function Scan({ embedded }: ScreenProps) {
 
   async function scanner() {
     const id = choix.trim();
-    if (!id) return;
+    if (!id || scanEnVol.current || scanEnCours) return;
+    scanEnVol.current = true;
     const sachet = candidats.find((s) => s.id === id || s.qr === id);
     const ref = refDe(sachet);
     try {
@@ -166,6 +172,8 @@ export default function Scan({ embedded }: ScreenProps) {
       setQuestion(null);
       setResultat({ sachetId: id, ref, refus: true, message: e instanceof Error ? e.message : 'Scan impossible' });
       setChoix('');
+    } finally {
+      scanEnVol.current = false;
     }
   }
 
@@ -290,6 +298,7 @@ export default function Scan({ embedded }: ScreenProps) {
               actif={candidats.length > 0}
               raison="Aucun sachet"
               col={95}
+              occupe={scanEnCours}
               onScanner={() => void scanner()}
             />
           </Block>
@@ -306,6 +315,7 @@ export default function Scan({ embedded }: ScreenProps) {
               actif={candidats.length > 0}
               raison="Aucun sachet"
               col={6}
+              occupe={scanEnCours}
               onScanner={() => void scanner()}
             />
           )}
@@ -436,7 +446,7 @@ export default function Scan({ embedded }: ScreenProps) {
           {!resultat.refus && mode === 'local' ? <EnAttenteDeLukasz code="LU-06" /> : null}
           {mode === 'vide' && dernierTraite === resultat.sachetId && !resultat.refus ? (
             <Actions>
-              <Btn kind="sec" qui={['LUMECAV']} col={7} onClick={() => void corrigerReponse()}>
+              <Btn kind="sec" qui={['LUMECAV']} col={7} actif={!corriger.isPending} raison={EN_COURS} onClick={() => void corrigerReponse()}>
                 Corriger la réponse Oui / Non
               </Btn>
             </Actions>
@@ -454,6 +464,7 @@ function SelecteurCandidats({
   actif,
   raison,
   col,
+  occupe,
   onScanner,
 }: {
   candidats: readonly SachetRow[];
@@ -462,6 +473,8 @@ function SelecteurCandidats({
   actif: boolean;
   raison: string;
   col: number;
+  /** A scan is being written: the button and Enter do nothing. */
+  occupe: boolean;
   onScanner: () => void;
 }) {
   return (
@@ -477,7 +490,7 @@ function SelecteurCandidats({
         value={choix}
         onChange={(e) => onChoisir(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && choix.trim()) onScanner();
+          if (e.key === 'Enter' && choix.trim() && !occupe) onScanner();
         }}
       />
       <datalist id={'candidats-' + col}>
@@ -487,7 +500,13 @@ function SelecteurCandidats({
           </option>
         ))}
       </datalist>
-      <Btn qui={['LUMECAV']} col={col} actif={actif && Boolean(choix.trim())} raison={raison} onClick={onScanner}>
+      <Btn
+        qui={['LUMECAV']}
+        col={col}
+        actif={actif && Boolean(choix.trim()) && !occupe}
+        raison={occupe ? 'Scan en cours' : raison}
+        onClick={onScanner}
+      >
         Scanner
       </Btn>
     </div>

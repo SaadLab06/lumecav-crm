@@ -27,9 +27,11 @@ async function appeler<T = null>(fn: string, args: Record<string, unknown>): Pro
 }
 
 /**
- * PostgREST returns at most `max_rows` (1000) rows per request, silently. Every stock read
- * that can grow past that (bags: J0 alone adds about 1 300; ledger; exports) goes through
- * this: pages of 1000 on a stable order until a short page, or until `max` rows.
+ * PostgREST returns at most `max_rows` (1000) rows per request, silently, and a server may be
+ * configured lower. Every stock read that can grow past that (bags: J0 alone adds about
+ * 1 300; ledger; exports) goes through this: it asks for pages of `PAGE` rows on a unique,
+ * stable order, advances by the number of rows actually returned, and stops on an empty page
+ * or once `max` rows are in. It never infers the end from a short page.
  */
 const PAGE = 1000;
 
@@ -37,15 +39,16 @@ type Page<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null
 
 async function lirePages<T>(page: (de: number, a: number) => Page<T>, max = Number.POSITIVE_INFINITY): Promise<T[]> {
   const tout: T[] = [];
-  for (let de = 0; de < max; de += PAGE) {
+  while (tout.length < max) {
+    const de = tout.length;
     const a = Math.min(de + PAGE, max) - 1;
     const { data, error } = await page(de, a);
     if (error) throw new Error(error.message);
     const lot = data ?? [];
+    if (lot.length === 0) break;
     tout.push(...lot);
-    if (lot.length < a - de + 1) break;
   }
-  return tout;
+  return tout.slice(0, max);
 }
 
 /* ---------- the simulated "today" ---------- */

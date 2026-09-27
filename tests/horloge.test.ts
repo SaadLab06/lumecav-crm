@@ -76,8 +76,8 @@ function parisJs(): string {
 }
 
 /*
- * A reference guaranteed to trip step 108 (À recommander) on either clock: no stock at all
- * and 3000 g sold on the simulated date and on the Paris date, so 100 g a day and zero days
+ * A reference guaranteed to trip step 108 (À recommander) on either clock: one bag, already
+ * empty (0729: a variety never bagged raises no alert), no stock left, and 3000 g sold on the simulated date and on the Paris date, so 100 g a day and zero days
  * left, well under the 14 day risk threshold, with a_recommander_le still empty.
  *
  * Stock pipeline v10 (0725): a sale is a Vente row of the append-only ledger, written by the
@@ -86,6 +86,7 @@ function parisJs(): string {
 const REF = 'ZZ-HORLOGE-0720';
 const FIXTURE = `
 insert into public.reference (ref_cbdoo) values ('${REF}');
+insert into public.sachet (id, ref_cbdoo, poids_g, lieu) values ('ZZ-HORLOGE-S1', '${REF}', 250, 'Vide');
 select app.ecrire_mouvement(d, '${REF}', 'big bud', -3000, 'Vente', 'Site', 'ZZ-0720', 'Automatique')
   from unnest(array['2026-09-13'::date, (now() at time zone 'Europe/Paris')::date]) d;`;
 const COMPTES = (cle: string) => `

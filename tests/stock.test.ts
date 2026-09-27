@@ -304,6 +304,9 @@ beforeAll(async () => {
                               type_produit, nouveau, batch, ref_cbdoo, photo_produit)
     values ('${LIGNE}', '${CMD}', 'Amnesia Haze', 10, 10, 0.4, 'Cher', 'Fleur', 'non', '${BATCH}', '${REF}', 'p.jpg');
     insert into public.reference (ref_cbdoo) values ('${REF_TRIM}'), ('${REF_SB}'), ('${REF_RUPTURE}');
+    -- 0729: a variety that never had a bag raises no alert, so the rupture variety gets one
+    -- empty bag, the state of a variety whose last bag was just scanned empty.
+    insert into public.sachet (id, ref_cbdoo, poids_g, lieu) values ('ZZ-VITEST-RUPT-1', '${REF_RUPTURE}', 250, 'Vide');
     commit;`);
 }, 60_000);
 
@@ -927,7 +930,7 @@ describe('0728 : le Box produit, son ID et la rupture', () => {
   });
 
   it('la rupture de la variété donne une tâche box_alerte à Karol et à Lukasz, vers le Box produit (P)', async () => {
-    // No bag at all: the first ledger row on the variety puts it in rupture (step 114).
+    // Its only bag is empty: the first ledger row on the variety puts it in rupture (step 114).
     await faire('Karol', 'n_ajouter_mouvement', { p_ref: REF_RUPTURE, p_forme: 'big bud', p_grammes: 100, p_commentaire: 'test rupture' });
     const taches = await lire<{ pour: string; titre: string; lien: unknown }>(
       'Lukasz',

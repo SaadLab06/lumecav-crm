@@ -59,11 +59,47 @@ python deploy/stock-j0.py --date 2026-10-06 --taux deploy/taux.csv
 Unknown product names in the CSV cause the tool to refuse. The UPDATE statements run inside
 the same transaction, after `app.j0_stock`.
 
-## Step 3: copy to the VPS and run
+## Step 3 (mandatory): list the lines J0 will count without bags, get Lukasz's approval
+
+`app.j0_stock` adds to the J0 stock every validated line (Prêt à produire, weighed, with its
+Réf. CBDOO) that has no bag. After the import a line counts as bagged when a non-special bag
+carries its `ligne_id`, or carries no `ligne_id` and the same batch and Réf. CBDOO (trimmed,
+case-insensitive): the import copies the batch of the label sheet and never sets `ligne_id`.
+A line whose imported bags carry another batch or another product name would be counted a
+second time. The rule is the read-only function `app.lignes_sans_sac()`, the one
+`app.j0_stock` reads, so the listing below is exactly what J0 will add.
+
+Rehearse the import on the VPS inside a transaction that is rolled back: the generated file
+without its `app.j0_stock` call, the `commit;` replaced by the listing and a `rollback;`.
+Nothing is written.
 
 ```
 scp deploy/stock-j0.sql root@<vps>:/tmp/stock-j0.sql
 ssh root@<vps>
+sed -e '/^select app\.j0_stock(/d' \
+    -e 's/^commit;$/select cmd_id as commande, reception_id as reception, ref_cbdoo, batch, quantite_recue_kg as kg, grammes, reception_ecrite from app.lignes_sans_sac(); rollback;/' \
+    /tmp/stock-j0.sql \
+  | docker exec -i supabase-db psql -U postgres -v ON_ERROR_STOP=1 -P pager=off
+```
+
+The last result is one row per line J0 will count on top of the bags: order, reception,
+Réf. CBDOO, batch, kg (and grams). `reception_ecrite` true means the line already has its
+Réception row (validated after the ledger went live) and J0 only keeps it; false means J0
+writes a Réception row for it, tied to the line. Lukasz approves this list, line by line,
+before Step 4:
+
+- a line whose goods were labelled and stuck must not be in the list. If it is, the label
+  sheet's batch or product name differs from the line's: fix the sheet (or the line), then
+  generate and rehearse again;
+- a line in the list must really be unlabelled goods (received, not yet bagged).
+
+If the list is empty, J0 counts the bags only.
+
+## Step 4: run
+
+On the VPS, with the file copied at Step 3 and Lukasz's approval of the listing:
+
+```
 docker exec -i supabase-db psql -U postgres -v ON_ERROR_STOP=1 < /tmp/stock-j0.sql
 ```
 
@@ -72,7 +108,7 @@ The container name on the VPS is `supabase-db` (from `remote-install.sh`).
 The SQL runs in a single transaction. If anything fails (including the guard that detects
 a second run), the whole transaction is rolled back and nothing is written.
 
-## Step 4: verify
+## Step 5: verify
 
 After a successful run, open the Stock screen in the CRM and confirm:
 
@@ -90,5 +126,5 @@ The SQL checks that none of the sachet IDs it is about to insert already exist. 
 are found, the transaction aborts with: "J0 import already applied: N sachet(s) found."
 This makes the operation safe to copy to the VPS even before you are ready to run it.
 
-`app.j0_stock` also refuses if any `mouvement` row of type `Inventaire` with reference
-starting `J0 ` already exists.
+`app.j0_stock` also refuses if any `mouvement` row whose reference starts with `J0 ` already
+exists (Inventaire or Réception), and it takes its lock before checking.
