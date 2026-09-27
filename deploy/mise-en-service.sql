@@ -23,9 +23,11 @@
 --
 -- Table classification (evidence: supabase/seed.sql and migrations 0002 to 0720):
 --   purged   public.action_log, avoir, box_composition, box_produit, commande, echantillon,
---            fiche_produit, fin_de_sachet, fournisseur, journal, ligne, mouvement,
---            nom_propose, notification, plan_box, reception, reception_seq, reference,
---            sachet, tache, vente
+--            fiche_produit, fin_de_sachet, fournisseur, instruction_expedition, journal,
+--            ligne, mouvement, mouvement_v58, nom_propose, notification, plan_box, reception,
+--            reception_seq, reference, retour_attendu, retour_client, sachet, tache,
+--            vente_exportee, vente_v58 (0725 renamed mouvement and vente to *_v58 and added
+--            the stock pipeline v10 tables)
 --   reset    public._compteur: commande_<year> rows deleted (next_cmd_id re-creates them
 --            at 1), fournisseur set to 0 (next id f1), batch left as it is (see below)
 --   kept     public.profil, public.acces, app.horloge (updated), and every table outside
@@ -33,10 +35,12 @@
 --
 -- TRUNCATE rather than DELETE: every public table has FORCE ROW LEVEL SECURITY, so a
 -- DELETE by a role that does not bypass RLS would silently remove nothing. TRUNCATE is not
--- subject to RLS and fires no row trigger. There is no TRUNCATE trigger on any of these
--- tables, and the only row triggers in public (acces_admin_immuable on acces,
--- ligne_ref_a_proposer on ligne) are neither dropped nor disabled: the verification below
--- proves the set of triggers and the RLS flags are byte for byte what they were.
+-- subject to RLS and fires no row trigger. The one TRUNCATE trigger among them is the
+-- ledger's (0725: public.mouvement is append-only, UPDATE, DELETE and TRUNCATE refused),
+-- whose only bypass is a transaction-local app.purge = 'on', set in the write block below.
+-- No trigger is dropped or disabled (acces_admin_immuable on acces, ligne_ref_a_proposer and
+-- ligne_stock_reception on ligne, the ledger's own): the verification below proves the set
+-- of triggers and the RLS flags are byte for byte what they were.
 -- No CASCADE: every table a foreign key points to is in the list together with the tables
 -- pointing to it, so RESTRICT succeeds, and a future foreign key from a kept table into a
 -- purged one makes this fail loudly instead of emptying the kept table.
@@ -143,7 +147,9 @@ begin
     raise exception 'mise-en-service: not inside a single transaction. Run it through deploy/mise-en-service.sh (psql --single-transaction); nothing was changed.';
   end if;
 
-  -- 3. Purge. One table per line.
+  -- 3. Purge. One table per line. The ledger refuses TRUNCATE unless app.purge is on for
+  --    this transaction (0725); set_config(..., true) ends with it.
+  perform set_config('app.purge', 'on', true);
   truncate table
     public.action_log,
     public.avoir,
@@ -154,19 +160,25 @@ begin
     public.fiche_produit,
     public.fin_de_sachet,
     public.fournisseur,
+    public.instruction_expedition,
     public.journal,
     public.ligne,
     public.mouvement,
+    public.mouvement_v58,
     public.nom_propose,
     public.notification,
     public.plan_box,
     public.reception,
     public.reception_seq,
     public.reference,
+    public.retour_attendu,
+    public.retour_client,
     public.sachet,
     public.tache,
-    public.vente
+    public.vente_exportee,
+    public.vente_v58
   restart identity;
+  perform set_config('app.purge', '', true);
 
   -- Counters. next_cmd_id() upserts commande_<year> starting at 1, so deleting the rows
   -- is the restart. next_fournisseur_id() and next_batch() only UPDATE their row:

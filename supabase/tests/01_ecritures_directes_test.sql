@@ -49,7 +49,9 @@ with tables(t) as (
          ('echantillon'), ('fiche_produit'), ('fin_de_sachet'), ('fournisseur'),
          ('mouvement'), ('nom_propose'), ('plan_box'), ('reception'), ('reference'),
          ('sachet'), ('tache'),
-         ('journal'), ('action_log'), ('notification'), ('vente'), ('profil')
+         ('journal'), ('action_log'), ('notification'), ('profil'),
+         ('mouvement_v58'), ('vente_v58'), ('vente_exportee'), ('instruction_expedition'),
+         ('retour_attendu'), ('retour_client')
 ),
 col as (
   select t.t, (select c.column_name from information_schema.columns c

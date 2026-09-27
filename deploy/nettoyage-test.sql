@@ -27,8 +27,12 @@
 --   echantillon     every sample row of those parcels               (reception_id)
 --   fiche_produit   the product sheet of each targeted line         (ligne_id)
 --   sachet          bags of those lines, and line-less bags carrying one of their batches
---   mouvement       movements of those bags, and bag-less movements of their batches or
---                   of a product reference only the test uses
+--   mouvement       stock pipeline v10 ledger rows (0725) of those lines (Réception), of those
+--                   bags, or of a product reference only the test uses (inverse rows go with
+--                   the rows they cancel: same line or bag). The ledger is append-only; the
+--                   write block sets app.purge = 'on' for this transaction, its only bypass
+--   mouvement_v58   the frozen v2-58 ledger: rows of those bags, and bag-less rows of their
+--                   batches or of a product reference only the test uses
 --   fin_de_sachet   same, by bag, batch or test-only reference
 --   reference       stock state of a product reference only targeted lines or bags carry
 --                   (never one a kept line, bag, sale, box or box plan mentions). That
@@ -64,8 +68,9 @@
 -- Deletes run as postgres, which has BYPASSRLS (FORCE ROW LEVEL SECURITY binds owners, not
 -- BYPASSRLS roles); row_security = off makes any RLS filtering raise instead of silently
 -- deleting nothing. DELETE, not TRUNCATE: children go first so no ON DELETE CASCADE fires,
--- and each statement's row count must equal the inventory. There is no delete trigger in
--- public; the verification proves the trigger and RLS flags are unchanged anyway.
+-- and each statement's row count must equal the inventory. The one delete trigger in public
+-- is the ledger's append-only guard (0725), passed with a transaction-local app.purge = 'on';
+-- the verification proves the trigger and RLS flags are unchanged.
 --
 -- Never an em dash.
 
@@ -136,6 +141,7 @@ declare
   t_fiche       text[];
   t_sachet      text[];
   t_mouvement   text[];
+  t_mv58        text[];
   t_fin         text[];
   t_reference   text[];
   t_nom         text[];
@@ -254,7 +260,11 @@ begin
     select x from unnest(v_refs) x
      where not exists (select 1 from public.ligne l where l.ref_cbdoo = x and not (l.id::text = any(t_ligne)))
        and not exists (select 1 from public.sachet s where s.ref_cbdoo = x and not (s.id = any(t_sachet)))
-       and not exists (select 1 from public.vente v where v.ref_cbdoo = x)
+       and not exists (select 1 from public.vente_v58 v where v.ref_cbdoo = x)
+       and not exists (select 1 from public.vente_exportee v where v.ref_cbdoo = x)
+       -- a sale, a SAV case, a customer return or an inventory is not test data
+       and not exists (select 1 from public.mouvement m where m.ref_cbdoo = x
+                          and (m.source in ('Site', 'SAV', 'Inventaire') or m.type = 'Retour'))
        and not exists (select 1 from public.box_composition b where strpos(b.lignes::text, to_jsonb(x)::text) > 0)
        and not exists (select 1 from public.plan_box p where strpos(to_jsonb(p)::text, to_jsonb(x)::text) > 0)
      order by 1);
@@ -266,10 +276,15 @@ begin
       array_to_string(v_refs_test, ', '), array_to_string(v_refs_att, ', ');
   end if;
   t_reference := array(select ref_cbdoo from public.reference where ref_cbdoo = any(v_refs_test) order by 1);
-  t_mouvement := array(select id::text from public.mouvement
-                        where sachet_id = any(t_sachet)
-                           or (sachet_id is null and (batch = any(v_batches) or ref_cbdoo = any(v_refs_test)))
-                        order by 1);
+  t_mouvement := array(select n::text from public.mouvement
+                        where ligne_id::text = any(t_ligne) or sachet_id = any(t_sachet)
+                           or (source = 'Scan' and reference = any(t_sachet))
+                           or ref_cbdoo = any(v_refs_test)
+                        order by n);
+  t_mv58 := array(select id::text from public.mouvement_v58
+                   where sachet_id = any(t_sachet)
+                      or (sachet_id is null and (batch = any(v_batches) or ref_cbdoo = any(v_refs_test)))
+                   order by 1);
   t_fin := array(select id::text from public.fin_de_sachet
                   where sachet_id = any(t_sachet) or batch = any(v_batches) or ref_cbdoo = any(v_refs_test)
                   order by 1);
@@ -299,6 +314,7 @@ begin
     'fiche_produit', to_jsonb(t_fiche),
     'sachet',        to_jsonb(t_sachet),
     'mouvement',     to_jsonb(t_mouvement),
+    'mouvement_v58', to_jsonb(t_mv58),
     'fin_de_sachet', to_jsonb(t_fin),
     'reference',     to_jsonb(t_reference),
     'nom_propose',   to_jsonb(t_nom),
@@ -842,6 +858,9 @@ begin
   end loop;
   raise notice 'delete order: %', array_to_string(v_ordre, ' > ');
 
+  -- The ledger is append-only (0725); its trigger lets a DELETE through only when this
+  -- transaction set app.purge = 'on'. Set local, reset right after the deletes.
+  perform set_config('app.purge', 'on', true);
   foreach v_t in array v_ordre loop
     v_keys := array(select jsonb_array_elements_text(g -> 'cible' -> v_t));
     execute format('delete from public.%I t where %s = any($1)', v_t, v_pk ->> v_t) using v_keys;
@@ -852,6 +871,7 @@ begin
     raise notice 'deleted % row(s) from public.%', v_n, v_t;
     v_detail := concat_ws(', ', v_detail, v_t || ' ' || v_n);
   end loop;
+  perform set_config('app.purge', '', true);
 
   if cardinality(v_liberer) > 0 then
     update public.nom_propose set batch = null

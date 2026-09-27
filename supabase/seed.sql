@@ -273,23 +273,26 @@ insert into public.ligne (
    'Cher',  'Fleur', 'non', '140B', 'TARMAC',   '2026-09-08', 'Non', null);
 
 -- ---------------------------------------------------------------------------
--- 6. seedStock(). Local slots first, because mk() reads them when it places a bag.
+-- 6. seedStock(), stock pipeline v10 (wave 13). The bags as they stand on the demo date's
+--    J0, then a week of real activity written through the RPCs, so the ledger holds
+--    exactly what the pipeline would have written: no history before J0 (column 20).
+--    Local slots and ID produit WooCommerce (field 74) first.
 -- ---------------------------------------------------------------------------
 
-insert into public.reference (ref_cbdoo, emplacement) values
-  ('AMNESIA',  'A-01'),
-  ('GELATO',   'A-02'),
-  ('TARMAC',   'A-03'),
-  ('ZKITTLEZ', 'A-04');
+insert into public.reference (ref_cbdoo, emplacement, id_woo, taux_recommande) values
+  ('AMNESIA',  'A-01', '5102', 0.6),
+  ('GELATO',   'A-02', '5104', 0.5),
+  ('TARMAC',   'A-03', '5101', 0.7),
+  ('ZKITTLEZ', 'A-04', '5103', 0.5);
 
--- Port of mk(ligne, nLocal, nBox, nVide, d0, ventes).
--- Bag i is Vide while i <= nVide, then En stock local while i <= nVide + nLocal,
--- then Au box. Every bag enters at the box (step 96); the ones that are not staying
--- there leave it and enter the local warehouse the next day (step 95); an empty bag
--- leaves the local warehouse on its own date (step 102).
+-- Port of mk(ligne, nLocal, nBox, nVide, d0). Bag i is Vide while i <= nVide, then En stock
+-- local while i <= nVide + nLocal, then Au box. Every empty bag is closed (history before
+-- J0). The lines are promoted to controlled and labelled with the Réception trigger off:
+-- those receptions are history, counted by the J0 inventory below, not ledger rows.
+alter table public.ligne disable trigger ligne_stock_reception;
+
 do $seed_stock$
 declare
-  d_demo constant date := '2026-09-13';
   cfg          record;
   lg           record;
   v_total      integer;
@@ -298,28 +301,18 @@ declare
   v_vide_le    date;
   v_sachet_id  text;
   v_emplacement text;
-  v_vente      jsonb;
-  v_rang       integer;
 begin
   for cfg in
     select *
       from (values
-        ('a0000000-0000-4000-8000-000000000001'::uuid, 1, 0, 39, date '2026-07-16',
-         '[[1,20],[2,50],[3,10],[5,100],[6,20],[8,50],[9,4],[11,20],[12,100],[14,10],
-           [15,50],[17,20],[19,4],[20,10],[22,50],[24,20],[26,10],[28,50]]'::jsonb),
-        ('a0000000-0000-4000-8000-000000000006'::uuid, 2, 8, 0, date '2026-08-29',
-         '[[2,20],[6,50],[10,10],[15,20],[21,50],[27,20]]'::jsonb),
-        ('a0000000-0000-4000-8000-000000000004'::uuid, 1, 2, 29, date '2026-08-01',
-         '[[1,100],[2,50],[3,100],[4,50],[5,100],[7,100],[8,50],[9,100],[10,50],[12,100],
-           [13,100],[15,50],[16,100],[18,100],[19,50],[21,100],[22,100],[24,100],[25,50],
-           [27,100],[28,100],[29,50]]'::jsonb),
-        ('a0000000-0000-4000-8000-000000000005'::uuid, 2, 14, 0, date '2026-08-01',
-         '[[3,10],[9,20],[16,4],[23,10]]'::jsonb)
-      ) as t(ligne_id, n_local, n_box, n_vide, d0, ventes)
+        ('a0000000-0000-4000-8000-000000000001'::uuid, 1, 0, 39, date '2026-07-16'),
+        ('a0000000-0000-4000-8000-000000000006'::uuid, 2, 8, 0, date '2026-08-29'),
+        ('a0000000-0000-4000-8000-000000000004'::uuid, 1, 2, 29, date '2026-08-01'),
+        ('a0000000-0000-4000-8000-000000000005'::uuid, 2, 14, 0, date '2026-08-01')
+      ) as t(ligne_id, n_local, n_box, n_vide, d0)
   loop
     v_total := cfg.n_local + cfg.n_box + cfg.n_vide;
 
-    -- mk() promotes the line to a controlled, labelled, split one.
     update public.ligne set
       pret_a_produire      = 'Prêt à produire',
       quantite_recue_kg    = quantite_kg,
@@ -362,57 +355,16 @@ begin
         case when v_lieu = 'Au box' then null else v_emplacement end,
         'seed', v_vide_le, v_vide_le
       );
-
-      insert into public.mouvement (date, ref_cbdoo, batch, sachet_id, type, lieu, grammes, qui, col)
-      values (cfg.d0, lg.ref_cbdoo, lg.batch, v_sachet_id,
-              'entrée box', 'box', lg.grammage_sachet, 'Automatique', '96');
-
-      if v_lieu <> 'Au box' then
-        insert into public.mouvement (date, ref_cbdoo, batch, sachet_id, type, lieu, grammes, qui, col)
-        values (cfg.d0 + 1, lg.ref_cbdoo, lg.batch, v_sachet_id,
-                'sortie box', 'box', lg.grammage_sachet, 'LUMECAV', '95');
-
-        insert into public.mouvement (date, ref_cbdoo, batch, sachet_id, type, lieu, grammes, qui, col)
-        values (cfg.d0 + 1, lg.ref_cbdoo, lg.batch, v_sachet_id,
-                'entrée local', 'local', lg.grammage_sachet, 'LUMECAV', '95');
-      end if;
-
-      if v_lieu = 'Vide' then
-        insert into public.mouvement (
-          date, ref_cbdoo, batch, sachet_id, type, lieu, grammes, qui, col, commentaire
-        ) values (
-          v_vide_le, lg.ref_cbdoo, lg.batch, v_sachet_id,
-          'sortie vide', 'local', lg.grammage_sachet, 'LUMECAV', '102', 'historique importé'
-        );
-      end if;
-    end loop;
-
-    -- Sales history: [joursAvantLaDemo, grammes], numbered 31000 + j*7 + index.
-    v_rang := 0;
-    for v_vente in select value from jsonb_array_elements(cfg.ventes) as t(value) loop
-      insert into public.vente (date, num_site, ref_cbdoo, grammes, etat)
-      values (
-        d_demo - (v_vente ->> 0)::integer,
-        (31000 + (v_vente ->> 0)::integer * 7 + v_rang)::text,
-        lg.ref_cbdoo,
-        (v_vente ->> 1)::integer,
-        'enregistrée'
-      );
-      v_rang := v_rang + 1;
     end loop;
   end loop;
 end
 $seed_stock$;
 
--- The last "Oui" answer per stocked Ref. CBDOO, two days before the demo date.
-update public.reference
-   set dernier_oui_le = date '2026-09-13' - 2,
-       dernier_oui_seq = 0
- where ref_cbdoo in ('AMNESIA', 'GELATO', 'TARMAC', 'ZKITTLEZ');
+alter table public.ligne enable trigger ligne_stock_reception;
 
 -- ---------------------------------------------------------------------------
--- 7. The reconditioned small bud bag of TARMAC, nine days before the demo date,
---    and the end-of-bag answer that produced it (steps 101, 102, 105).
+-- 7. The variety small bud bag of TARMAC (sachet spécial 63), filled before J0, and the
+--    end-of-bag answer that filled it (history, before the ledger).
 -- ---------------------------------------------------------------------------
 
 insert into public.sachet (
@@ -422,17 +374,11 @@ insert into public.sachet (
   'En stock local', 'smallbud', timestamptz '2026-09-04 00:00:00+00'
 );
 
-insert into public.mouvement (
-  date, ref_cbdoo, batch, sachet_id, type, lieu, grammes, qui, col, special
-) values (
-  '2026-09-04', 'TARMAC', '140A', 'TARMAC-SB',
-  'entrée small bud', 'local', 180, 'LUMECAV', '105', true
-);
-
 insert into public.fin_de_sachet (
-  ref_cbdoo, batch, sachet_id, date, qui, reponse, small_g, trim_g, attendu_g, ecart_g, sachets
+  ref_cbdoo, batch, sachet_id, date, qui, reponse, small_g, trim_g, attendu_g, ecart_g, sachets, created_at
 ) values (
-  'TARMAC', '140A', '140A-2', '2026-09-04', 'LUMECAV', 'Oui', 180, 12, 200, 8, 2
+  'TARMAC', '140A', '140A-2', '2026-09-04', 'LUMECAV', 'Oui', 180, 12, 200, 8, 2,
+  timestamptz '2026-09-04 00:00:00+00'
 );
 
 update public.reference set option_small_bud = 'créée' where ref_cbdoo = 'TARMAC';
@@ -449,6 +395,67 @@ insert into public.box_composition (box_produit_id, date, par, lignes) values
    '[{"ref_cbdoo":"AMNESIA","grammes":10},
      {"ref_cbdoo":"GELATO","grammes":10},
      {"ref_cbdoo":"ZKITTLEZ","grammes":10}]'::jsonb);
+
+-- ---------------------------------------------------------------------------
+-- 8b. J0 on 2026-09-06, then the week up to the demo date, through the RPCs on the
+--     simulated clock: the LU-13 exports and the SAV webhook as the service role, the Oui
+--     as LUMECAV. Every screen of mockup 06 then has something to show: ventes, one Box
+--     produit exporté, one line waiting for its ID produit WooCommerce, an Annulation, an
+--     Échantillon, a customer return announced, a Oui with small bud and trim, and the
+--     variety's own small bud option sold.
+-- ---------------------------------------------------------------------------
+
+do $seed_v10$
+declare
+  c_service constant text := '{"role":"service_role"}';
+  c_lumecav constant text := '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
+begin
+  perform app.j0_stock(date '2026-09-06', 'Lukasz');
+
+  perform set_config('request.jwt.claims', c_service, true);
+
+  update app.horloge set aujourd_hui = '2026-09-07';
+  perform public.vente_export('48211', '[{"id_woo":"5102","variation_g":20,"quantite":1}]');
+  perform public.vente_export('48212', '[{"id_woo":"5101","variation_g":50,"quantite":2}]');
+
+  update app.horloge set aujourd_hui = '2026-09-08';
+  perform public.vente_export('48213', '[{"id_woo":"5104","variation_g":20,"quantite":1},
+                                         {"id_woo":"5103","variation_g":10,"quantite":2}]');
+  perform public.vente_export('48214', '[{"id_woo":"5101","variation_g":50,"quantite":1}]');
+
+  update app.horloge set aujourd_hui = '2026-09-09';
+  perform public.vente_export('48215', '[{"id_woo":"5101","variation_g":50,"quantite":1},
+                                         {"id_woo":"5104","variation_g":50,"quantite":1}]');
+
+  update app.horloge set aujourd_hui = '2026-09-10';
+  perform public.vente_export('48216', '[{"id_woo":"5120","quantite":1}]');
+  perform public.vente_export('48217', '[{"id_woo":"5102","variation_g":10,"quantite":1}]');
+
+  update app.horloge set aujourd_hui = '2026-09-11';
+  perform public.vente_export('48218', '[{"id_woo":"5101","variation_g":10,"quantite":3}]');
+
+  -- TARMAC: the local bag is finished, Oui. 250 g emptied, 230 g exported since J0: 20 g
+  -- expected, 15 g small bud and 3 g trim weighed, écart 2 g (démarrage).
+  perform set_config('request.jwt.claims', c_lumecav, true);
+  perform public.m_scan_vide('140A-30');
+  perform public.m_repondre_oui('140A-30', 15, 3);
+  perform set_config('request.jwt.claims', c_service, true);
+
+  update app.horloge set aujourd_hui = '2026-09-12';
+  perform public.vente_export('48219', '[{"id_woo":"5103","variation_g":10,"quantite":1}]');
+  perform public.n_sav('Annulation vente', 'ZKITTLEZ', 10, '48219');
+  perform public.n_sav('Échantillon', 'ZKITTLEZ', 5, 'SAV-311');
+  perform public.vente_export('48220', '[{"id_woo":"5199","variation_g":10,"quantite":1}]');
+  perform public.vente_export('48221', '[{"id_woo":"5101","variation_g":5,"quantite":1,"option":"small bud"}]');
+  perform public.n_annoncer_retour('48212');
+
+  update app.horloge set aujourd_hui = '2026-09-13';
+  perform set_config('request.jwt.claims', '', true);
+
+  -- The seed leaves every undo stack empty, as it always has.
+  delete from public.action_log;
+end
+$seed_v10$;
 
 -- ---------------------------------------------------------------------------
 -- 9. The one notification the mockup seeds: step 18, parcel on the way.

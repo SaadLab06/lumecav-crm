@@ -18,7 +18,9 @@ select is(
   from unnest(array['acces', 'avoir', 'box_composition', 'box_produit', 'commande', 'echantillon',
                     'fiche_produit', 'fin_de_sachet', 'fournisseur', 'mouvement', 'nom_propose',
                     'plan_box', 'reception', 'reference', 'sachet', 'tache', 'journal',
-                    'action_log', 'notification', 'vente', 'profil', 'v_stock_ref']) t;
+                    'action_log', 'notification', 'profil', 'mouvement_v58', 'vente_v58',
+                    'vente_exportee', 'instruction_expedition', 'retour_attendu', 'retour_client',
+                    'v_stock', 'v_reachat']) t;
 
 select is(
   (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -63,7 +65,7 @@ select is((select count(*)::int from pg_policies where schemaname = 'storage' an
 select is(
   (select array_agg(p.proname::text order by p.proname) from pg_proc p
     where p.pronamespace = 'app'::regnamespace and has_function_privilege('authenticated', p.oid, 'execute')),
-  array['aujourd_hui', 'fichier_lisible', 'niveau', 'peut_modifier', 'peut_voir', 'role', 'sans_qui_quand', 'signe_mouvement'],
+  array['aujourd_hui', 'fichier_lisible', 'niveau', 'peut_modifier', 'peut_voir', 'role', 'sans_qui_quand'],
   'authenticated n exécute que les fonctions app appelées par les politiques et les vues');
 select is(
   (select count(*)::int from (
@@ -88,7 +90,8 @@ select ok(
          format('index sur %s.%s', t, c))
   from (values ('commande', 'fournisseur_id'), ('reception', 'fournisseur_id'),
                ('ligne', 'nom_propose_id'), ('ligne', 'pesee_rec_id'),
-               ('vente', 'box_produit_id'), ('box_composition', 'box_produit_id'),
+               ('vente_exportee', 'box_produit_id'), ('box_composition', 'box_produit_id'),
+               ('mouvement', 'sachet_id'), ('mouvement', 'ligne_id'),
                ('action_log', 'annule_par')) v(t, c);
 
 select ok((select qual like '%( SELECT auth.uid()%' from pg_policies

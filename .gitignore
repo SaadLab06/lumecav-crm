@@ -5,3 +5,4 @@ dist/
 .omc/
 *.log
 dist/
+deploy/stock-j0.sql
