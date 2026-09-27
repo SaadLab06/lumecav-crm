@@ -1,6 +1,6 @@
 # HANDOFF: LUMECAV CRM, resume here
 
-Last updated 2026-09-26 after wave 12, on branch `master` (pushed to the private repo
+Last updated 2026-09-27 after wave 13, on branch `master` (pushed to the private repo
 SaadLab06/lumecav-crm, branch `main`).
 
 Read this first, then `PLAN.md`. This file is the live status; `PLAN.md` is the contract
@@ -23,19 +23,20 @@ Source-of-truth documents, saved verbatim in `docs/reference/sources/` (checksum
 README; new versions land in `C:\Users\LENOVO\Downloads\` first, copy them in):
 - `phase-a-crm-horizontal-v2-58-2.html`, the behaviour contract, 116 numbered steps
 - `crm-lumecav-maquette-31.html`, the UI contract, 21 screens, 2733 lines
+- `pipeline-stock-v1-10.html` and `crm-stock-maquette-06.html`, the stock contract since
+  wave 13: they win over v2-58 for stock (phases D and E)
 
-Both are very slow to `grep` because single lines run to tens of thousands of characters.
+All are very slow to `grep` because single lines run to tens of thousands of characters.
 Use `sed -n 'START,ENDp'`, never plain `grep`. Verbatim extracts are already pulled out
 under `docs/reference/`; read `docs/reference/README.md` first, it maps every extract line
 back to its original line number and indexes all 38 render functions by screen.
 
-**Lukasz ships new numbered spec versions regularly and has said another fully updated HTML
-is coming.** Confirm you are reading the highest version number present before assuming any
-of this still holds. `docs/changelog.md` tracks what changed between versions.
+Lukasz ships new numbered spec versions from time to time: confirm you are reading the
+highest version number present. `docs/changelog.md` tracks what changed between versions.
 
 ---
 
-## Current state: wave 12 deployed and LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25)
+## Current state: wave 13 deployed and LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25)
 
 | Wave | What | Status |
 |---|---|---|
@@ -53,6 +54,43 @@ of this still holds. `docs/changelog.md` tracks what changed between versions.
 | 10 | Security audit phase 2 (d6616c7), OCR through n8n (b013020), wave 10 (507a305): invoice OCR on C, real clock, go-live script, OCR hardening | done 2026-09-25, deployed, go-live run (backup `/var/backups/lumecav/avant-mise-en-service-2026-09-25-1649.sql.gz`) |
 | 11 | Who-is-next block, real photo and video capture with review, 0722 f_video_fichier, 0723 access closed by default, Drive/WordPress/Slack research, gap list | done 2026-09-26, deployed |
 | 12 | Phone layout, simulation buttons closed on production (0724), next person named in the block, test-data cleanup script | done 2026-09-26, deployed |
+| 13 | Stock switched to the stock pipeline v10 (0725 to 0729): append-only ledger, v_stock / v_reachat, export, SAV, customer returns, J0 tool | done 2026-09-27, deployed (backup `/var/backups/lumecav/avant-migration-2026-09-27-115009.dump.gpg`); **J0 not run yet** |
+
+### Wave 13, 2026-09-27: stock pipeline v10
+
+Plan and every report in `docs/wave13/` (`plan.md` first, then `13.1-sql.md` sections 1 to 9,
+`13.2a-front.md`, `13.2b-tests.md`, `13.2c-j0.md`, the reviews `13.3-*`, `13.4-corrections.md`,
+`13.5-re-revue.md`). The stock pipeline v10 and stock mockup 06 are the contract for stock.
+
+- **One append-only ledger.** `mouvement` (N° 52 to Date 59, forme 53, 13 types each tied to
+  one source). A trigger refuses UPDATE, DELETE and TRUNCATE for every role, the only bypass
+  being `set local app.purge = 'on'` (used by `deploy/nettoyage-test.sql` only). Mistakes are
+  fixed by an inverse row (`inverse_de`). The v2-58 tables are kept as `mouvement_v58` and
+  `vente_v58` (both were empty on the VPS at the switch).
+- **Stock is computed once, in SQL.** `v_stock` (théorique, physique, vendables, écart, alert
+  flags; rows only for holders of L) and `v_reachat`. The front reads them and no longer
+  recomputes stock.
+- **Writers.** Reception: one Réception row per line through a trigger on `ligne` (QC,
+  dispute, name, Corriger and Retour all covered). Sales: `vente_export(commande, lignes)`
+  for the future LU-13 n8n export (service role), unknown WooCommerce IDs wait until Karol
+  pastes the ID (`l_id_woo`). SAV: `n_sav` with an idempotency ticket, Annulation capped at the
+  exported grams, instructions for the future "CRM Expédition". Returns: `f_retour_client` on
+  screen F. End of bag: `fermer_groupe` writes Fin de sachet / Small bud / Trim per column 7,
+  Corriger writes inverse rows. Inventaire is the only manual row.
+- **Locks.** Every ledger write locks its variety; order is always reference, then bags.
+- **Alerts** keep their v2-58 rules on new inputs; nothing fires before J0 or for a variety that
+  never had a bag. Every stock task for Karol also goes to Lukasz (pipeline header rule).
+- **Deploy** now takes an encrypted `pg_dump` before any pending migration on the live
+  database and applies each migration file in one transaction.
+- Gates at deploy: pgTAP 1136 PASS, vitest 564 passed, tsc, lint and build clean. Two
+  review lanes (code, fidelity), a fix wave, and a re-review, all findings closed.
+
+**Next, and only with the user's go (real data): J0.** Lukasz sticks the labels and fills
+"Collées au box" / "Collées au local" in `etiquettes_liste_v2-3.xlsx` (plus the optional
+"Sacs à part" sheet for weighed small bud, trim and remainders). Then follow
+`deploy/stock-j0.md`: dry run, the mandatory pre-J0 listing of unbagged validated lines
+(approved by Lukasz), then the import, which calls `app.j0_stock`. Until J0 the Stock screens
+say "Inventaire J0 pas encore écrit" and no stock alert fires.
 
 ### Wave 12, 2026-09-26
 
@@ -560,9 +598,9 @@ back-button label picks from the matrix, not from a name.
 | **C5** | The retard relance is a no-op after the first task, enforced by the unique index. |
 | **A2** | Role is an authenticated identity, not a dropdown. Six seeded accounts, and a dev-only switcher that re-authenticates. |
 
-Still open, and carried deliberately rather than resolved: **C6**, `stock théorique` versus
-`stock physique` have no stated reconciliation rule and the écart never alerts (LU-19).
-Both numbers are displayed, alerts key off the physical one. That is the spec's gap.
+**C6** is resolved by the stock pipeline v10 (wave 13): écart = théorique minus vendables,
+"ce que personne n'a écrit", shown per variety. The end-of-bag écart is logged without alert
+until LU-19 sets thresholds.
 
 ---
 
@@ -573,9 +611,9 @@ Each renders an `EnAttenteDeLukasz` panel where the decision would go.
 | Code | Missing | Where |
 |---|---|---|
 | LU-06 | Box map, "cartographie du box" | L, M (steps 97, 98, 111) |
-| LU-13 | Order export automation | L (107) |
+| LU-13 | Order export automation: the CRM entry point `vente_export` exists (wave 13); the n8n export that calls it with the service role is missing (see `table-export-etiquettes-lumecav-v1.html`) | L (107) |
 | LU-17 | Pricing logic, owner named "Pépé" | K (87) |
-| LU-18 | Product swap flow | N (101, 103, 104) |
+| LU-18 | Product swap: covered in the CRM by the SAV type Échange (stock v10 column 11); the external "CRM SAV 2.0" and its n8n webhook are missing | N (101, 103, 104) |
 | LU-19 | Shrinkage gap thresholds | M, L (101, 102) |
 | LU-20 | Photo and Drive process | G, H, K (77, 78, 86) |
 

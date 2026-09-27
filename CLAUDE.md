@@ -111,9 +111,9 @@ assuming any is still open.
 | Task | What is missing | Blocks |
 |---|---|---|
 | LU-06 | Box map ("cartographie du box") | Slot assignment and the picking sheet order |
-| LU-13 | Order export automation | The local-stock-shortfall alert |
+| LU-13 | Order export automation (the CRM side, `vente_export`, exists since wave 13) | Sales reaching the ledger, the local-stock-shortfall alert |
 | LU-17 | Pricing logic (owner named as "Pépé", not in the actor list) | Price suggestion and pre-fill |
-| LU-18 | Product swap flow | Swap movements |
+| LU-18 | Product swap flow (CRM side covered by the SAV type Échange since wave 13) | The external CRM SAV and its webhook |
 | LU-19 | Shrinkage gap thresholds | Any alert on theft or weighing error |
 | LU-20 | Photo and Drive process | Moving photos from Drive to WordPress |
 
