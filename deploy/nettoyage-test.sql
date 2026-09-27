@@ -26,7 +26,8 @@
 --   ligne, avoir    every line and credit note of those orders      (cmd_id)
 --   echantillon     every sample row of those parcels               (reception_id)
 --   fiche_produit   the product sheet of each targeted line         (ligne_id)
---   sachet          bags of those lines, and line-less bags carrying one of their batches
+--   sachet          bags of those lines, line-less bags carrying one of their batches, and
+--                   the special small bud / trim bags of a product reference only the test uses
 --   mouvement       stock pipeline v10 ledger rows (0725) of those lines (Réception), of those
 --                   bags, or of a product reference only the test uses (inverse rows go with
 --                   the rows they cancel: same line or bag). The ledger is append-only; the
@@ -259,7 +260,9 @@ begin
   v_refs_test := array(
     select x from unnest(v_refs) x
      where not exists (select 1 from public.ligne l where l.ref_cbdoo = x and not (l.id::text = any(t_ligne)))
-       and not exists (select 1 from public.sachet s where s.ref_cbdoo = x and not (s.id = any(t_sachet)))
+       -- a special bag (small bud / trim of the variety) is the variety's, not a kept product
+       and not exists (select 1 from public.sachet s where s.ref_cbdoo = x and s.special is null
+                          and not (s.id = any(t_sachet)))
        and not exists (select 1 from public.vente_v58 v where v.ref_cbdoo = x)
        and not exists (select 1 from public.vente_exportee v where v.ref_cbdoo = x)
        -- a sale, a SAV case, a customer return or an inventory is not test data
@@ -276,6 +279,10 @@ begin
       array_to_string(v_refs_test, ', '), array_to_string(v_refs_att, ', ');
   end if;
   t_reference := array(select ref_cbdoo from public.reference where ref_cbdoo = any(v_refs_test) order by 1);
+  -- The special bags of a test-only variety go with it (they have no line and no batch).
+  t_sachet := array(select id from public.sachet
+                     where id = any(t_sachet) or (special is not null and ref_cbdoo = any(v_refs_test))
+                     order by id);
   t_mouvement := array(select n::text from public.mouvement
                         where ligne_id::text = any(t_ligne) or sachet_id = any(t_sachet)
                            or (source = 'Scan' and reference = any(t_sachet))

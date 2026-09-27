@@ -65,7 +65,7 @@ select is((select count(*)::int from pg_policies where schemaname = 'storage' an
 select is(
   (select array_agg(p.proname::text order by p.proname) from pg_proc p
     where p.pronamespace = 'app'::regnamespace and has_function_privilege('authenticated', p.oid, 'execute')),
-  array['aujourd_hui', 'fichier_lisible', 'niveau', 'peut_modifier', 'peut_voir', 'role', 'sans_qui_quand'],
+  array['aujourd_hui', 'categorie_ref', 'fichier_lisible', 'niveau', 'peut_modifier', 'peut_voir', 'role', 'sans_qui_quand', 'transit_ref'],
   'authenticated n exécute que les fonctions app appelées par les politiques et les vues');
 select is(
   (select count(*)::int from (

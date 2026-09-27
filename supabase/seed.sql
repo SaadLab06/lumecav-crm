@@ -397,8 +397,8 @@ insert into public.box_composition (box_produit_id, date, par, lignes) values
      {"ref_cbdoo":"ZKITTLEZ","grammes":10}]'::jsonb);
 
 -- ---------------------------------------------------------------------------
--- 8b. J0 on 2026-09-06, then the week up to the demo date, through the RPCs on the
---     simulated clock: the LU-13 exports and the SAV webhook as the service role, the Oui
+-- 8b. J0 on 2026-08-31, then the days up to the demo date, through the RPCs on the
+--     simulated clock (the 31 August exports give Réachat a "last month" to read): the LU-13 exports and the SAV webhook as the service role, the Oui
 --     as LUMECAV. Every screen of mockup 06 then has something to show: ventes, one Box
 --     produit exporté, one line waiting for its ID produit WooCommerce, an Annulation, an
 --     Échantillon, a customer return announced, a Oui with small bud and trim, and the
@@ -410,9 +410,14 @@ declare
   c_service constant text := '{"role":"service_role"}';
   c_lumecav constant text := '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
 begin
-  perform app.j0_stock(date '2026-09-06', 'Lukasz');
+  update app.horloge set aujourd_hui = '2026-08-31';
+  perform app.j0_stock(date '2026-08-31', 'Lukasz');
 
   perform set_config('request.jwt.claims', c_service, true);
+
+  perform public.vente_export('48201', '[{"id_woo":"5102","variation_g":20,"quantite":5}]');
+  perform public.vente_export('48202', '[{"id_woo":"5104","variation_g":50,"quantite":2}]');
+  perform public.vente_export('48203', '[{"id_woo":"5103","variation_g":10,"quantite":3}]');
 
   update app.horloge set aujourd_hui = '2026-09-07';
   perform public.vente_export('48211', '[{"id_woo":"5102","variation_g":20,"quantite":1}]');
