@@ -114,7 +114,11 @@ What each gap id now does:
   Admin. Self-service reset by email stays deferred (real addresses and SMTP).
 - **P1-6 TOTP mandatory for Lukasz and Admin.** `app.mfa_obligatoire(role)` (S modifier, or B
   and C modifier): enrolment, then the code at every sign-in, in panels that close only by
-  signing out. Enforced by the client; the server keeps its aal2 gates.
+  signing out. Enforced by the client; the server keeps its aal2 gates. **Switched off on
+  2026-09-29 by the user's decision (0744, applied on the VPS by the user the same day):**
+  `app.reglage_2fa.obligatoire` defaults to false, so nobody is forced at sign-in; sensitive
+  actions still ask for the code as before wave 14. Back on with
+  `update app.reglage_2fa set obligatoire = true;`.
 - **P1-7 watchdog.** `deploy/veille/lumecav-veille.sh` every 10 minutes (minute 7, 17 ... 57),
   14 checks (disk, the three backups, containers, site, certificate, daily jobs, OCR webhook,
   2FA, drill, laptop pull, Slack drain, sales export), shown to Admin at aal2 in a band under

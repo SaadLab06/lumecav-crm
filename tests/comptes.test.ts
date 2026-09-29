@@ -683,7 +683,13 @@ let admin2: { jeton: string; secret: string; facteurId: string } | null = null;
  */
 let facteursAvant = '[]';
 
+/** 0744: mandatory 2FA is a switch, off by default. This file tests the rule, so it turns the
+ * switch on for its own run and puts back whatever it found. */
+let obligatoireAvant = 'f';
+
 beforeAll(async () => {
+  obligatoireAvant = psql('select obligatoire from app.reglage_2fa;').trim() || 'f';
+  psql('update app.reglage_2fa set obligatoire = true;');
   facteursAvant = psql(`select coalesce(json_agg(f), '[]'::json) from auth.mfa_factors f
                          where f.user_id in ('${COMPTE.Admin.uid}', '${COMPTE.Jay.uid}');`).trim();
   await supprimerFacteurs(COMPTE.Admin.uid);
@@ -695,6 +701,7 @@ beforeAll(async () => {
 }, LENT);
 
 afterAll(async () => {
+  psql(`update app.reglage_2fa set obligatoire = ${obligatoireAvant === 't'};`);
   await supprimerFacteurs(COMPTE.Admin.uid);
   await supprimerFacteurs(COMPTE.Jay.uid);
   // Jay back to the seed's password, no pending request, and the rows this file wrote gone.

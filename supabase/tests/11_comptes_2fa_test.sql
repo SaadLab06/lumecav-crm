@@ -43,6 +43,14 @@ create temp table depart as
 
 /* ---------- who must use a second factor ---------- */
 
+-- 0744: the rule is behind a switch, off by default. Off, nobody is forced, not even the
+-- roles the matrix names; the rest of this file runs with it on.
+select is((select obligatoire from app.reglage_2fa), false, '0744 : la 2FA obligatoire est coupée par défaut');
+select is(app.mfa_obligatoire(r.role::public.role_app), false,
+          format('interrupteur coupé : mfa_obligatoire(%s) = false', r.role))
+  from (values ('Admin'), ('Lukasz'), ('Karol')) r(role);
+update app.reglage_2fa set obligatoire = true;
+
 select is(app.mfa_obligatoire(r.role::public.role_app), r.attendu,
           format('mfa_obligatoire(%s) = %s avec la matrice du seed', r.role, r.attendu))
   from (values ('Admin', true), ('Lukasz', true), ('Karol', false), ('LUMECAV', false),
