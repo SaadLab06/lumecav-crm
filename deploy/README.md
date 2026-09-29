@@ -34,7 +34,7 @@ ssh root@72.62.233.218 'bash -s' < deploy/inventory.sh
 
 ## 1. Deploy
 
-### Default (sslip.io, no custom domain needed)
+### Default (lume33.cloud)
 
 From the repo root, in Git Bash:
 
@@ -42,12 +42,12 @@ From the repo root, in Git Bash:
 bash deploy/deploy.sh root@72.62.233.218
 ```
 
-This deploys to `https://72-62-233-218.sslip.io` (public wildcard DNS that resolves to
-the VPS IP, so Caddy gets a real Let's Encrypt certificate via HTTP-01 with no domain
-purchase required). It replaces the old `http://72.62.233.218` address, which no longer
-serves the app; the move logs everyone out once (browser storage is per origin).
+This deploys to `https://lume33.cloud` (A record `@` -> 72.62.233.218 at Hostinger; Caddy
+gets a Let's Encrypt certificate via HTTP-01). Until 2026-09-29 the app was at
+`https://72-62-233-218.sslip.io`, which no longer serves it; each move logs everyone out once
+(browser storage is per origin).
 
-### With a real domain
+### With another domain
 
 Point the domain at 72.62.233.218, then:
 
@@ -56,7 +56,7 @@ LUMECAV_HOST=crm.example.com bash deploy/deploy.sh root@72.62.233.218
 ```
 
 **Note:** changing the hostname logs every user out once (browser storage is per origin).
-Old `https://72-62-233-218.sslip.io` bookmarks must be replaced.
+Old bookmarks must be replaced.
 
 ---
 
@@ -78,7 +78,7 @@ Get the accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt`
 Caddy obtains a Let's Encrypt certificate automatically once it starts. The app is served
 over HTTPS with:
 
-- **HSTS** (1 year, no preload because sslip.io is not our domain)
+- **HSTS** (1 year, no preload: the list is hard to leave and the domain is new)
 - **X-Content-Type-Options: nosniff**
 - **X-Frame-Options: DENY**
 - **Referrer-Policy: strict-origin-when-cross-origin**
@@ -299,7 +299,7 @@ Check that the override reached the containers (neither command prints the secre
 ssh root@72.62.233.218 "grep -n '^COMPOSE_FILE' /opt/lumecav/supabase/.env"
 # Expected: COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml (plus any other override)
 ssh root@72.62.233.218 "docker exec supabase-auth printenv GOTRUE_PASSWORD_MIN_LENGTH; docker exec supabase-edge-functions printenv N8N_LECTURE_URL SITE_URL"
-# Expected: 12, then http://n8n:5678/webhook/lumecav/lecture, then https://72-62-233-218.sslip.io
+# Expected: 12, then http://n8n:5678/webhook/lumecav/lecture, then https://lume33.cloud
 ```
 
 **Step 3b: Lukasz and Admin enroll TOTP immediately** (F5)
@@ -328,7 +328,7 @@ curl -s -X POST http://localhost:8000/auth/v1/factors \
 
 ```bash
 # Certificate issued and valid:
-curl -I https://72-62-233-218.sslip.io/
+curl -I https://lume33.cloud/
 # Expected: HTTP/2 200, Strict-Transport-Security, X-Frame-Options, Content-Security-Policy headers.
 ```
 
@@ -360,4 +360,4 @@ gpg --decrypt ~/LumecavBackups/$(date +%F).dump.gpg | pg_restore --list | head -
 
 **Step 8: update bookmarks**
 
-Replace any saved `http://72.62.233.218` bookmarks with `https://72-62-233-218.sslip.io`.
+Replace any saved `http://72.62.233.218` bookmarks with `https://lume33.cloud`.

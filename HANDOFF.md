@@ -36,7 +36,7 @@ highest version number present. `docs/changelog.md` tracks what changed between 
 
 ---
 
-## Current state: wave 14 deployed and LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25, test data removed 2026-09-28)
+## Current state: wave 14 deployed and LIVE at https://lume33.cloud (domain since 2026-09-29, sslip.io before; real date, demo data purged 2026-09-25, test data removed 2026-09-28)
 
 | Wave | What | Status |
 |---|---|---|
@@ -717,7 +717,7 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 | # | Work | Blocked on |
 |---|---|---|
 | 1 | **Wave 14 switch-ons**: steps 4 and 8 to 10 of "Deploying wave 14, in order" above (TOTP enrolments, Slack, WooCommerce key, page checks, Zebra settings, retiring `/root/lumecav-comptes.txt`) | Admin and Lukasz (TOTP), Lukasz (accounts, decisions), the user (laptop task) |
-| 2 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `72-62-233-218.sslip.io`). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens` and, from wave 14, `lumecav_purge_historique`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` (to retire, see wave 14 step 10) | nothing |
+| 2 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `lume33.cloud` since 2026-09-29). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens` and, from wave 14, `lumecav_purge_historique`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` (to retire, see wave 14 step 10) | nothing |
 | 3 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real); test data removed 2026-09-28. From wave 14 Admin and Lukasz must enrol TOTP at sign-in (none had a factor on 2026-09-28). Encrypted off-box backups live since 2026-09-25: GPG key `lumecav-backup@local` on the laptop (`~/.lumecav-backup`, private key exported to `lumecav-backup-sec.asc` there, no passphrase yet), public key at `/etc/lumecav/backup-pubkey.asc`, task `LumecavBackupPull` (disabled by hand; re-register with the wave 14 `setup-laptop.ps1`) pulls into `~/LumecavBackups`. Restore with the VPS pg_restore (the dump is PG 17 format; the local stack is older). Still open: a real domain (later, owner decision), the key passphrase and its offline copy | the user, the owner |
 | 4 | Switch on what wave 14 built and left off: Slack, the WooCommerce ID lookup, the sales export (after J0), the page checks (wave 14, deploy step 8) | Lukasz (accounts, key, answers) |
 | 5 | J0: the filled sheet and Lukasz's go, then `deploy/stock-j0.md` | Lukasz |

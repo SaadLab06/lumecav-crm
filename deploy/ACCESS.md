@@ -7,7 +7,7 @@ commands below fetch it.
 
 | What | Where | Login |
 |---|---|---|
-| **CRM** (the app) | https://72-62-233-218.sslip.io | the six accounts, see below |
+| **CRM** (the app) | https://lume33.cloud | the six accounts, see below |
 | **Supabase Studio** (tables, SQL editor, auth users, storage) | http://localhost:8000 through the tunnel | `lumecav` + dashboard password |
 | **Postgres** (psql, DBeaver, TablePlus) | `localhost:5433` through the tunnel | user `postgres.lumecav`, db `postgres` |
 | **n8n** (automations) | http://localhost:15678 through the tunnel | the owner account you create on first visit |
@@ -15,12 +15,10 @@ commands below fetch it.
 | **VPS** | `ssh root@72.62.233.218` | laptop key `~/.ssh/lumecav_vps` |
 | **Hostinger panel** (reboot, snapshots, OS) | https://hpanel.hostinger.com | your Hostinger account |
 
-The CRM URL uses [sslip.io](https://sslip.io) (public wildcard DNS mapping
-`72-62-233-218.sslip.io` to the IP), which gives Caddy a real Let's Encrypt certificate
-without a custom domain. When a domain is available: `LUMECAV_HOST=crm.example.com bash
-deploy/deploy.sh root@72.62.233.218`. Changing the origin logs every user out once. The CRM
-used to be at `http://72.62.233.218`: that address no longer serves it, and the move to the
-sslip.io address logged everyone out once.
+The CRM lives at `https://lume33.cloud` since 2026-09-29 (domain bought at Hostinger, A
+record `@` -> 72.62.233.218, Caddy's Let's Encrypt certificate). Before that it was
+`https://72-62-233-218.sslip.io`, and before that `http://72.62.233.218`: neither serves it
+any more. Changing the origin logs every user out once (browser storage is per origin).
 
 Studio, Postgres and n8n are deliberately not on the internet: only ports 22, 80 and 443 are open.
 Reach them through an SSH tunnel, left open in its own terminal while you work. n8n uses local port 15678, not 5678, because

@@ -22,7 +22,7 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 CAPTURES = os.path.join(ICI, "captures")
 SORTIE = os.path.join(ICI, "Guide-premiere-reception.docx")
 
-LIEN = "https://72-62-233-218.sslip.io"
+LIEN = "https://lume33.cloud"
 LARGEUR_MAX_CM = 16.0
 # Captures are taken at pixelRatio 1.5 from a 1280 px wide window. A 1045 CSS px wide screen
 # area maps to the full 16 cm, so every screenshot keeps the same text size on the page.
