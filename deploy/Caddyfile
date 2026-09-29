@@ -1,16 +1,16 @@
 # Site address comes from the LUMECAV_HOST environment variable.
-# Default: 72-62-233-218.sslip.io (public DNS resolving to 72.62.233.218 via sslip.io).
+# Default: lume33.cloud (A record @ -> 72.62.233.218 at Hostinger, since 2026-09-29).
 # Caddy fetches and renews the Let's Encrypt certificate via HTTP-01 automatically.
 # To switch to a real domain later: set LUMECAV_HOST=crm.example.com when starting
 # the Caddy container (one-line change in remote-install.sh).
 # NOTE: changing the origin logs every user out once (browser storage is per origin).
 # Old http://72.62.233.218 bookmarks must be replaced.
-{$LUMECAV_HOST:72-62-233-218.sslip.io} {
+{$LUMECAV_HOST:lume33.cloud} {
 	encode gzip
 
 	header {
 		# HSTS: browsers must use HTTPS for 1 year.
-		# No 'preload' because sslip.io is not owned by us (cannot opt out of preload list).
+		# No 'preload': the preload list is hard to leave, and the domain is still new (2026-09-29).
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY

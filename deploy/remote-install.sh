@@ -9,9 +9,9 @@ ROOT=/opt/lumecav
 REL=$ROOT/release
 SB=$ROOT/supabase
 # LUMECAV_HOST is the single hostname variable for TLS, the app URL, and security headers.
-# Default: sslip.io address resolves to the IP via public wildcard DNS (no domain needed).
+# Default: lume33.cloud (A record @ -> 72.62.233.218). Before 2026-09-29: 72-62-233-218.sslip.io.
 # To switch to a real domain: export LUMECAV_HOST=crm.example.com before calling this script.
-LUMECAV_HOST="${LUMECAV_HOST:-72-62-233-218.sslip.io}"
+LUMECAV_HOST="${LUMECAV_HOST:-lume33.cloud}"
 PUBLIC_URL="https://${LUMECAV_HOST}"
 
 log() { printf '\n== %s\n' "$*"; }

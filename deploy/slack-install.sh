@@ -206,7 +206,7 @@ cat <<'TXT'
 --    message. La mise en service abandonne l'arriéré (défaut choisi pour la vague 14) et
 --    renvoie son nombre ; ce qui arrive ensuite sur les quatre canaux attend leur ajout.
 insert into app.slack_canal (canal, channel_id) values ('#essai', 'C...');
-select app.slack_activer('https://72-62-233-218.sslip.io');
+select app.slack_activer('https://lume33.cloud');
 insert into public.notification (col, canal, titre, lignes)
 values ('0', '#essai', 'Essai Slack', array['Message de test du CRM, à ignorer']);
 -- Une à deux minutes plus tard : sent_at et slack_ts remplis, tentatives = 1, erreur vide,

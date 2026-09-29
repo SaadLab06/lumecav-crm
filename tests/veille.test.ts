@@ -458,7 +458,7 @@ echo "STDIN<<"; cat /tmp/traces/docker.stdin; echo ">>"`;
       expect(lignes('CURLCFG')).toEqual([`url = "${WEBHOOK}"`, `url = "${WEBHOOK}"`]);
       const slack = lignes('SLACK').map((b) => (JSON.parse(b) as { text: string }).text);
       expect(slack).toHaveLength(2);
-      expect(slack[0]).toMatch(/^\[LUMECAV 72-62-233-218\.sslip\.io\] veille du serveur\nALERTE sauvegarde_db : /);
+      expect(slack[0]).toMatch(/^\[LUMECAV lume33\.cloud\] veille du serveur\nALERTE sauvegarde_db : /);
       expect(slack[1]).toMatch(/\nRETOUR A LA NORMALE sauvegarde_db : /);
       const argv = [...lignes('CURLARGV'), ...syslog, ...bloc('DOCKER')].join('\n');
       expect(argv).not.toContain('SECRETWEBHOOK');

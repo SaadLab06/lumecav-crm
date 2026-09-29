@@ -217,6 +217,6 @@ describe('deploy/slack-install.sh : accordé au workflow', () => {
     // No secret value is ever expanded into echo, printf or a command line argument.
     expect(execute).not.toMatch(/(echo|printf)[^\n]*\$\{?(JETON|ANON|secret|jeton)\b/);
     expect(execute).not.toMatch(/-e\s+\w+=\$/);
-    expect(installeur).toContain("select app.slack_activer('https://72-62-233-218.sslip.io');");
+    expect(installeur).toContain("select app.slack_activer('https://lume33.cloud');");
   });
 });

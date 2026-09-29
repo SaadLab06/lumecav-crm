@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Runs on the laptop (Git Bash). Needs key-based SSH to the VPS; see deploy/README.md.
-# Default invocation (sslip.io TLS, no custom domain):
+# Default invocation (https://lume33.cloud since 2026-09-29; sslip.io before):
 #   bash deploy/deploy.sh root@72.62.233.218
 # With a real domain:
 #   LUMECAV_HOST=crm.example.com bash deploy/deploy.sh root@72.62.233.218
 set -euo pipefail
 HOST="${1:?usage: deploy.sh user@host [lumecav_host]}"
-LUMECAV_HOST="${LUMECAV_HOST:-${2:-72-62-233-218.sslip.io}}"
+LUMECAV_HOST="${LUMECAV_HOST:-${2:-lume33.cloud}}"
 PUBLIC_URL="https://${LUMECAV_HOST}"
 cd "$(dirname "$0")/.."
 

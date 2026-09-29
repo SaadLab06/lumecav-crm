@@ -40,7 +40,7 @@ CONF=${LUMECAV_VEILLE_CONF:-/etc/lumecav/veille.env}
 # shellcheck disable=SC1090
 [ -r "$CONF" ] && . "$CONF"
 
-: "${LUMECAV_HOST:=72-62-233-218.sslip.io}"
+: "${LUMECAV_HOST:=lume33.cloud}"
 : "${LUMECAV_DB:=supabase-db}"
 : "${LUMECAV_BACKUP_DIR:=/var/backups/lumecav}"
 : "${LUMECAV_ENV_FILE:=/opt/lumecav/supabase/.env}"
