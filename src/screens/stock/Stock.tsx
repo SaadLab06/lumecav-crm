@@ -111,7 +111,7 @@ export default function Stock({ embedded }: ScreenProps) {
     );
   }
 
-  if (ref) return <VueReference ref={ref} onRetour={() => setParams({})} />;
+  if (ref) return <VueReference refCbdoo={ref} onRetour={() => setParams({})} />;
   if (batch) return <VueBatch ligneId={batch} onRetour={() => setParams({})} />;
 
   const dern = (stock ?? []).filter((v) => v.derniersSachets || v.enRupture);
@@ -1011,7 +1011,9 @@ function OngletPlan() {
 
 /* ---------- variety page (mockup `renderRef`) ---------- */
 
-function VueReference({ ref, onRetour }: { ref: string; onRetour: () => void }) {
+// `ref` is reserved by React: a prop of that name never reaches the component and a string
+// ref on a function component throws, so the Réf. CBDOO travels as `refCbdoo`.
+function VueReference({ refCbdoo: ref, onRetour }: { refCbdoo: string; onRetour: () => void }) {
   const { peutModifier } = useAcces();
   const { data: stock, isPending } = useStock();
   const references = useReferences();

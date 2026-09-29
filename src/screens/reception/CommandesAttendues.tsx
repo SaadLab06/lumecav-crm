@@ -132,7 +132,9 @@ function Relier({ recId, embedded }: { recId: string } & ScreenProps) {
   const { data: fournisseurs } = useFournisseursR();
   const [fournId, setFournId] = useState<string | null>(null);
   const [cmdChoisie, setCmdChoisie] = useState<string | null>(null);
-  const { data: commandes } = useCommandesPourFournisseur(fournId);
+  // The supplier read from the label counts until someone picks another one; querying only the
+  // picked one left the list empty for a label-read supplier.
+  const { data: commandes } = useCommandesPourFournisseur(fournId ?? recData?.reception?.fournisseur_id ?? null);
   const relier = useRelier();
   const aucuneCommande = useAucuneCommande();
 
