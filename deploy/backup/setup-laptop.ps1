@@ -16,7 +16,9 @@
     4. Prints the one scp command needed to deploy the public key to the VPS.
     5. Registers a Windows Scheduled Task that runs pull-backups.ps1 daily at
        06:00 (after both the 03:30 UTC CRM and 03:40 UTC n8n cron jobs) and at
-       every logon in case the machine was off at 06:00.
+       every logon in case the machine was off at 06:00. It runs in the background
+       (S4U logon, hidden), so no window opens, and copies only new files.
+       Re-running this script re-registers the task the same way (-Force).
 
     IMPORTANT: the private key must be backed up separately.
     Run: gpg --export-secret-keys --armor lumecav-backup@local > lumecav-backup-sec.asc
@@ -147,15 +149,21 @@ Write-Host ""
 Write-Host "CRM backup runs at 03:30 UTC; n8n backup runs at 03:40 UTC." -ForegroundColor Cyan
 Write-Host "After 03:40 UTC verify both archives are encrypted:" -ForegroundColor Cyan
 Write-Host "  ssh root@72.62.233.218 'ls -lh /var/backups/lumecav/'"
-Write-Host "  # Expected: YYYY-MM-DD.dump.gpg, YYYY-MM-DD-storage.tar.gpg, n8n-YYYY-MM-DD.tgz.gpg"
+Write-Host "  # Expected: YYYY-MM-DD.dump.gpg, YYYY-MM-DD-stockage.manifeste.gpg, stockage/ (one .tar.gpg per file), n8n-YYYY-MM-DD.tgz.gpg"
 Write-Host "================================================================" -ForegroundColor Cyan
 Write-Host ""
 
 # Register the scheduled task.
 Write-Host "Registering scheduled task 'LumecavBackupPull'..." -ForegroundColor Cyan
 
+# No window, ever (wave 14): the task runs as this user through an S4U logon, "whether the
+# user is logged on or not" with no password stored, so Windows starts it in the background
+# session where nothing can appear on screen. -WindowStyle Hidden covers a manual
+# Start-ScheduledTask as well. pull-backups.ps1 asks nothing (BatchMode ssh and sftp) and
+# logs to ~/LumecavBackups/pull.log.
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-              -Argument "-NonInteractive -ExecutionPolicy Bypass -File `"$PullScript`""
+              -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PullScript`""
+$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Highest
 # Daily at 06:00 local time. Both VPS cron jobs finish by 03:40 UTC; 06:00 local
 # provides enough margin for timezones at UTC+2 and later, and also for UTC+0/+1
 # once you factor in job completion time.
@@ -173,9 +181,10 @@ Register-ScheduledTask `
     -Action     $action `
     -Trigger    @($trigger1, $trigger2) `
     -Settings   $settings `
-    -RunLevel   Highest `
-    -Description 'Pull encrypted LUMECAV CRM and n8n backups from the VPS to this machine.' `
+    -Principal  $principal `
+    -Description 'Pull new encrypted LUMECAV CRM and n8n backups from the VPS to this machine (background, no window).' `
     -Force | Out-Null
 
-Write-Host "Scheduled task registered. It will run today at 06:00 and at every logon." -ForegroundColor Green
-Write-Host "Run it now to test: Start-ScheduledTask -TaskName LumecavBackupPull"
+Write-Host "Scheduled task registered (background, no window). It will run today at 06:00 and at every logon." -ForegroundColor Green
+Write-Host "Run it now to test: Start-ScheduledTask -TaskName LumecavBackupPull ; then read $env:USERPROFILE\LumecavBackups\pull.log"
+Write-Host "Once a month, by hand (asks for the key passphrase): powershell -File `"$PullScript`" -Verifier"

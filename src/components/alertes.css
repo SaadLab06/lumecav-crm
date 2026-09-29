@@ -1,0 +1,23 @@
+/*
+ * The server alert band under the top bar (wave 14, src/components/AlertesServeur.tsx).
+ * Built from the tokens in src/index.css and adding no colour: orange is the app's
+ * "something is wrong" colour (disputes, litiges), and `--auto` the red it already uses for
+ * errors, here for a critical alert only. `flex: none` because body is a flex column whose
+ * #layout takes the remaining height.
+ */
+#alertes-serveur { flex: none; background: var(--orange-bg); border-bottom: 1px solid var(--orange); padding: 6px 16px; font-size: 12.5px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px }
+#alertes-serveur.critique { border-bottom-color: var(--auto) }
+#alertes-serveur .as-titre { color: var(--orange); font-weight: 800 }
+#alertes-serveur.critique .as-titre { color: var(--auto) }
+#alertes-serveur ul { list-style: none; display: flex; flex-direction: column; gap: 2px; flex: 1 1 320px; min-width: 0 }
+#alertes-serveur li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px }
+#alertes-serveur .as-etat { font-size: 11px; font-weight: 700; color: var(--orange); border: 1px solid var(--orange); border-radius: 4px; padding: 0 6px }
+#alertes-serveur li.critique .as-etat { color: var(--auto); border-color: var(--auto) }
+#alertes-serveur .as-quoi { font-weight: 700 }
+#alertes-serveur .as-detail { color: var(--ink); overflow-wrap: anywhere }
+#alertes-serveur .as-depuis { color: var(--muted) }
+
+/* Phone (the app's one breakpoint, src/index.css and src/components/medias.css). */
+@media (max-width: 760px) {
+  #alertes-serveur { padding: 6px 12px }
+}

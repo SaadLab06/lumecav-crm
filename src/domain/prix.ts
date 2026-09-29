@@ -270,3 +270,38 @@ export function joursDepuisStatut(fiche: FicheStatutDepuis, today: string): numb
   const b = Date.parse(fiche.statut_depuis + 'T00:00:00Z');
   return Math.round((a - b) / 86_400_000);
 }
+
+/* ---------- step 8, the last known purchase price, wave 14 P3-3 (a) ---------- */
+
+/** One `commande.comparaisons.prix` item. `dernier` exists only on orders validated since 0734. */
+export interface ComparaisonPrix {
+  ligne_id: string;
+  ref: string;
+  prix: number | null;
+  dernier?: number | null;
+  res: string;
+}
+
+/**
+ * What the "dernier Prix d'achat / g connu" cell prints for one comparisons item.
+ * Since migration 0734 the Valider des lignes click freezes `dernier` in the item, the
+ * mockup's `calcComparaisons`: that frozen value wins, `null` meaning never bought, and a
+ * later correction of an old purchase no longer changes what the verification was based on.
+ * An order validated before 0734 has no `dernier` key: `derniers` (the old re-derivation,
+ * `useDerniersPrix`) answers for it, `undefined` while it loads.
+ *
+ * `undefined` = nothing to print yet; `{ prix: null }` = "jamais acheté".
+ */
+export function dernierPrixConnu(
+  item: ComparaisonPrix,
+  derniers: Readonly<Record<string, number | null>> | undefined,
+): { prix: number | null } | undefined {
+  if (Object.prototype.hasOwnProperty.call(item, 'dernier')) return { prix: item.dernier ?? null };
+  if (derniers === undefined) return undefined;
+  return { prix: derniers[item.ref] ?? null };
+}
+
+/** True when some item predates 0734 and needs the old re-derivation. */
+export function comparaisonsSansDernier(items: readonly ComparaisonPrix[]): boolean {
+  return items.some((p) => !Object.prototype.hasOwnProperty.call(p, 'dernier'));
+}

@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAcces } from '@/lib/acces';
 import { useSession } from '@/lib/session';
+import { AlertesServeur } from './AlertesServeur';
 import { cheminDe } from './ecrans';
 import { MfaPortail } from './MfaPortail';
 import { Nav } from './Nav';
@@ -20,11 +21,16 @@ export function AuthGate() {
   return <Outlet />;
 }
 
-/** `#top` + `#layout` + `#main > #screen`, the mockup's shell. */
+/**
+ * `#top` + `#layout` + `#main > #screen`, the mockup's shell. Between the top bar and the
+ * layout, the server alert band (wave 14), which renders nothing unless the connected person
+ * may modify screen S and the watchdog reported something open.
+ */
 export function Layout() {
   return (
     <>
       <TopBar />
+      <AlertesServeur />
       <div id="layout">
         <Nav />
         <main id="main">

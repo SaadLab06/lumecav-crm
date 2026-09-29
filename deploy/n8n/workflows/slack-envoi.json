@@ -1,0 +1,109 @@
+{
+  "id": "LumecavSlackEnvo",
+  "name": "LUMECAV · Envoi Slack (notifications du CRM)",
+  "active": false,
+  "settings": { "executionOrder": "v1", "saveDataSuccessExecution": "none", "saveDataErrorExecution": "all" },
+  "nodes": [
+    {
+      "id": "3c9e5a10-7d2b-4f0e-9a61-000000000001",
+      "name": "Chaque minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 1 }] }
+      }
+    },
+    {
+      "id": "3c9e5a10-7d2b-4f0e-9a61-000000000002",
+      "name": "Réserver",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "notes": "public.notif_reserver (migration 0730): up to 20 queued messages, oldest first, already rendered for Slack and leased for 5 minutes. Empty while Slack is off.",
+      "parameters": {
+        "method": "POST",
+        "url": "http://kong:8000/rest/v1/rpc/notif_reserver",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"p_max\": 20}",
+        "options": { "timeout": 20000 }
+      },
+      "credentials": { "httpCustomAuth": { "id": "LumecavNotifApi1", "name": "lumecav-notif-api" } }
+    },
+    {
+      "id": "3c9e5a10-7d2b-4f0e-9a61-000000000003",
+      "name": "À envoyer ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [480, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3c9e5a10-7d2b-4f0e-9a61-000000000004",
+      "name": "Slack chat.postMessage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, -100],
+      "onError": "continueRegularOutput",
+      "notes": "One message every 1.1 s (Slack allows about one per second per channel). Slack answers HTTP 200 with ok false on errors, so Marquer reads ok itself.",
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "slackApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $json.channel, text: $json.texte, thread_ts: $json.thread_ts || undefined, unfurl_links: false, unfurl_media: false }) }}",
+        "options": {
+          "batching": { "batch": { "batchSize": 1, "batchInterval": 1100 } },
+          "response": { "response": { "neverError": true } },
+          "timeout": 20000
+        }
+      },
+      "credentials": { "slackApi": { "id": "LumecavSlackBot1", "name": "slack-bot" } }
+    },
+    {
+      "id": "3c9e5a10-7d2b-4f0e-9a61-000000000005",
+      "name": "Marquer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, -100],
+      "notes": "public.notif_marquer (migration 0730): sent, retried later (with backoff) or given up after 8 tries.",
+      "parameters": {
+        "method": "POST",
+        "url": "http://kong:8000/rest/v1/rpc/notif_marquer",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_id: $('Réserver').item.json.id, p_ok: $json.ok === true, p_ts: $json.ok === true ? String($json.ts ?? '') : null, p_channel: $json.ok === true ? String($json.channel ?? '') : null, p_erreur: $json.ok === true ? null : (typeof $json.error === 'string' ? $json.error : 'http : ' + String($json.error?.message ?? JSON.stringify($json.error ?? $json)).slice(0, 300)) }) }}",
+        "options": { "timeout": 20000 }
+      },
+      "credentials": { "httpCustomAuth": { "id": "LumecavNotifApi1", "name": "lumecav-notif-api" } }
+    }
+  ],
+  "connections": {
+    "Chaque minute": { "main": [[{ "node": "Réserver", "type": "main", "index": 0 }]] },
+    "Réserver": { "main": [[{ "node": "À envoyer ?", "type": "main", "index": 0 }]] },
+    "À envoyer ?": { "main": [[{ "node": "Slack chat.postMessage", "type": "main", "index": 0 }], []] },
+    "Slack chat.postMessage": { "main": [[{ "node": "Marquer", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {}
+}

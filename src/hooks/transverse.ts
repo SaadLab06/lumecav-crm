@@ -299,6 +299,9 @@ export function useParcoursListe(role: Role | undefined) {
   return useQuery({
     queryKey: [...CLE_PARCOURS_LISTE, role ?? ''],
     enabled: Boolean(role),
+    // P1-4: the Nav A and U badges catch up when the tab regains focus. No interval: this
+    // one goes through the parcours Edge Function.
+    refetchOnWindowFocus: 'always',
     queryFn: async (): Promise<ListeParcours> => {
       return viaFonction<ListeParcours>({ liste: true }, role, async () => {
         const aujourdhui = await dateDuJour();
@@ -468,11 +471,22 @@ export interface TacheCarte extends Tache {
   court: string;
 }
 
+/**
+ * docs/gaps.md P1-4: a task somebody else creates reaches Mon poste and the Nav badge
+ * without a reload. Polling, not Realtime (PLAN.md R9): TanStack Query stops the interval
+ * while the tab is hidden, and 'always' refetches on focus despite the global 30 s
+ * staleTime, so coming back to the tab shows new tasks at once. Both task hooks share the
+ * CLE_TACHES prefix, so the cards and the badge move together.
+ */
+const RAFRAICHIR_TACHES_MS = 30_000;
+
 /** Open tasks for one person, most recent on top, with no date on the card. */
 export function useTaches(pour: Role | undefined) {
   return useQuery({
     queryKey: [...CLE_TACHES, pour ?? ''],
     enabled: Boolean(pour),
+    refetchInterval: RAFRAICHIR_TACHES_MS,
+    refetchOnWindowFocus: 'always',
     queryFn: async (): Promise<TacheCarte[]> => {
       const { data, error } = await supabase
         .from('tache')
@@ -519,6 +533,8 @@ export function useCompteursTaches(pour: Role | undefined) {
   return useQuery({
     queryKey: [...CLE_TACHES, 'compteurs', pour ?? ''],
     enabled: Boolean(pour),
+    refetchInterval: RAFRAICHIR_TACHES_MS,
+    refetchOnWindowFocus: 'always',
     queryFn: async (): Promise<CompteursTaches> => {
       const { data, error } = await supabase
         .from('tache')

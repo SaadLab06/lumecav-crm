@@ -9,8 +9,19 @@ export type { Notification, NotificationDriver } from './notifications';
 export { storage, storageAdapter, SupabaseStorageAdapter, cheminFichier, BUCKET } from './storage';
 export type { StorageAdapter } from './storage';
 
-export { wordpress, wordpressDriver, NoopWordPressDriver, idWooDepuisLien } from './wordpress';
-export type { WordPressDriver } from './wordpress';
+export {
+  wordpress,
+  wordpressDriver,
+  NoopWordPressDriver,
+  ServeurWordPressDriver,
+  analyserLienProduit,
+  estLienEdition,
+  normaliserLien,
+  interpreterWoo,
+  MESSAGE_INTROUVABLE,
+  MESSAGE_LIEN_INVALIDE,
+} from './wordpress';
+export type { WordPressDriver, ResolutionWoo, LienProduit } from './wordpress';
 
-export { ai, aiDriver, FixturesAiDriver, N8nAiDriver } from './ai';
-export type { AiDriver, RapportIA, LecturePiece, TypeDocument } from './ai';
+export { ai, aiDriver, FixturesAiDriver, N8nAiDriver, interpreterVerification } from './ai';
+export type { AiDriver, RapportIA, DemandeVerif, LecturePiece, TypeDocument } from './ai';

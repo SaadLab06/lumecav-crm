@@ -4,7 +4,7 @@ import type { Role } from '@/domain/constants';
 import { COMPTES_DEV, changerDeRole, seDeconnecter, useSession } from '@/lib/session';
 import { useRetour, useRetourEtat } from '@/hooks/transverse';
 import { useAujourdhui, useHorlogeReelle } from '@/hooks/horloge';
-import { ouvrirGestionMfa } from '@/hooks/mfa';
+import { ouvrirGestionMfa, ouvrirMotDePasse } from '@/hooks/mfa';
 import { toast } from './toastStore';
 
 /**
@@ -23,6 +23,10 @@ import { toast } from './toastStore';
  * (PLAN.md section 4.1). The button's enabled state and the reason it prints both come from
  * that answer and are never guessed here, which is also what keeps it safe while the lossy
  * inverses of `0200_rpc_commandes.sql` are being fixed: the server decides, not the client.
+ *
+ * "Double authentification" and "Mot de passe" open the person's own panels in the MFA
+ * overlay (src/components/MfaPortail.tsx). Another person's account is handled from the
+ * Comptes block of the Accès screen, never from here.
  */
 
 const DEV = import.meta.env.DEV;
@@ -45,6 +49,13 @@ export function TopBar() {
       ? (etat.error instanceof Error ? etat.error.message : 'État du retour inconnu')
       : (etat.data?.raison ?? '');
   const libelleRetour = etat.data?.label ?? 'Retour';
+  // A phone never shows `title`, so a refused Retour also says why in a line under the
+  // top bar's buttons, hidden on a desktop (spec: refused "with the button saying why";
+  // wave 14, W12-tel). Only the refusal of a named last action: "Rien à annuler" and
+  // "Vérification en cours" are not refusals. retour_etat() names the action in `label`
+  // ("Retour : ...") exactly when there is one.
+  const refusRetour =
+    !peutAnnuler && etat.data && !etat.data.actif && etat.data.label !== 'Retour' ? raisonRetour : '';
 
   async function basculer(cible: Role) {
     setEnCours(true);
@@ -107,6 +118,7 @@ export function TopBar() {
           className="tool"
           disabled={!peutAnnuler}
           title={peutAnnuler ? libelleRetour : raisonRetour || libelleRetour}
+          aria-describedby={refusRetour ? 'raison-retour' : undefined}
           onClick={() => void retour()}
         >
           Retour
@@ -114,9 +126,17 @@ export function TopBar() {
         <button type="button" className="tool" onClick={ouvrirGestionMfa}>
           Double authentification
         </button>
+        <button type="button" className="tool" onClick={ouvrirMotDePasse}>
+          Mot de passe
+        </button>
         <button type="button" className="tool danger" onClick={() => void seDeconnecter()}>
           Se déconnecter
         </button>
+        {refusRetour ? (
+          <span id="raison-retour" className="raison-tel">
+            {refusRetour}
+          </span>
+        ) : null}
       </div>
     </header>
   );

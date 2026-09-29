@@ -1,0 +1,565 @@
+{
+  "id": "LumecavVentesExp",
+  "name": "LUMECAV · Ventes exportées (LU-13)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "timezone": "Europe/Paris"
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "08280396-9099-531b-8abf-f5a0c321d8a6",
+      "name": "Toutes les 10 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 6-21 * * *"
+            }
+          ]
+        }
+      },
+      "notes": "LU-13: every 10 minutes from 06:00 to 21:50, reads the WooCommerce orders modified in the window and marked exported, and writes their Vente lines through public.vente_export_lot as the role webhook_ventes (JWT in the credential lumecav-crm-ventes), in lots of 500 orders. Shipped with Réglages mode 'arret'. Idempotent per line; orders already recorded are skipped by the CRM. The CRM address is rewritten at import by deploy/woo-install.sh (the gateway container). docs/wave14/woo.md."
+    },
+    {
+      "id": "f7037f74-3a12-5991-a8b7-8997394bf5f4",
+      "name": "Webhook ventes",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        100
+      ],
+      "webhookId": "8c3f5b42-13cc-4e80-9d31-9f3e2c2d2e13",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lumecav/ventes-export",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "LumecavWebhook01",
+          "name": "lumecav-webhook"
+        }
+      }
+    },
+    {
+      "id": "6d519c8b-70dd-5b1e-82cb-e058ea443a2a",
+      "name": "Via webhook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { via_webhook: true } }];"
+      }
+    },
+    {
+      "id": "f0f91029-c944-5839-b982-144b67b18181",
+      "name": "Réglages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Every value only Lukasz can give, in one place (docs/wave14/woo.md, \"ventes-export\").\n// Shipped switched off: mode 'arret' reads nothing and writes nothing.\n//   mode               'arret' | 'essai' | 'actif'. essai reads WooCommerce and answers the\n//                      payload it would send (webhook) without writing to the CRM; actif writes.\n//   boutique           the shop's address, e.g. 'https://cbdoo.fr' (no trailing slash).\n//   marqueur_cle       the order meta key the export plugin sets (\"État d'export\" column).\n//   marqueur_valeur    its value once exported; '' accepts any non-empty value.\n//   premiere_commande  the lowest order number still NOT exported at the J0 count (a bank\n//                      transfer validated later, for instance). Every order below it was\n//                      exported before J0, so its flower is already out of the counted stock.\n//   exportees_avant_j0 the order numbers at or above premiere_commande that WERE already\n//                      exported at the J0 count (read from an essai run on the J0 morning,\n//                      field envoi_essai). Skipped too. With both, an order created before J0\n//                      but exported after it is still written (spec J0: everything sold after\n//                      J0 is a Vente line).\n//   fenetre_jours      how far back each poll reads, by last modification (setting the export\n//                      marker modifies the order, so a late export is still read).\n//   ids_ignores        product IDs that are not stock (accessories, gift cards, shipping).\n//   cle_grammes        the variation attribute holding the grams, e.g. 'pa_poids'; '' looks\n//                      at every attribute for a value like '20 g' or '1 kg'.\nconst REGLAGES = {\n  mode: 'arret',\n  boutique: '',\n  marqueur_cle: '',\n  marqueur_valeur: '',\n  premiere_commande: 0,\n  exportees_avant_j0: [],\n  fenetre_jours: 30,\n  ids_ignores: [],\n  cle_grammes: '',\n};\n\nconst via_webhook = $input.first().json.via_webhook === true;\nconst r = { exportees_avant_j0: [], ...REGLAGES, via_webhook };\nconst manque = [];\nif (!['arret', 'essai', 'actif'].includes(r.mode)) manque.push('mode inconnu');\nif (r.mode !== 'arret') {\n  if (!/^https:\\/\\/[a-z0-9.-]+$/i.test(r.boutique)) manque.push('boutique');\n  if (!r.marqueur_cle) manque.push('marqueur_cle');\n  if (!(Number.isInteger(r.premiere_commande) && r.premiere_commande > 0)) manque.push('premiere_commande');\n  if (!(Array.isArray(r.exportees_avant_j0) && r.exportees_avant_j0.every((n) => /^\\d{1,12}$/.test(String(n))))) manque.push('exportees_avant_j0');\n  if (!(Number.isInteger(r.fenetre_jours) && r.fenetre_jours >= 1 && r.fenetre_jours <= 90)) manque.push('fenetre_jours');\n}\nconst arret = r.mode === 'arret' || manque.length > 0;\nreturn [{\n  json: {\n    ...r,\n    arret,\n    raison: r.mode === 'arret' ? 'export à l\\'arrêt' : manque.length ? 'réglages incomplets : ' + manque.join(', ') : '',\n    apres: new Date(Date.now() - r.fenetre_jours * 86400000).toISOString().slice(0, 19),\n  },\n}];"
+      }
+    },
+    {
+      "id": "7aff4e9b-98ab-528f-b6c0-0b6214d48363",
+      "name": "À lancer ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.arret }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "65a3b972-4e60-5ee5-b8e7-13153b1b956a",
+      "name": "Commandes WooCommerce",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -100
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "url": "={{ $json.boutique }}/wp-json/wc/v3/orders",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "modified_after",
+              "value": "={{ $json.apres }}"
+            },
+            {
+              "name": "dates_are_gmt",
+              "value": "true"
+            },
+            {
+              "name": "status",
+              "value": "any"
+            },
+            {
+              "name": "per_page",
+              "value": "100"
+            },
+            {
+              "name": "orderby",
+              "value": "id"
+            },
+            {
+              "name": "order",
+              "value": "asc"
+            },
+            {
+              "name": "_fields",
+              "value": "id,number,status,date_created,meta_data,line_items"
+            }
+          ]
+        },
+        "options": {
+          "pagination": {
+            "pagination": {
+              "parameters": {
+                "parameters": [
+                  {
+                    "name": "page",
+                    "value": "={{ $pageCount + 1 }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "responseIsEmpty",
+              "limitPagesFetched": true,
+              "maxRequests": 50,
+              "requestInterval": 250
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "LumecavWooLect01",
+          "name": "woocommerce-lecture"
+        }
+      }
+    },
+    {
+      "id": "4f892f12-cbff-5a75-8ba8-0123427a665c",
+      "name": "Normaliser",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// WooCommerce orders to public.vente_export_lot's input (migration 0736):\n//   [{ commande, lignes: [{ id_woo, variation_g, quantite, option }] }]\n// The Vente row is written at the export, never at payment (pipeline-stock-v1-10, D-E):\n// an order counts once WooCommerce marks it exported, whatever its status since (a\n// cancellation after the export is Jay's SAV \"Annulation vente\", never automatic).\n// Nothing is guessed: an order with one unreadable line goes to `erreurs` whole and is not\n// sent. Missing grams are sent as null and the CRM decides (a Box produit needs none, an\n// unknown product waits for its ID, a known variety without grams is refused).\n// One item per call of LOT orders at most (vente_export_lot takes 2000; smaller calls keep\n// each transaction short). Every item carries the same summary; Bilan reads the first.\nconst LOT = 500;\n// \"Commandes WooCommerce\" reads at most PAGES_MAX pages of PAR_PAGE orders.\nconst PAR_PAGE = 100;\nconst PAGES_MAX = 50;\n\nconst reg = $('Réglages').first().json;\nconst lus = $input.all().map((i) => i.json);\n\nconst vide = { etape: 'normalise', lues: 0, commandes: [], erreurs: [], ignorees: 0, hors_champ: 0, lot: 0, lots: 1 };\nconst echec = lus.find((j) => j && j.error);\nif (echec) {\n  return [{ json: { ...vide, echec: 'lecture WooCommerce impossible' } }];\n}\nif (lus.length >= PAR_PAGE * PAGES_MAX) {\n  // The read may have stopped before the newest orders: never write a partial window silently.\n  return [{ json: { ...vide, lues: lus.length, echec: 'plus de ' + PAR_PAGE * PAGES_MAX + ' commandes lues dans la fenêtre : réduire fenetre_jours' } }];\n}\n\nconst texte = (x) => (x === null || x === undefined ? '' : String(x)).trim();\nconst ignores = new Set((reg.ids_ignores || []).map((x) => texte(x)));\nconst avantJ0 = new Set((reg.exportees_avant_j0 || []).map((x) => texte(x)));\nconst cleGrammes = texte(reg.cle_grammes).toLowerCase();\n\nfunction marque(commande) {\n  const m = (commande.meta_data || []).find((x) => x && x.key === reg.marqueur_cle);\n  if (!m) return false;\n  const v = texte(typeof m.value === 'object' ? JSON.stringify(m.value) : m.value);\n  if (reg.marqueur_valeur !== '') return v === String(reg.marqueur_valeur);\n  return v !== '' && !['0', 'no', 'non', 'false'].includes(v.toLowerCase());\n}\n\n// '20 g', '20g', '20-g', '20 G' give 20; '1 kg', '1,5 kg', '0.25kg' give 1000, 1500, 250.\n// Grams must come out whole: '3.5 g', '3,5 g' or '0,0005 kg' is an error, never rounded.\n// Anything that is not a weight at all gives undefined.\nfunction grammes(valeur) {\n  const v = texte(valeur).toLowerCase();\n  const m = v.match(/^(\\d+)(?:[.,](\\d+))?\\s*-?\\s*(g|gr|grammes?|kg|kilos?|kilogrammes?)$/);\n  if (!m) return undefined;\n  const entier = m[1];\n  const decimales = m[2] || '';\n  let n;\n  if (m[3].startsWith('k')) {\n    // Exact in integers: kilograms with up to three decimals are whole grams.\n    if (decimales.replace(/0+$/, '').length > 3) return NaN;\n    n = Number(entier) * 1000 + Number((decimales + '000').slice(0, 3));\n  } else {\n    if (decimales !== '') return NaN;\n    n = Number(entier);\n  }\n  return Number.isSafeInteger(n) && n > 0 && n <= 100000 ? n : NaN;\n}\n\nfunction lireLigne(l) {\n  const id_woo = texte(l.product_id);\n  if (!/^\\d+$/.test(id_woo) || id_woo === '0') return { erreur: 'ligne sans ID produit WooCommerce' };\n  if (ignores.has(id_woo)) return { ignoree: true };\n  const quantite = Number(l.quantity);\n  if (!Number.isInteger(quantite) || quantite <= 0) return { erreur: 'quantité illisible (ID ' + id_woo + ')' };\n  const metas = (l.meta_data || []).filter((m) => m && typeof m.key === 'string');\n  let variation_g = null;\n  for (const m of metas) {\n    const cle = m.key.toLowerCase();\n    if (cleGrammes && cle !== cleGrammes && cle !== 'attribute_' + cleGrammes) continue;\n    for (const v of [m.display_value, m.value]) {\n      const g = grammes(v);\n      if (g === undefined) continue;\n      if (Number.isNaN(g)) return { erreur: 'grammes non entiers ou illisibles (ID ' + id_woo + ' : ' + texte(v) + ')' };\n      if (variation_g !== null && variation_g !== g) return { erreur: 'deux grammages sur une ligne (ID ' + id_woo + ')' };\n      variation_g = g;\n      break;\n    }\n  }\n  const smallBud = [l.name, ...metas.flatMap((m) => [m.display_value, m.value])].some((v) => /small\\s*-?\\s*bud/i.test(texte(v)));\n  return { id_woo, variation_g, quantite, option: smallBud ? 'small bud' : null };\n}\n\nconst commandes = [];\nconst erreurs = [];\nlet ignorees = 0;\nlet hors_champ = 0;\nfor (const c of lus) {\n  if (!c || c.id === undefined) continue;\n  const numero = texte(c.number || c.id);\n  if (!marque(c)) { hors_champ += 1; continue; }\n  if (!/^\\d{1,12}$/.test(numero)) { erreurs.push({ commande: numero, raison: 'numéro de commande non numérique' }); continue; }\n  // Before J0: already out of the counted stock.\n  if (Number(numero) < reg.premiere_commande || avantJ0.has(numero)) { hors_champ += 1; continue; }\n  const parCle = new Map();\n  let erreur = null;\n  for (const l of c.line_items || []) {\n    const x = lireLigne(l);\n    if (x.ignoree) { ignorees += 1; continue; }\n    if (x.erreur) { erreur = x.erreur; break; }\n    const cle = [x.id_woo, x.variation_g, x.option].join('|');\n    const deja = parCle.get(cle);\n    if (deja) deja.quantite += x.quantite;\n    else parCle.set(cle, x);\n  }\n  if (erreur) { erreurs.push({ commande: numero, raison: erreur }); continue; }\n  if (parCle.size === 0) continue;\n  commandes.push({ commande: numero, lignes: [...parCle.values()] });\n}\n\nconst resume = { etape: 'normalise', lues: lus.length, erreurs, ignorees, hors_champ };\nconst lots = Math.max(1, Math.ceil(commandes.length / LOT));\nreturn Array.from({ length: lots }, (_, i) => ({\n  json: { ...resume, lot: i, lots, commandes: commandes.slice(i * LOT, (i + 1) * LOT) },\n}));"
+      }
+    },
+    {
+      "id": "bff00f58-22d9-5895-8f79-5dd3583e0358",
+      "name": "Mode actif ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Réglages').first().json.mode }}",
+              "rightValue": "actif",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.commandes.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            },
+            {
+              "id": "c3",
+              "leftValue": "={{ Boolean($json.echec) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1648e4d-1b1e-5bf5-9c40-6b2d704fc35a",
+      "name": "Écrire les ventes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        -200
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://kong:8000/rest/v1/rpc/vente_export_lot",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_commandes: $json.commandes }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "LumecavVentesApi",
+          "name": "lumecav-crm-ventes"
+        }
+      }
+    },
+    {
+      "id": "893ac4ee-df66-5e14-b4e2-a0a2f99a29b6",
+      "name": "Bilan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One summary per poll. Reached from three places: stopped (Réglages), normalised but not\n// written (mode essai, or nothing to send), or after the CRM calls (one per lot of orders).\n// `echec` makes a scheduled run end red (Stop and Error) so the next poll retries and the\n// failure shows in n8n; the webhook answers 200 only when nothing failed (422 bad orders,\n// 502 WooCommerce or CRM).\nconst reg = $('Réglages').first().json;\nconst entrees = $input.all().map((i) => i.json);\nconst j = entrees[0] || {};\n\nif (j.arret) {\n  const echec = reg.mode !== 'arret';\n  return [{ json: { http: echec ? 422 : 200, echec, message: j.raison, bilan: { mode: reg.mode, arret: true, raison: j.raison } } }];\n}\n\nconst lots = j.etape === 'normalise' ? entrees : $('Normaliser').all().map((i) => i.json);\nconst n = lots[0];\nconst aEnvoyer = lots.flatMap((l) => l.commandes || []);\nconst bilan = {\n  mode: reg.mode,\n  lues: n.lues,\n  hors_champ: n.hors_champ,\n  ignorees: n.ignorees,\n  commandes: aEnvoyer.length,\n  ecrites: 0,\n  en_attente: 0,\n  deja: 0,\n  erreurs: n.erreurs.slice(),\n};\n\nif (n.echec) {\n  return [{ json: { http: 502, echec: true, message: n.echec, bilan } }];\n}\n\nif (j.etape === 'normalise') {\n  // Nothing sent to the CRM: mode essai shows what would go, or there was nothing to send.\n  if (reg.mode === 'essai') bilan.envoi_essai = aEnvoyer;\n  const echec = bilan.erreurs.length > 0;\n  return [{ json: { http: echec ? 422 : 200, echec, message: echec ? bilan.erreurs.length + ' commande(s) illisible(s)' : 'ok', bilan } }];\n}\n\n// The CRM's answers (HTTP Request with the full response and neverError), one per lot: 200 and\n// a body { commandes, ecrites, en_attente, deja, erreurs } from vente_export_lot. One lot that\n// failed fails the poll; the lots that went through are written (idempotent on the next poll).\nconst pannes = [];\nfor (const r of entrees) {\n  const code = Number(r.statusCode);\n  const corps = r.body && typeof r.body === 'object' ? r.body : null;\n  if (r.error || !(code >= 200 && code < 300) || !corps || !Array.isArray(corps.erreurs)) {\n    pannes.push(r.error ? 'CRM injoignable' : 'CRM HTTP ' + (Number.isFinite(code) ? code : '?'));\n    continue;\n  }\n  bilan.ecrites += Number(corps.ecrites) || 0;\n  bilan.en_attente += Number(corps.en_attente) || 0;\n  bilan.deja += Number(corps.deja) || 0;\n  for (const e of corps.erreurs) {\n    bilan.erreurs.push({ commande: String(e && e.commande), raison: String((e && e.message) || 'refusée') + (e && e.code ? ' (' + e.code + ')' : '') });\n  }\n}\nif (pannes.length > 0 || entrees.length !== lots.length) {\n  const detail = pannes.length ? pannes.join(', ') : entrees.length + ' réponse(s) pour ' + lots.length + ' lot(s)';\n  return [{ json: { http: 502, echec: true, message: 'écriture des ventes impossible (' + detail + ')', bilan } }];\n}\nconst echec = bilan.erreurs.length > 0;\nreturn [{ json: { http: echec ? 422 : 200, echec, message: echec ? bilan.erreurs.length + ' commande(s) non écrite(s)' : 'ok', bilan } }];"
+      }
+    },
+    {
+      "id": "15947ba5-a68f-54de-9ad2-7066a8a6c488",
+      "name": "Via webhook ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Réglages').first().json.via_webhook }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1be1eafe-b504-5536-ad05-747fc7ba178b",
+      "name": "Réponse",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2200,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.bilan) }}",
+        "options": {
+          "responseCode": "={{ $json.http }}"
+        }
+      }
+    },
+    {
+      "id": "04f2b138-6fc5-55dd-8866-3de9b2475268",
+      "name": "Échec ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.echec }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9b9f731b-ec38-5dfa-a178-0a5bfcc216b0",
+      "name": "Échec de l'export",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2420,
+        100
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "={{ $json.message }}"
+      }
+    }
+  ],
+  "connections": {
+    "Toutes les 10 minutes": {
+      "main": [
+        [
+          {
+            "node": "Réglages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook ventes": {
+      "main": [
+        [
+          {
+            "node": "Via webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Via webhook": {
+      "main": [
+        [
+          {
+            "node": "Réglages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Réglages": {
+      "main": [
+        [
+          {
+            "node": "À lancer ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "À lancer ?": {
+      "main": [
+        [
+          {
+            "node": "Commandes WooCommerce",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bilan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commandes WooCommerce": {
+      "main": [
+        [
+          {
+            "node": "Normaliser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser": {
+      "main": [
+        [
+          {
+            "node": "Mode actif ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mode actif ?": {
+      "main": [
+        [
+          {
+            "node": "Écrire les ventes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bilan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Écrire les ventes": {
+      "main": [
+        [
+          {
+            "node": "Bilan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bilan": {
+      "main": [
+        [
+          {
+            "node": "Via webhook ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Via webhook ?": {
+      "main": [
+        [
+          {
+            "node": "Réponse",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Échec ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Échec ?": {
+      "main": [
+        [
+          {
+            "node": "Échec de l'export",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

@@ -117,9 +117,16 @@ fi
 # Explicit environment for two containers the upstream compose lists by hand, so .env alone
 # would not reach them. Compose interpolates the ${...} below from $SB/.env (hence the quoted
 # heredoc), and only loads this file because COMPOSE_FILE lists it (next block).
-#   auth       hardening (M-4)
-#   functions  SITE_URL for the CORS allowlist of parcours and lire-document; the n8n
-#              webhook, reached over the shared supabase_default network, never the internet
+#   auth       hardening (M-4); the password rule the CRM form enforces (12 characters with
+#              a lower, an upper and a digit, as supabase/config.toml locally), for new
+#              passwords only: existing ones keep working
+#   functions  SITE_URL for the CORS allowlist of every function; the n8n webhooks, reached
+#              over the shared supabase_default network, never the internet. lire-document,
+#              woo-produit (step 84) and verifier-fiche (steps 85, 92) share the secret; the
+#              two n8n workflows of wave 14 are imported inactive (deploy/woo-install.sh), so
+#              their URLs answer 404 and the functions say "pas encore relié" or "pas encore
+#              branchée" until they are published. SHOP_HOSTS: the shop's hosts, the only
+#              ones those two functions and n8n may read (docs/wave14/woo.md)
 cat > "$SB/docker-compose.override.yml" <<'YML'
 services:
   auth:
@@ -127,11 +134,15 @@ services:
       GOTRUE_MFA_TOTP_ENROLL_ENABLED: "true"
       GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
       GOTRUE_PASSWORD_MIN_LENGTH: "12"
+      GOTRUE_PASSWORD_REQUIRED_CHARACTERS: "abcdefghijklmnopqrstuvwxyz:ABCDEFGHIJKLMNOPQRSTUVWXYZ:0123456789"
   functions:
     environment:
       SITE_URL: ${SITE_URL}
       N8N_LECTURE_URL: http://n8n:5678/webhook/lumecav/lecture
       N8N_LECTURE_SECRET: ${N8N_LECTURE_SECRET}
+      N8N_WOO_URL: http://n8n:5678/webhook/lumecav/woo-produit
+      N8N_VERIF_URL: http://n8n:5678/webhook/lumecav/verification
+      SHOP_HOSTS: ${SHOP_HOSTS:-cbdoo.fr,www.cbdoo.fr}
 YML
 
 # Upstream .env.example sets COMPOSE_FILE (self-hosted 0.5.0 onwards), and once it is set
@@ -159,11 +170,22 @@ cp "$REL/src/domain/"*.ts "$fn/_domain/"
 sed -i "s|'\.\./\.\./\.\./src/domain/|'./_domain/|g" "$fn/index.ts"
 sed -i -E "s#from '\./([a-z]+)';#from './\1.ts';#g" "$fn/_domain/"*.ts
 
-# lire-document imports nothing local (supabase-js from esm.sh only): a plain copy is enough.
-log "Installing the lire-document edge function"
-fn=$SB/volumes/functions/lire-document
-rm -rf "$fn" && mkdir -p "$fn"
-cp "$REL/supabase/functions/lire-document/index.ts" "$fn/index.ts"
+# Every other function (lire-document, comptes, verifier-fiche, woo-produit, and any folder a
+# later wave adds) is self-contained: index.ts, an optional ./logique.ts next to it, and
+# supabase-js from esm.sh. A plain copy of its .ts files is enough, tests left out. Each
+# function's environment still goes in docker-compose.override.yml.
+for d in "$REL"/supabase/functions/*/; do
+  n=$(basename "$d")
+  [ "$n" = parcours ] && continue
+  [ -f "$d/index.ts" ] || continue
+  log "Installing the $n edge function"
+  fn=$SB/volumes/functions/$n
+  rm -rf "$fn" && mkdir -p "$fn"
+  for f in "$d"*.ts; do
+    case "$f" in *.test.ts) continue ;; esac
+    cp "$f" "$fn/"
+  done
+done
 
 # Worker lifetime. The upstream main service gives each function worker a 60 s wall clock,
 # and the runtime (per_worker policy) stops routing new requests to a worker at half of it
@@ -256,115 +278,69 @@ fi
 docker compose -f "$SB/docker-compose.yml" restart functions >/dev/null
 
 # The override must have reached both containers; a miss here is otherwise silent (GoTrue
-# keeps its defaults, lire-document answers 503). Names only: grep prints nothing.
-for c in supabase-auth:GOTRUE_PASSWORD_MIN_LENGTH supabase-edge-functions:N8N_LECTURE_URL; do
+# keeps its defaults, lire-document answers 503, woo-produit and verifier-fiche say "pas
+# encore relié"). Names only: grep prints nothing.
+for c in supabase-auth:GOTRUE_PASSWORD_MIN_LENGTH supabase-auth:GOTRUE_PASSWORD_REQUIRED_CHARACTERS \
+         supabase-edge-functions:N8N_LECTURE_URL supabase-edge-functions:N8N_WOO_URL \
+         supabase-edge-functions:N8N_VERIF_URL supabase-edge-functions:SHOP_HOSTS; do
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${c%%:*}" 2>/dev/null |
     grep "^${c#*:}=" >/dev/null ||
     log "WARNING: ${c%%:*} has no ${c#*:}; docker-compose.override.yml was not applied"
 done
 
-# Nightly backup. GPG-encrypted with the owner's public key when deployed (M-5).
-# If the key is absent, falls back to plaintext gzip so a fresh VPS still backs up.
-# Deploy the public key: scp ~/.lumecav-backup/lumecav-backup-pub.asc root@VPS:/etc/lumecav/backup-pubkey.asc
+# ----------------------------------------------------- backups, drill and watchdog
+# The scripts live in the repo (wave 14, docs/gaps.md P1-7 and P1-8) and are installed here:
+#   lumecav-backup.sh    03:30 nightly: encrypted DB dump and the incremental encrypted
+#                        mirror of the storage files (deploy/backup/lumecav-backup.sh)
+#   lumecav-exercice.sh  Sunday 05:15: restore drill in a throwaway container, after the
+#                        04:00 daily jobs and the Sunday 04:30 purge (deploy/backup/)
+#   lumecav-veille.sh    every 10 minutes: disk, backups, containers, site, certificate,
+#                        daily jobs, OCR webhook, 2FA, drill, laptop pull, Slack drain,
+#                        sales export (deploy/veille/)
+# Encryption needs the owner's public key (M-5); without it the backup writes a root-only
+# plain dump and no file mirror, and the watchdog says so. Deploy the key once:
+#   scp ~/.lumecav-backup/lumecav-backup-pub.asc root@VPS:/etc/lumecav/backup-pubkey.asc
 mkdir -p /var/backups/lumecav && chmod 700 /var/backups/lumecav
 mkdir -p /opt/lumecav/bin && chmod 700 /opt/lumecav/bin
+mkdir -p /etc/lumecav && chmod 700 /etc/lumecav
 
-cat > /opt/lumecav/bin/lumecav-backup.sh <<'BACKUP'
-#!/usr/bin/env bash
-# Nightly backup: Postgres (custom format) + storage bucket, GPG-encrypted.
-# Runs as root via cron. Requires the public key at $PUBKEY for encryption;
-# falls back to plaintext gzip with a syslog warning if it is missing.
-set -euo pipefail
-
-PUBKEY=/etc/lumecav/backup-pubkey.asc
-DIR=/var/backups/lumecav
-DATE=$(date +%F)
-DB_ENCRYPTED=0  # set to 1 only after *.dump.gpg is safely on disk
-
-mkdir -p "$DIR"
-chmod 700 "$DIR"
-
-encrypt() {
-  gpg --batch --yes --trust-model always --encrypt --recipient-file "$PUBKEY"
+# Copied next to the target and renamed over it: a run in progress (the backup at 03:30, the
+# watchdog every 10 minutes) keeps reading its old copy instead of a half-written file.
+installer() {
+  install -m 700 "$REL/$1" "/opt/lumecav/bin/$2.tmp" && mv -f "/opt/lumecav/bin/$2.tmp" "/opt/lumecav/bin/$2"
 }
+installer deploy/backup/lumecav-backup.sh lumecav-backup.sh
+installer deploy/backup/lumecav-exercice.sh lumecav-exercice.sh
+installer deploy/veille/lumecav-veille.sh lumecav-veille.sh
 
-# Retention runs on every exit (success, failure, or unexpected abort via trap).
-_retention() {
-  find "$DIR" -name '*.dump.gpg' -mtime +14 -delete 2>/dev/null || true
-  find "$DIR" -name '*-storage.tar.gpg' -mtime +14 -delete 2>/dev/null || true
-  if [ "$DB_ENCRYPTED" -eq 1 ]; then
-    # A valid encrypted dump exists: remove any plaintext leftovers (F2).
-    find "$DIR" -name '*.sql.gz' -delete 2>/dev/null || true
-  else
-    # Key not deployed or DB backup failed: age-rotate plaintext instead.
-    find "$DIR" -name '*.sql.gz' -mtime +14 -delete 2>/dev/null || true
-  fi
-}
-trap _retention EXIT
-
-if [ -f "$PUBKEY" ]; then
-  # Database: custom format (-Fc) for selective or full pg_restore.
-  # Write to .tmp; move into place only after both pg_dump and gpg succeed.
-  DTMP="$DIR/${DATE}.dump.gpg.tmp"
-  set +e
-  docker exec supabase-db pg_dump -U postgres -Fc postgres | encrypt > "$DTMP"
-  db_pipe=("${PIPESTATUS[@]}")
-  set -e
-  if [ "${db_pipe[0]}" -eq 0 ] && [ "${db_pipe[1]}" -eq 0 ]; then
-    mv "$DTMP" "$DIR/${DATE}.dump.gpg"
-    chmod 600 "$DIR/${DATE}.dump.gpg"
-    DB_ENCRYPTED=1
-  else
-    rm -f "$DTMP"
-    logger -p user.error -t lumecav-backup \
-      "database backup FAILED for $DATE (pg_dump=${db_pipe[0]} gpg=${db_pipe[1]})"
-    exit 1
-  fi
-
-  # Storage bucket: find the host path of the /var/lib/storage volume and tar it.
-  STORAGE_PATH=$(docker inspect supabase-storage \
-    --format '{{range .Mounts}}{{if eq .Destination "/var/lib/storage"}}{{.Source}}{{end}}{{end}}' \
-    2>/dev/null || true)
-  if [ -n "$STORAGE_PATH" ]; then
-    STMP="$DIR/${DATE}-storage.tar.gpg.tmp"
-    # GNU tar exits 1 when a file changes while reading a live volume; treat as success.
-    set +e
-    tar --warning=no-file-changed -C "$STORAGE_PATH" -cf - . 2>/dev/null | encrypt > "$STMP"
-    st_pipe=("${PIPESTATUS[@]}")
-    set -e
-    if [ "${st_pipe[0]}" -le 1 ] && [ "${st_pipe[1]}" -eq 0 ] && [ -s "$STMP" ]; then
-      mv "$STMP" "$DIR/${DATE}-storage.tar.gpg"
-      chmod 600 "$DIR/${DATE}-storage.tar.gpg"
-    else
-      rm -f "$STMP"
-      logger -p user.warning -t lumecav-backup \
-        "storage backup skipped for $DATE (tar=${st_pipe[0]} gpg=${st_pipe[1]})"
-    fi
-  fi
+# Watchdog settings: created once from the example, then only the LUMECAV_HOST line is
+# rewritten, so a Slack webhook or a ping URL filled in by hand survives every deploy.
+VEILLE_ENV=/etc/lumecav/veille.env
+[ -f "$VEILLE_ENV" ] || install -m 600 "$REL/deploy/veille/veille.env.example" "$VEILLE_ENV"
+if grep -q '^LUMECAV_HOST=' "$VEILLE_ENV"; then
+  sed -i "s|^LUMECAV_HOST=.*|LUMECAV_HOST=$LUMECAV_HOST|" "$VEILLE_ENV"
 else
-  # No public key: plaintext fallback.
-  logger -p user.warning -t lumecav-backup \
-    "WARNING: $PUBKEY absent; writing plaintext dump. Deploy the GPG public key (see README)."
-  PTMP="$DIR/${DATE}.sql.gz.tmp"
-  set +e
-  docker exec supabase-db pg_dump -U postgres postgres | gzip > "$PTMP"
-  pt_pipe=("${PIPESTATUS[@]}")
-  set -e
-  if [ "${pt_pipe[0]}" -eq 0 ] && [ "${pt_pipe[1]}" -eq 0 ]; then
-    mv "$PTMP" "$DIR/${DATE}.sql.gz"
-    chmod 600 "$DIR/${DATE}.sql.gz"
-  else
-    rm -f "$PTMP"
-    logger -p user.error -t lumecav-backup "plaintext backup FAILED for $DATE"
-    exit 1
-  fi
+  echo "LUMECAV_HOST=$LUMECAV_HOST" >> "$VEILLE_ENV"
 fi
-BACKUP
-chmod 700 /opt/lumecav/bin/lumecav-backup.sh
+chmod 600 "$VEILLE_ENV"
 
 cat > /etc/cron.d/lumecav-backup <<'CRON'
-30 3 * * * root /opt/lumecav/bin/lumecav-backup.sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+30 3 * * * root /opt/lumecav/bin/lumecav-backup.sh >> /var/log/lumecav-backup.log 2>&1
 CRON
+cat > /etc/cron.d/lumecav-exercice <<'CRON'
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+15 5 * * 0 root /opt/lumecav/bin/lumecav-exercice.sh >> /var/log/lumecav-exercice.log 2>&1
+CRON
+# The watchdog takes its own lock (a hand run and cron never overlap) and reports to syslog,
+# the CRM banner and Slack itself; its output is only for a hand run. Minute 7, 17 ... 57:
+# never the minute another job starts (backup 03:30, n8n backup 03:40 which stops n8n,
+# pg_cron 04:00 and Sunday 04:30, drill Sunday 05:15), so it never reports their pauses.
+cat > /etc/cron.d/lumecav-veille <<'CRON'
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+7-59/10 * * * * root /opt/lumecav/bin/lumecav-veille.sh > /dev/null 2>&1
+CRON
+chmod 644 /etc/cron.d/lumecav-backup /etc/cron.d/lumecav-exercice /etc/cron.d/lumecav-veille
 
 # ----------------------------------------------------------------------- caddy
 if [ ! -d "$REL/dist" ]; then log "No dist yet, skipping Caddy (deploy.sh builds it next)"; exit 0; fi

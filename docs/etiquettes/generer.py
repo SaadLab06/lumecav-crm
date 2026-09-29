@@ -16,7 +16,14 @@ Two formats:
 
     python docs/etiquettes/generer.py                        # A4, all bags, then verify
     python docs/etiquettes/generer.py --zebra "WHITE WIDOW"  # Zebra, matching products only
-    add --verifier to verify an existing PDF without rebuilding it
+    python docs/etiquettes/generer.py --zebra-tous           # Zebra, every bag in ID order
+    add --verifier to verify an existing PDF without rebuilding it,
+    and --sortie <file.pdf> to write the PDF elsewhere (the Zebra file for every bag is large)
+
+  * Zebra, every bag (--zebra-tous): etiquettes-zebra-tous.pdf, S-0001 to the last ID, one
+    label per page in ID order, so page N is S-N and a print dialog's page range picks a
+    batch of labels (pages 1-88 are HARLEQUIN). ID order is the sticking order: each product's
+    labels go on its box bags first, then its local ones (deploy/stock-j0.md).
 
 The verification renders every page, crops every label, decodes its QR with ZXing and
 OpenCV, checks it equals the expected ID and checks the label text; for the Zebra format
@@ -375,10 +382,27 @@ def verifier(sachets, sortie, case, par_page, zebra=False):
           f"et égal à son ID, aucune lecture fausse (détecteur classique: {manques_classique} non détectés)")
 
 
+def option(nom):
+    """The value after `nom` on the command line, or None."""
+    if nom not in sys.argv:
+        return None
+    i = sys.argv.index(nom) + 1
+    assert i < len(sys.argv), f"{nom} attend une valeur"
+    return sys.argv[i]
+
+
 if __name__ == "__main__":
     liste = lire_sachets()
     seulement_verifier = "--verifier" in sys.argv
-    if "--zebra" in sys.argv:
+    sortie_choisie = option("--sortie")
+    if "--zebra-tous" in sys.argv:
+        # Every bag, in ID order: page N is S-N (lire_sachets checks the IDs have no gap).
+        sortie = Path(sortie_choisie) if sortie_choisie else ICI / "etiquettes-zebra-tous.pdf"
+        if not seulement_verifier:
+            construire_zebra(liste, sortie)
+            print(f"{sortie.name}: {len(liste)} étiquettes, {liste[0]['id']} à {liste[-1]['id']}")
+        verifier(liste, sortie, case_zebra, 1, zebra=True)
+    elif "--zebra" in sys.argv:
         motif = sys.argv[sys.argv.index("--zebra") + 1].upper()
         choix = [s for s in liste if motif in s["produit"].upper()]
         assert choix, f"aucun produit ne contient {motif!r}"
@@ -387,13 +411,14 @@ if __name__ == "__main__":
         if "--un" in sys.argv:  # a single label, for a test print
             choix = choix[:1]
             nom += "-essai-" + choix[0]["id"].lower()
-        sortie = ICI / f"etiquettes-zebra-{nom}.pdf"
+        sortie = Path(sortie_choisie) if sortie_choisie else ICI / f"etiquettes-zebra-{nom}.pdf"
         if not seulement_verifier:
             construire_zebra(choix, sortie)
             print(f"{sortie.name}: {len(choix)} étiquettes ({', '.join(produits)})")
         verifier(choix, sortie, case_zebra, 1, zebra=True)
     else:
+        sortie = Path(sortie_choisie) if sortie_choisie else SORTIE_A4
         if not seulement_verifier:
-            construire_a4(liste, SORTIE_A4)
-            print(f"{SORTIE_A4.name}: {len(liste)} étiquettes")
-        verifier(liste, SORTIE_A4, case_a4, COLS * LIGNES)
+            construire_a4(liste, sortie)
+            print(f"{sortie.name}: {len(liste)} étiquettes")
+        verifier(liste, sortie, case_a4, COLS * LIGNES)

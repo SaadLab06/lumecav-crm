@@ -23,6 +23,9 @@ import {
 } from '@/components';
 import type { ScreenProps } from '@/components';
 import { CASES, MOTIFS_AVOIR } from '@/domain/constants';
+import { MESSAGE_DEBLOQUE, messageExpedie } from '@/domain/messages';
+import { comparaisonsSansDernier, dernierPrixConnu } from '@/domain/prix';
+import type { ComparaisonPrix } from '@/domain/prix';
 import type { MotifAvoir } from '@/domain/constants';
 import { storage } from '@/adapters';
 import { ai, MESSAGE_TROP_GROS, mimeDocument, tailleLectureOk } from '@/adapters/ai';
@@ -295,7 +298,7 @@ export default function FicheCommande({ embedded }: ScreenProps) {
 
       {c.statut === 'Devis reçu' && !c.lignes_validees && !ro ? (
         <Actions>
-          <Btn kind="sec" qui={['Lukasz']} col={6} onClick={() => void ajouterLigne.mutateAsync(c.id)}>
+          <Btn kind="sec" qui={['Lukasz']} col={6} onClick={() => ajouterLigne.mutate(c.id)}>
             Ajouter une ligne
           </Btn>
         </Actions>
@@ -326,11 +329,12 @@ export function BlocLignes({ cmdId }: { cmdId: string }) {
 
   return (
     <Block ro={ro} titre="Lignes produits">
-      {/* The DB only accepts draft writes before "Valider les lignes" (0712). */}
+      {/* The DB only accepts draft writes before "Valider les lignes" (0712). `mutate`: a
+          refused write is toasted and the order reloaded by the hook itself (F8). */}
       {c.statut === 'Devis reçu' && !c.lignes_validees && !ro ? (
         <TableLignesEdit
           lignes={lignes}
-          onChamp={(l, patch) => void modifierLigne.mutateAsync({ id: l.id, cmdId: c.id, champs: patch })}
+          onChamp={(l, patch) => modifierLigne.mutate({ id: l.id, cmdId: c.id, champs: patch })}
         />
       ) : (
         <TableLignesRecap
@@ -357,7 +361,9 @@ export function BlocVerification({ cmdId }: { cmdId: string }) {
   const navigate = useNavigate();
   const { peutModifier } = useAcces();
   const fiche = useFicheCommande(cmdId);
-  const derniers = useDerniersPrix(fiche.data?.commande);
+  // Only an order validated before 0734 lacks the frozen `dernier` and needs the old derivation.
+  const itemsPrix = ((fiche.data?.commande.comparaisons as { prix?: ComparaisonPrix[] } | null)?.prix ?? []);
+  const derniers = useDerniersPrix(fiche.data?.commande, comparaisonsSansDernier(itemsPrix));
 
   const cocherCase = useCocherCase();
   const verifier = useVerifier();
@@ -408,7 +414,7 @@ export function BlocVerification({ cmdId }: { cmdId: string }) {
   async function debloquerCommande() {
     try {
       await debloquer.mutateAsync({ cmdId: c.id, corrige: corrigeTexte });
-      toast('Débloquée : comparaisons recalculées, cases décochées, tâche dans le Mon poste de Karol');
+      toast(MESSAGE_DEBLOQUE);
       setCorrigeTexte('');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Déblocage impossible');
@@ -1115,7 +1121,7 @@ export function BlocExpedition({ cmdId }: { cmdId: string }) {
   async function expedierCommande() {
     try {
       await expedier.mutateAsync({ cmdId: c.id, tracking: tracking || null, trackingCapture });
-      toast(c.id + ' : Expédié, tâche dans le Mon poste de LUMECAV');
+      toast(messageExpedie(c.id));
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Expédition impossible');
     }
@@ -1204,10 +1210,10 @@ function ComparaisonsIA({
   derniers,
 }: {
   comparaisons: Record<string, unknown>;
-  /** Last known price per Réf. Fournisseur, `undefined` while it loads. */
+  /** Last known price per Réf. Fournisseur for an order validated before 0734, `undefined` while it loads or unused. */
   derniers: Record<string, number | null> | undefined;
 }) {
-  const prix = (comparaisons.prix as { ligne_id: string; ref: string; prix: number | null; res: string }[]) ?? [];
+  const prix = (comparaisons.prix as ComparaisonPrix[]) ?? [];
   const fournisseur = (comparaisons.fournisseur as { lu: string; fiche: string; res: string }) ?? {
     lu: '',
     fiche: '',
@@ -1233,14 +1239,14 @@ function ComparaisonsIA({
           <th>Résultat</th>
         </Tr>
         {prix.map((p) => {
-          const dernier = derniers?.[p.ref];
+          const dernier = dernierPrixConnu(p, derniers);
           return (
             <Tr key={p.ligne_id}>
               <td>{p.ref}</td>
               <td>{prixG(p.prix)}</td>
               {/* Mockup line 1760 (wave 6 W6-1). */}
               <td>
-                {derniers === undefined ? null : dernier == null ? <span className="muted">jamais acheté</span> : prixG(dernier)}
+                {dernier === undefined ? null : dernier.prix == null ? <span className="muted">jamais acheté</span> : prixG(dernier.prix)}
               </td>
               <td className={p.res === 'OK' ? 'ok' : p.res === 'écart' ? 'ecart' : 'muted'}>{p.res}</td>
             </Tr>

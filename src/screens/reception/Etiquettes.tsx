@@ -1,9 +1,25 @@
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Actions, Block, Btn, EcranNonVisible, Empty, Hdr, Kv, KvLigne, Table, Tr, toast } from '@/components';
+import {
+  Actions,
+  Block,
+  Btn,
+  EcranNonVisible,
+  Empty,
+  EtiquetteZebra,
+  Hdr,
+  Kv,
+  KvLigne,
+  NoteImprimante,
+  Table,
+  Tr,
+  toast,
+  useImpression,
+} from '@/components';
 import type { ScreenProps } from '@/components';
 import { grammageTxt, repartitionSachets, sachetsTxt } from '@/domain/verdict';
 import { useAcces } from '@/lib/acces';
 import {
+  lireSachetsLigne,
   useEtiquettes,
   useJAttendreNom,
   useJEtiquettesCollees,
@@ -14,6 +30,13 @@ import type { LigneEtiquette, Sachet } from '@/hooks/reception';
 
 /**
  * J. Étiquettes. Port of `renderJ` / `etiquette()`, mockup-v31-renders.js lines 567 to 602.
+ *
+ * Wave 14 (P0-3): the labels really print. Every print button runs its RPC first, then reads
+ * the bags back and prints one Zebra label per bag (EtiquetteZebra, 98 x 150 mm, in n
+ * order) through the shared in-page print (Impression.tsx). The QR holds the bag ID alone,
+ * the S- number j_imprimer gave it (0738), like the J0 labels. "Relancer l'impression"
+ * prints the same labels again with no RPC, for a cancelled dialog or a jammed roll: it
+ * spends no reprint and writes nothing.
  */
 
 function fmtDate(iso: string | null | undefined): string {
@@ -96,24 +119,92 @@ export default function Etiquettes({ embedded }: ScreenProps) {
   );
 }
 
+/** One Zebra label per bag, in n order: what every print button of this screen sends. */
+function Etiquettes98x150({ sachets }: { sachets: readonly Sachet[] }) {
+  return (
+    <>
+      {[...sachets]
+        .sort((a, b) => (a.n ?? 0) - (b.n ?? 0))
+        .map((s) => (
+          <EtiquetteZebra key={s.id} sachet={s} />
+        ))}
+    </>
+  );
+}
+
 function CarteEtiquette({ x }: { x: LigneEtiquette }) {
   const { ligne: l, commande: c, sachets } = x;
   const imprimer = useJImprimer();
   const collees = useJEtiquettesCollees();
   const attendreNom = useJAttendreNom();
   const reimprimer = useJReimprimer();
+  const impression = useImpression();
 
   const split = repartitionSachets(l.quantite_recue_kg, l.grammage_sachet);
   const total = split ? split.n + (split.reste ? 1 : 0) : 0;
   const sansRef = l.nouveau === 'oui' && !l.ref_cbdoo;
+  const occupe = imprimer.isPending || reimprimer.isPending || impression.enCours;
 
+  /** Reads the line's bags back and prints their labels; no RPC. Called inside `tenir`. */
+  async function imprimerSachets() {
+    const lus = await lireSachetsLigne(l.id);
+    if (!lus.length) throw new Error('Aucun sachet à imprimer');
+    await impression.imprimer(<Etiquettes98x150 sachets={lus} />, 'etiquette');
+    return lus.length;
+  }
+
+  // Every sequence below runs inside `impression.tenir`, the RPC included: the buttons stay
+  // grey from the click to the end of the print, and a second click in between does nothing.
+  // The toasts say "envoyée": the browser never tells whether the dialog was cancelled.
+
+  // Col 50 / 69: the bags are created, then their labels printed.
   async function imprimerAction() {
-    try {
-      await imprimer.mutateAsync({ ligneId: l.id });
-      toast(`${total} étiquettes imprimées${sansRef ? ', sans Réf. CBDOO' : ''}`);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Impossible');
-    }
+    await impression.tenir(async () => {
+      try {
+        await imprimer.mutateAsync({ ligneId: l.id });
+        const n = await imprimerSachets();
+        toast(`Impression envoyée : ${n} étiquettes${sansRef ? ', sans Réf. CBDOO' : ''}. Rien n'est sorti ? « Relancer l'impression ».`);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Impossible');
+      }
+    });
+  }
+
+  // Col 75: the same bags reprinted with the Réf. CBDOO, same QR codes.
+  async function reimprimerLigne() {
+    await impression.tenir(async () => {
+      try {
+        await reimprimer.mutateAsync({ ligneId: l.id });
+        const n = await imprimerSachets();
+        toast(`Impression envoyée : ${n} étiquettes avec la Réf. CBDOO. Rien n'est sorti ? « Relancer l'impression ».`);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Impossible');
+      }
+    });
+  }
+
+  // Col 50: one damaged label, same bag, same QR code.
+  async function reimprimerSachet(s: Sachet) {
+    await impression.tenir(async () => {
+      try {
+        await reimprimer.mutateAsync({ sachetId: s.id });
+        await impression.imprimer(<EtiquetteZebra sachet={s} />, 'etiquette');
+        toast(`Étiquette ${s.id} envoyée à l'impression`);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Impossible');
+      }
+    });
+  }
+
+  // No RPC: the print dialog was cancelled or the roll jammed.
+  async function relancer() {
+    await impression.tenir(async () => {
+      try {
+        await imprimerSachets();
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Impossible');
+      }
+    });
   }
 
   return (
@@ -167,17 +258,34 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
                 Attendre le nom
               </Btn>
             ) : null}
-            <Btn col={69} qui={['LUMECAV']} kind={l.attend_nom ? 'sec' : undefined} onClick={() => void imprimerAction()}>
+            <Btn
+              col={69}
+              qui={['LUMECAV']}
+              kind={l.attend_nom ? 'sec' : undefined}
+              actif={!occupe}
+              raison="Impression en cours"
+              onClick={() => void imprimerAction()}
+            >
               Imprimer sans nom
             </Btn>
           </Actions>
+          <NoteImprimante />
         </>
       ) : !l.etiquettes_imprimees ? (
-        <Actions>
-          <Btn col={l.nouveau === 'oui' ? 69 : 50} qui={['LUMECAV']} onClick={() => void imprimerAction()}>
-            Imprimer
-          </Btn>
-        </Actions>
+        <>
+          <Actions>
+            <Btn
+              col={l.nouveau === 'oui' ? 69 : 50}
+              qui={['LUMECAV']}
+              actif={!occupe}
+              raison="Impression en cours"
+              onClick={() => void imprimerAction()}
+            >
+              Imprimer
+            </Btn>
+          </Actions>
+          <NoteImprimante />
+        </>
       ) : (
         <>
           <div className="small" style={{ marginTop: 8 }}>
@@ -205,6 +313,11 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
                 >
                   Tous les sachets sont étiquetés
                 </Btn>
+                {sachets.length ? (
+                  <Btn kind="sec" qui={['LUMECAV']} actif={!occupe} raison="Impression en cours" onClick={() => void relancer()}>
+                    Relancer l&apos;impression
+                  </Btn>
+                ) : null}
               </Actions>
             </>
           ) : (
@@ -217,17 +330,24 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
               <Btn
                 col={75}
                 qui={['LUMECAV']}
-                actif={!sansRef && !l.etiquettes_recoller}
-                raison={l.etiquettes_recoller ? 'Rien à réimprimer' : 'Actif seulement à Nom validé'}
-                onClick={() =>
-                  void reimprimer.mutateAsync({ ligneId: l.id }).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Impossible'))
+                actif={!sansRef && !l.etiquettes_recoller && !occupe}
+                raison={
+                  l.etiquettes_recoller ? 'Rien à réimprimer' : sansRef ? 'Actif seulement à Nom validé' : 'Impression en cours'
                 }
+                onClick={() => void reimprimerLigne()}
               >
                 Imprimer
               </Btn>
+              {/* Col 75 is spent once: while its labels are not re-stuck yet, a cancelled dialog
+                  is printed again from here, with no RPC (the button above is grey by then). */}
+              {l.sachets_etiquetes && l.etiquettes_recoller && !l.etiquettes_recollees && sachets.length ? (
+                <Btn kind="sec" qui={['LUMECAV']} actif={!occupe} raison="Impression en cours" onClick={() => void relancer()}>
+                  Relancer l&apos;impression
+                </Btn>
+              ) : null}
             </Actions>
           ) : null}
-          <TableauSachets sachets={sachets} onReimprimer={(id) => void reimprimer.mutateAsync({ sachetId: id })} />
+          <TableauSachets sachets={sachets} occupe={occupe} onReimprimer={(s) => void reimprimerSachet(s)} />
         </>
       )}
 
@@ -235,7 +355,7 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
   );
 }
 
-function TableauSachets({ sachets, onReimprimer }: { sachets: Sachet[]; onReimprimer: (id: string) => void }) {
+function TableauSachets({ sachets, occupe, onReimprimer }: { sachets: Sachet[]; occupe: boolean; onReimprimer: (s: Sachet) => void }) {
   const { peutModifier } = useAcces();
   const peut = peutModifier('J');
   return (
@@ -257,11 +377,12 @@ function TableauSachets({ sachets, onReimprimer }: { sachets: Sachet[]; onReimpr
           </td>
           <td>{poidsTxt(s.poids_g)}</td>
           <td>{s.ref_cbdoo ? s.ref_cbdoo : <span className="muted">à venir</span>}</td>
-          <td className="small muted">{s.qr}</td>
+          {/* What the printed QR holds: the bag ID alone (0738), never the legacy 'QR-' column. */}
+          <td className="small muted">{s.id}</td>
           <td>{s.lieu}</td>
           <td>
             {peut ? (
-              <Btn kind="sec" col={50} qui={['LUMECAV']} onClick={() => onReimprimer(s.id)}>
+              <Btn kind="sec" col={50} qui={['LUMECAV']} actif={!occupe} raison="Impression en cours" onClick={() => onReimprimer(s)}>
                 Réimprimer
               </Btn>
             ) : null}

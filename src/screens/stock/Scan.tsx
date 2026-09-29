@@ -1,15 +1,19 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Actions, Btn, EcranNonVisible, EnAttenteDeLukasz, Block, Kv, KvLigne, TitreEcran } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { toast } from '@/components/toastStore';
+// Directly, not through '@/components': the field and its stylesheet belong to this screen.
+import { ChampScan, IgnorerScans } from '@/components/ChampScan';
+import { choisirCode } from '@/lib/scan';
 import {
   useAnnulerDernierScan,
   useCorrigerDernierOui,
   useRepondreNon,
   useRepondreOui,
   useSachetsCandidats,
+  useSachetsSpeciaux,
   useScanLocal,
   useScanVide,
   useStock,
@@ -27,8 +31,12 @@ import { g, sg } from './format';
  * and Trim rows; the result block reads them back from the database (the `fin_de_sachet`
  * row and the ledger rows it lists) rather than recomputing them.
  *
- * The mockup's `picker()` is a select of candidate bags plus a "Scanner" button, not a live
- * video feed, so this reproduces exactly that.
+ * The mockup's `picker()` is a select of candidate bags plus a "Scanner" button. Wave 14
+ * (P1-12) makes it a scan field, ChampScan: a keyboard-wedge scanner types the code then
+ * Enter, the phone camera reads the QR where the browser can, and the known bags stay as
+ * suggestions. What was read goes through `choisirCode` (src/lib/scan.ts): a known id or qr
+ * as typed, else the same code corrected (lower case, a US scanner on an AZERTY PC), else
+ * as typed, so the server still answers "Étiquette inconnue". One scan is one RPC.
  */
 
 type Mode = 'local' | 'vide';
@@ -79,6 +87,20 @@ export default function Scan({ embedded }: ScreenProps) {
 
   const { data: stock } = useStock();
   const candidats = useSachetsCandidats(mode, batchFiltre);
+  // Every bag, for resolving what was scanned: the batch filter and the special bags only
+  // narrow the suggestions, never what a scan can find.
+  const tousSachets = useSachetsCandidats('vide', null);
+  const speciaux = useSachetsSpeciaux();
+  const parCode = useMemo(() => {
+    const m = new Map<string, SachetRow>();
+    const tous = [...tousSachets, ...speciaux];
+    // A bag's id wins over another bag's qr (the server's own order, 0729).
+    for (const s of tous) if (s.qr) m.set(s.qr, s);
+    for (const s of tous) m.set(s.id, s);
+    return m;
+  }, [tousSachets, speciaux]);
+  const connus = useMemo(() => new Set(parCode.keys()), [parCode]);
+  const offertes = useMemo(() => suggestions(candidats), [candidats]);
 
   const scanLocal = useScanLocal();
   const scanVide = useScanVide();
@@ -87,7 +109,6 @@ export default function Scan({ embedded }: ScreenProps) {
   const corriger = useCorrigerDernierOui();
   const annulerDernier = useAnnulerDernierScan();
 
-  const [choix, setChoix] = useState('');
   const [resultat, setResultat] = useState<Resultat | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [small, setSmall] = useState('');
@@ -114,7 +135,6 @@ export default function Scan({ embedded }: ScreenProps) {
 
   function changerMode(m: Mode) {
     setMode(m);
-    setChoix('');
     setResultat(null);
     setQuestion(null);
     setDernierTraite(null);
@@ -135,11 +155,14 @@ export default function Scan({ embedded }: ScreenProps) {
     setErreurPesee(false);
   }
 
-  async function scanner() {
-    const id = choix.trim();
-    if (!id || scanEnVol.current || scanEnCours) return;
+  /** One scan: the code the field, the camera or a scanner burst read. */
+  async function scanner(lu: string) {
+    const code = choisirCode(lu, connus);
+    if (!code || scanEnVol.current || scanEnCours) return;
     scanEnVol.current = true;
-    const sachet = candidats.find((s) => s.id === id || s.qr === id);
+    // A qr resolves to its bag's id, which the Oui / Non, Annuler and Corriger calls take.
+    const sachet = parCode.get(code);
+    const id = sachet?.id ?? code;
     const ref = refDe(sachet);
     try {
       if (mode === 'local') {
@@ -165,13 +188,11 @@ export default function Scan({ embedded }: ScreenProps) {
           if (!r.refus) setDernierTraite(id);
         }
       }
-      setChoix('');
     } catch (e) {
       // A refusal the server raises instead of returning (older builds: "Sachet introuvable")
       // is shown the same way as a returned one: a refusal block, never a silent toast.
       setQuestion(null);
       setResultat({ sachetId: id, ref, refus: true, message: e instanceof Error ? e.message : 'Scan impossible' });
-      setChoix('');
     } finally {
       scanEnVol.current = false;
     }
@@ -289,17 +310,16 @@ export default function Scan({ embedded }: ScreenProps) {
               ))}
             </Block>
           ) : null}
-          <Block titre="Scanner le QR du sachet ramené" extra={<span className="small muted">la caméra lit l&apos;ID, rien d&apos;autre</span>}>
+          <Block titre="Scanner le QR du sachet ramené" extra={<span className="small muted">le lecteur ou la caméra lit l&apos;ID, rien d&apos;autre</span>}>
             {batchFiltre ? <div className="small muted">Batch {batchFiltre}</div> : null}
-            <SelecteurCandidats
-              candidats={candidats}
-              choix={choix}
-              onChoisir={setChoix}
+            <ChampScan
+              suggestions={offertes}
+              onCode={(code) => void scanner(code)}
+              occupe={scanEnCours}
               actif={candidats.length > 0}
               raison="Aucun sachet"
               col={95}
-              occupe={scanEnCours}
-              onScanner={() => void scanner()}
+              qui={['LUMECAV']}
             />
           </Block>
         </>
@@ -308,15 +328,14 @@ export default function Scan({ embedded }: ScreenProps) {
           {question ? (
             <div className="wait">Réponds à la question du sachet scanné.</div>
           ) : (
-            <SelecteurCandidats
-              candidats={candidats}
-              choix={choix}
-              onChoisir={setChoix}
+            <ChampScan
+              suggestions={offertes}
+              onCode={(code) => void scanner(code)}
+              occupe={scanEnCours}
               actif={candidats.length > 0}
               raison="Aucun sachet"
               col={6}
-              occupe={scanEnCours}
-              onScanner={() => void scanner()}
+              qui={['LUMECAV']}
             />
           )}
           <Actions>
@@ -336,6 +355,8 @@ export default function Scan({ embedded }: ScreenProps) {
 
       {question && mode === 'vide' ? (
         <div className="block" style={{ borderColor: 'var(--ink)' }}>
+          {/* The field is gone until the answer: a scan now must not press Oui or Non. */}
+          <IgnorerScans onIgnore={(code) => toast(`Scan de ${code} ignoré : réponds d'abord à la question`)} />
           <Kv>
             <KvLigne k="Sachet">
               <b>{question.sachetId}</b> · {question.ref}
@@ -457,58 +478,7 @@ export default function Scan({ embedded }: ScreenProps) {
   );
 }
 
-function SelecteurCandidats({
-  candidats,
-  choix,
-  onChoisir,
-  actif,
-  raison,
-  col,
-  occupe,
-  onScanner,
-}: {
-  candidats: readonly SachetRow[];
-  choix: string;
-  onChoisir: (id: string) => void;
-  actif: boolean;
-  raison: string;
-  col: number;
-  /** A scan is being written: the button and Enter do nothing. */
-  occupe: boolean;
-  onScanner: () => void;
-}) {
-  return (
-    <div className="actions" style={{ marginTop: 0 }}>
-      {/* A text field, not a select: the camera (or a keyboard scanner) types whatever the QR
-          holds, and an ID the CRM does not know must reach the server, which answers
-          "Étiquette inconnue". The known bags are suggestions. */}
-      <input
-        type="text"
-        list={'candidats-' + col}
-        placeholder="ID du sachet"
-        style={{ maxWidth: 220 }}
-        value={choix}
-        onChange={(e) => onChoisir(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && choix.trim() && !occupe) onScanner();
-        }}
-      />
-      <datalist id={'candidats-' + col}>
-        {candidats.map((s) => (
-          <option key={s.id} value={s.id}>
-            {refDe(s)} · {s.poids_g} g · {s.lieu}
-          </option>
-        ))}
-      </datalist>
-      <Btn
-        qui={['LUMECAV']}
-        col={col}
-        actif={actif && Boolean(choix.trim()) && !occupe}
-        raison={occupe ? 'Scan en cours' : raison}
-        onClick={onScanner}
-      >
-        Scanner
-      </Btn>
-    </div>
-  );
+/** The known bags as the field's suggestions: id, then variety, weight and place. */
+function suggestions(candidats: readonly SachetRow[]) {
+  return candidats.map((s) => ({ id: s.id, libelle: `${refDe(s)} · ${s.poids_g} g · ${s.lieu}` }));
 }

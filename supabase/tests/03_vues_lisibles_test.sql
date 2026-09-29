@@ -1,6 +1,8 @@
 -- supabase/tests/03_vues_lisibles_test.sql
 -- M-1 (migration 0713): the *_lisible views withhold who / when / files from a role that
 -- does not own the step, keep them for the role that does, and keep every row.
+-- 0742 (wave 14) added the label dates, livraison_attendue and the three created_at, and
+-- the guard below that every date or time column of the three views is in the masque list.
 
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -32,12 +34,15 @@ update public.ligne
    set analyse_fichier = 'ligne/a7/analyse_fichier/analyse.pdf',
        photo_produit = 'ligne/a7/photo_produit/photo.jpg',
        controle_le = date '2026-09-12', litige_tranche_le = date '2026-09-13',
-       nom_propose_date = date '2026-09-14', date_creation_ligne = date '2026-09-08'
+       nom_propose_date = date '2026-09-14', date_creation_ligne = date '2026-09-08',
+       etiquettes_imprimees = date '2026-09-16', sachets_etiquetes = date '2026-09-17',
+       etiquettes_recollees = date '2026-09-18'
  where id = 'a0000000-0000-4000-8000-000000000007';
 update public.commande set tracking_capture = 'commande/CMD-2026-013/tracking/capture.png'
  where id = 'CMD-2026-013';
-insert into public.avoir (cmd_id, fichier, montant, motif, date, ajoute_par)
-values ('CMD-2026-013', 'commande/CMD-2026-013/avoir/avoir.pdf', 10, 'autre', date '2026-09-15', 'Karol');
+insert into public.avoir (id, cmd_id, fichier, montant, motif, date, ajoute_par)
+values ('e0000000-0000-4000-8000-000000000742', 'CMD-2026-013', 'commande/CMD-2026-013/avoir/avoir.pdf',
+        10, 'autre', date '2026-09-15', 'Karol');
 
 create temp table masque(vue text, cle text, col text, voient text[]);
 insert into masque values
@@ -54,6 +59,8 @@ insert into masque values
   ('commande_lisible', 'CMD-2026-013', 'expedie_par',      '{Lukasz,Karol,Admin}'),
   ('commande_lisible', 'CMD-2026-013', 'tracking',         '{Lukasz,Karol,Admin,LUMECAV}'),
   ('commande_lisible', 'CMD-2026-013', 'tracking_capture', '{Lukasz,Karol,Admin,LUMECAV}'),
+  ('commande_lisible', 'CMD-2026-013', 'livraison_attendue', '{Lukasz,Karol,Admin,LUMECAV}'),
+  ('commande_lisible', 'CMD-2026-013', 'created_at',       '{Lukasz,Karol,Admin}'),
   ('commande_lisible', 'CMD-2026-009', 'date_reception',   '{Lukasz,Karol,Admin,LUMECAV}'),
   ('commande_lisible', 'CMD-2026-009', 'date_facture',     '{Lukasz,Karol,Admin}'),
   ('commande_lisible', 'CMD-2026-009', 'facture_fichier',  '{Lukasz,Karol,Admin}'),
@@ -66,16 +73,36 @@ insert into masque values
   ('ligne_lisible', 'a0000000-0000-4000-8000-000000000007', 'controle_le',         '{Lukasz,Karol,Admin,LUMECAV}'),
   ('ligne_lisible', 'a0000000-0000-4000-8000-000000000007', 'nom_propose_date',    '{Lukasz,Karol,Admin,LUMECAV,Gauthier}'),
   ('ligne_lisible', 'a0000000-0000-4000-8000-000000000007', 'date_creation_ligne', '{Lukasz,Karol,Admin,LUMECAV}'),
-  ('ligne_lisible', 'a0000000-0000-4000-8000-000000000007', 'litige_tranche_le',   '{Lukasz,Karol,Admin}');
+  ('ligne_lisible', 'a0000000-0000-4000-8000-000000000007', 'litige_tranche_le',   '{Lukasz,Karol,Admin}'),
+  ('ligne_lisible', 'a0000000-0000-4000-8000-000000000007', 'etiquettes_imprimees', '{Lukasz,Karol,Admin,LUMECAV}'),
+  ('ligne_lisible', 'a0000000-0000-4000-8000-000000000007', 'sachets_etiquetes',   '{Lukasz,Karol,Admin,LUMECAV}'),
+  ('ligne_lisible', 'a0000000-0000-4000-8000-000000000007', 'etiquettes_recollees', '{Lukasz,Karol,Admin,LUMECAV}'),
+  ('ligne_lisible', 'a0000000-0000-4000-8000-000000000007', 'created_at',          '{Lukasz,Karol,Admin,LUMECAV}'),
+  -- avoir_lisible, on the avoir inserted above
+  ('avoir_lisible', 'e0000000-0000-4000-8000-000000000742', 'date',       '{Lukasz,Karol,Admin}'),
+  ('avoir_lisible', 'e0000000-0000-4000-8000-000000000742', 'created_at', '{Lukasz,Karol,Admin}');
 
 -- Every masked value exists in the base row (as postgres), else the test proves nothing.
 select isnt(
          case m.vue
            when 'commande_lisible' then (select to_jsonb(c) ->> m.col from public.commande c where c.id = m.cle)
            when 'ligne_lisible'    then (select to_jsonb(l) ->> m.col from public.ligne l where l.id::text = m.cle)
+           when 'avoir_lisible'    then (select to_jsonb(a) ->> m.col from public.avoir a where a.id::text = m.cle)
          end,
          null, format('%s.%s est renseigné en base pour %s', m.vue, m.col, m.cle))
   from masque m;
+
+-- Every date or time column of the three views is classified in masque, so a column added
+-- later (by any migration) cannot reach Gauthier or Jay raw without a decision and a test.
+select is(
+         (select string_agg(format('%s.%s', c.table_name, c.column_name), ', '
+                            order by c.table_name, c.column_name)
+            from information_schema.columns c
+           where c.table_schema = 'public'
+             and c.table_name in ('commande_lisible', 'ligne_lisible', 'avoir_lisible')
+             and (c.data_type = 'date' or c.data_type like 'timestamp%')
+             and not exists (select 1 from masque m where m.vue = c.table_name and m.col = c.column_name)),
+         null, 'toute colonne date / heure des vues lisibles est dans masque');
 
 -- The mask, role by role.
 select is(

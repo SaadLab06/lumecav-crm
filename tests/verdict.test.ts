@@ -7,6 +7,7 @@ import {
   grammageDe,
   peutCloturer,
   questionsPour,
+  raisonsNonCloture,
   quantiteManquante,
   repartitionSachets,
   verdict,
@@ -316,5 +317,88 @@ describe('peutCloturer', () => {
 
   it('refuses an order with no lines at all', () => {
     expect(peutCloturer(commandeEnCours, [], [])).toBe(false);
+  });
+});
+
+describe('raisonsNonCloture, what the Clôturée step says it waits for (wave 14 P1-10)', () => {
+  const cmd = { id: 'CMD-2026-014', statut: 'Réception en cours' };
+  const reglee = { pret_a_produire: 'Prêt à produire', ref_cbdoo: 'AMNESIA-1', nouveau: 'non', fiche_statut: null, ref_fournisseur: 'AMN' };
+
+  it('nothing blocks a settled order', () => {
+    expect(raisonsNonCloture(cmd, [reglee], [])).toEqual([]);
+  });
+
+  it('a new product sent back without its name: exactly one reason, step 74, Gauthier', () => {
+    const retour = { ...reglee, ref_fournisseur: 'NEW', nouveau: 'oui', pret_a_produire: 'Retour fournisseur', ref_cbdoo: null };
+    expect(raisonsNonCloture(cmd, [reglee, retour], [])).toEqual([
+      { etape: 74, texte: 'NEW : Retour fournisseur, nom du nouveau produit à valider', qui: ['Gauthier'] },
+    ]);
+    // Named, it no longer blocks, whatever its sheet says: step 80 asks a returned product
+    // for its name only, never for its page.
+    expect(raisonsNonCloture(cmd, [{ ...retour, ref_cbdoo: 'NEW-1', fiche_statut: 'Nom validé' }], [])).toEqual([]);
+  });
+
+  it('a line whose nouveau is unknown waits for its sheet like a new one, as verifier_cloture does', () => {
+    // SQL: `l.nouveau <> 'oui'` is null for a null nouveau, so only the sheet can settle it.
+    const inconnu = { ...reglee, nouveau: null };
+    expect(raisonsNonCloture(cmd, [inconnu], [])).toEqual([
+      { etape: 89, texte: 'AMN : fiche produit pas encore En ligne', qui: [] },
+    ]);
+    expect(raisonsNonCloture(cmd, [{ ...inconnu, fiche_statut: 'En ligne' }], [])).toEqual([]);
+    // Returned or not received, a null nouveau needs nothing more than a known one.
+    expect(raisonsNonCloture(cmd, [{ ...inconnu, pret_a_produire: 'Retour fournisseur' }], [])).toEqual([]);
+    expect(raisonsNonCloture(cmd, [{ ...inconnu, pret_a_produire: 'Pas reçu', ref_cbdoo: null }], [])).toEqual([]);
+    // And an explicit 'non' still needs no sheet at all.
+    expect(raisonsNonCloture(cmd, [reglee], [])).toEqual([]);
+  });
+
+  it('a Pas reçu line needs no name', () => {
+    expect(raisonsNonCloture(cmd, [{ ...reglee, pret_a_produire: 'Pas reçu', ref_cbdoo: null }], [])).toEqual([]);
+  });
+
+  it('samples still to evaluate come first, step 79, LUMECAV', () => {
+    const ech = { cmd_id: cmd.id, ech_colis: { oui: true, photo: 'e.jpg' }, echantillons: false, photos_echantillons: null, ech_eval_le: null };
+    expect(raisonsNonCloture(cmd, [reglee], [ech])).toEqual([{ etape: 79, texte: 'Échantillons à évaluer', qui: ['LUMECAV'] }]);
+    // Another order's parcel does not count.
+    expect(raisonsNonCloture(cmd, [reglee], [{ ...ech, cmd_id: 'CMD-2026-099' }])).toEqual([]);
+  });
+
+  it('a new product Prêt à produire waits for its sheet, step 89, with whoever the reminder names', () => {
+    const nouveau = { ...reglee, nouveau: 'oui', fiche_statut: 'Fiche rédigée' };
+    expect(raisonsNonCloture(cmd, [nouveau], [])).toEqual([
+      { etape: 89, texte: 'AMN : fiche produit pas encore En ligne (Fiche rédigée)', qui: ['Karol'] },
+    ]);
+    expect(raisonsNonCloture(cmd, [{ ...nouveau, fiche_statut: 'En ligne' }], [])).toEqual([]);
+  });
+
+  it('one reason per line, in the order the spec lists them', () => {
+    const lignes = [
+      { ...reglee, ref_fournisseur: 'A', pret_a_produire: null, presence: 'absent' },
+      { ...reglee, ref_fournisseur: 'B', pret_a_produire: 'Litige', nouveau: 'oui' },
+      { ...reglee, ref_fournisseur: 'C', pret_a_produire: 'Problème fournisseur' },
+      { ...reglee, ref_fournisseur: 'D', pret_a_produire: null, presence: 'présent' },
+      { ...reglee, ref_fournisseur: 'E', pret_a_produire: null, presence: null },
+    ];
+    expect(raisonsNonCloture(cmd, lignes, []).map((r) => [r.etape, r.texte, r.qui.join('+')])).toEqual([
+      [35, 'A : colis attendu, ou Pas reçu', 'Lukasz'],
+      [67, 'B : litige à trancher', 'Lukasz'],
+      [48, 'C : Problème fournisseur, à retrancher', 'Lukasz'],
+      [46, 'D : contrôle qualité à terminer', 'LUMECAV'],
+      [35, 'E : Présent / absent à cocher', 'LUMECAV'],
+    ]);
+  });
+
+  it('peutCloturer is exactly "no reason and Réception en cours", on every case above', () => {
+    const cas = [
+      [reglee],
+      [{ ...reglee, nouveau: 'oui', pret_a_produire: 'Retour fournisseur', ref_cbdoo: null }],
+      [{ ...reglee, pret_a_produire: 'Litige' }],
+      [{ ...reglee, nouveau: 'oui', fiche_statut: 'Terminé' }],
+      [],
+    ];
+    for (const lignes of cas) {
+      expect(peutCloturer(cmd, lignes, [])).toBe(raisonsNonCloture(cmd, lignes, []).length === 0);
+      expect(peutCloturer({ ...cmd, statut: 'Payé' }, lignes, [])).toBe(false);
+    }
   });
 });

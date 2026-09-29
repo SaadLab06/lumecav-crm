@@ -1,0 +1,28 @@
+/*
+ * The scan field and its camera panel (ChampScan, wave 14 P1-12, docs/wave14/scan.md).
+ * Built from the tokens in src/index.css and adding no colour; the dark video background
+ * is the one medias.css already uses for the capture camera.
+ *
+ * Under 760 px (the app shell's phone breakpoint, end of src/index.css) the field and the
+ * buttons take the full width, the buttons with a 44 px touch height, and the camera takes
+ * the whole width of the content column.
+ */
+.champ-scan .code-scan { width: min(260px, 100%); letter-spacing: .02em }
+
+.scan-camera { margin-top: 8px; max-width: 480px }
+.scan-camera .vivant { position: relative; background: #111; border-radius: 8px; overflow: hidden }
+.scan-camera video { display: block; width: 100%; max-height: 55vh; object-fit: cover; background: #111 }
+/* The aiming square: where to hold the QR. Drawn over the video, never clickable. */
+.scan-camera .viseur {
+  position: absolute; left: 50%; top: 50%; width: min(60%, 240px); aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%); border: 3px solid var(--next-line); border-radius: 10px; pointer-events: none
+}
+.scan-camera .attente-camera { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 13px }
+.scan-camera .small { margin-top: 6px }
+
+@media (max-width: 760px) {
+  .champ-scan .code-scan { width: 100% }
+  .champ-scan .actions > div { flex: 1 1 100% }
+  .champ-scan .btn, .scan-camera .btn { width: 100%; justify-content: center; min-height: 44px }
+  .scan-camera { max-width: none }
+}

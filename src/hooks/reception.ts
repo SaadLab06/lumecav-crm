@@ -411,6 +411,17 @@ export function useEtiquettes(ligneId: string | undefined) {
   });
 }
 
+/**
+ * J: the bags of one line in n order, read straight after a print so the labels carry the
+ * IDs j_imprimer just gave them (0738: S- numbers from the counter). Not a query: the caller
+ * prints what this returns, once.
+ */
+export async function lireSachetsLigne(ligneId: string): Promise<Sachet[]> {
+  const { data, error } = await supabase.from('sachet').select('*').eq('ligne_id', ligneId).order('n');
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
 /** O: the proposed names registry. */
 export function useNomsProposes() {
   return useQuery({

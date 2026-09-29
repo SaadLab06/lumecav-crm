@@ -13,8 +13,8 @@
  * can never disagree (PLAN.md section 4.2).
  */
 
-import { CHECKLIST, GRAMMAGE } from './constants';
-import type { Categorie, LigneChecklist } from './constants';
+import { CHECKLIST, GRAMMAGE, RELANCE_FICHE, STATUTS_FICHE } from './constants';
+import type { Categorie, LigneChecklist, StatutFiche } from './constants';
 
 /* ---------- the quality checklist, 12 questions for an existing product, 11 for a new one ---------- */
 
@@ -231,6 +231,10 @@ export interface LignePourCloture {
   nouveau: string | null;
   /** `fiche_produit.statut` for this line, or `null` when the line has no sheet yet. */
   fiche_statut: string | null;
+  /** Only for the wording of `raisonsNonCloture`; the predicate never reads it. */
+  ref_fournisseur?: string | null;
+  /** Only for the wording: `absent` is a line still waiting for a parcel (step 35). */
+  presence?: string | null;
 }
 
 export interface ReceptionPourCloture extends ReceptionEchEval {
@@ -238,13 +242,116 @@ export interface ReceptionPourCloture extends ReceptionEchEval {
   ech_eval_le: string | null;
 }
 
+/** One thing the order still waits for before step 80 closes it, and whose turn it is. */
+export interface RaisonNonCloture {
+  /** Spec step (column) that removes this blocker. */
+  etape: number;
+  texte: string;
+  /** Who acts next, in the spec's own actor names. Empty when nobody clicks. */
+  qui: readonly string[];
+}
+
+function estStatutFiche(s: string | null): s is StatutFiche {
+  return (STATUTS_FICHE as readonly (string | null)[]).includes(s);
+}
+
+/**
+ * Every reason the order cannot close yet, in the order the spec lists them (step 80, Saad
+ * lane): samples still to evaluate (step 79), then line by line a parcel still expected
+ * (35), a quality control not finished, a dispute or a Problème fournisseur still to rule
+ * (48, 67), a Réf. CBDOO still missing (74), a new product's sheet not yet En ligne (89).
+ * One reason per line, the first that blocks it. Empty when nothing blocks.
+ *
+ * Mirrors `verifier_cloture` (migrations 0300, 0705) condition by condition, which is why
+ * `peutCloturer` is defined from it: the reasons the screen prints and the predicate the
+ * server applies cannot drift apart. Reading the order's status is left to the caller.
+ */
+export function raisonsNonCloture(
+  commande: CommandePourCloture,
+  lignes: readonly LignePourCloture[],
+  receptions: readonly ReceptionPourCloture[],
+): RaisonNonCloture[] {
+  const raisons: RaisonNonCloture[] = [];
+
+  const echantillons = receptions.filter((r) => r.cmd_id === commande.id && echEvalAttendue(r) && !r.ech_eval_le);
+  if (echantillons.length) {
+    raisons.push({ etape: 79, texte: 'Échantillons à évaluer', qui: ['LUMECAV'] });
+  }
+
+  if (lignes.length === 0) {
+    raisons.push({ etape: 6, texte: 'Aucune ligne produit', qui: [] });
+  }
+
+  for (const l of lignes) {
+    const ref = (l.ref_fournisseur ?? '').trim() || 'Ligne';
+    const pap = l.pret_a_produire;
+    const nouveau = l.nouveau === 'oui';
+
+    if (pap === null || pap === '') {
+      if (l.presence === 'absent') {
+        raisons.push({ etape: 35, texte: `${ref} : colis attendu, ou Pas reçu`, qui: ['Lukasz'] });
+      } else if (!l.presence) {
+        raisons.push({ etape: 35, texte: `${ref} : Présent / absent à cocher`, qui: ['LUMECAV'] });
+      } else {
+        raisons.push({ etape: nouveau ? 65 : 46, texte: `${ref} : contrôle qualité à terminer`, qui: ['LUMECAV'] });
+      }
+      continue;
+    }
+    if (pap === 'Litige') {
+      raisons.push({ etape: nouveau ? 67 : 48, texte: `${ref} : litige à trancher`, qui: ['Lukasz'] });
+      continue;
+    }
+    if (pap === 'Problème fournisseur') {
+      raisons.push({ etape: nouveau ? 67 : 48, texte: `${ref} : Problème fournisseur, à retrancher`, qui: ['Lukasz'] });
+      continue;
+    }
+    if (pap !== 'Prêt à produire' && pap !== 'Retour fournisseur' && pap !== 'Pas reçu') {
+      raisons.push({ etape: 48, texte: `${ref} : ${pap}`, qui: [] });
+      continue;
+    }
+    if (pap === 'Pas reçu') continue;
+
+    if (!l.ref_cbdoo) {
+      if (!nouveau) {
+        // An existing product takes its Réf. CBDOO from the previous batch (step 3); a gap
+        // here is a data problem, not anyone's step.
+        raisons.push({ etape: 16, texte: `${ref} : Réf. CBDOO manquante`, qui: [] });
+        continue;
+      }
+      const quiNom = RELANCE_FICHE['Caractéristiques remplies'];
+      const texte =
+        pap === 'Retour fournisseur'
+          ? `${ref} : Retour fournisseur, nom du nouveau produit à valider`
+          : `${ref} : nom du nouveau produit à valider`;
+      raisons.push({ etape: 74, texte, qui: quiNom ? [quiNom] : [] });
+      continue;
+    }
+
+    // verifier_cloture spares a line its sheet only when `l.nouveau <> 'oui'` is true: a null
+    // `nouveau` makes that null in SQL, so an unknown line waits for its sheet like a new one.
+    const ficheRequise = l.nouveau == null || l.nouveau === 'oui';
+    if (ficheRequise && pap === 'Prêt à produire' && l.fiche_statut !== 'En ligne' && l.fiche_statut !== 'Terminé') {
+      const qui = estStatutFiche(l.fiche_statut) ? RELANCE_FICHE[l.fiche_statut] : null;
+      raisons.push({
+        etape: 89,
+        texte: `${ref} : fiche produit pas encore En ligne` + (l.fiche_statut ? ` (${l.fiche_statut})` : ''),
+        qui: qui ? [qui] : [],
+      });
+    }
+  }
+
+  return raisons;
+}
+
 /**
  * Every line settled (`Prêt à produire`, `Retour fournisseur` or `Pas reçu`, none left in
- * `Problème fournisseur`), no batch missing its Réf. CBDOO, every new product that is
- * `Prêt à produire` at `En ligne` or `Terminé`, and every reception with `echEvalAttendue`
+ * `Problème fournisseur`), no batch missing its Réf. CBDOO, every new product (or line whose
+ * `nouveau` is unknown) that is `Prêt à produire` at `En ligne` or `Terminé`, and every
+ * reception with `echEvalAttendue`
  * having its evaluation recorded (step 79, a hard gate). Ported from `verifierCloture(c)`,
  * minus the actual status write, which the `verifier_cloture` RPC performs after checking
- * this predicate under a row lock.
+ * this predicate under a row lock. Defined as "no reason left" so the list the Clôturée
+ * step prints and this predicate are one piece of code.
  */
 export function peutCloturer(
   commande: CommandePourCloture,
@@ -252,27 +359,5 @@ export function peutCloturer(
   receptions: readonly ReceptionPourCloture[],
 ): boolean {
   if (commande.statut !== 'Réception en cours') return false;
-
-  const echantillonEnAttente = receptions.some(
-    (r) => r.cmd_id === commande.id && echEvalAttendue(r) && !r.ech_eval_le,
-  );
-  if (echantillonEnAttente) return false;
-
-  if (lignes.length === 0) return false;
-
-  return lignes.every((l) => {
-    const reglee =
-      l.pret_a_produire === 'Prêt à produire' ||
-      l.pret_a_produire === 'Retour fournisseur' ||
-      l.pret_a_produire === 'Pas reçu';
-    if (!reglee) return false;
-
-    const refOk = l.pret_a_produire === 'Pas reçu' || !!l.ref_cbdoo;
-    if (!refOk) return false;
-
-    if (l.nouveau === 'oui' && l.pret_a_produire === 'Prêt à produire') {
-      return l.fiche_statut === 'En ligne' || l.fiche_statut === 'Terminé';
-    }
-    return true;
-  });
+  return raisonsNonCloture(commande, lignes, receptions).length === 0;
 }

@@ -2,14 +2,21 @@
   "id": "LumecavLectureOC",
   "name": "LUMECAV · Lecture document (Mistral OCR)",
   "active": false,
-  "settings": { "executionOrder": "v1", "saveDataSuccessExecution": "none", "saveDataErrorExecution": "all" },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
   "nodes": [
     {
       "id": "8b0f3c1e-1a2b-4c3d-9e4f-000000000001",
       "name": "Webhook lecture",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.1,
-      "position": [0, 0],
+      "position": [
+        0,
+        0
+      ],
       "webhookId": "5d2f7a90-3c41-4e8b-a6d2-7e1c0a0b0c01",
       "parameters": {
         "httpMethod": "POST",
@@ -18,17 +25,25 @@
         "responseMode": "responseNode",
         "options": {}
       },
-      "credentials": { "httpHeaderAuth": { "id": "LumecavWebhook01", "name": "lumecav-webhook" } }
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "LumecavWebhook01",
+          "name": "lumecav-webhook"
+        }
+      }
     },
     {
       "id": "8b0f3c1e-1a2b-4c3d-9e4f-000000000002",
       "name": "Préparer la requête",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [240, 0],
+      "position": [
+        240,
+        0
+      ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Input from the CRM: { type: 'devis' | 'facture' | 'etiquette', nom, mime, data (base64) }.\nconst e = $input.first().json.body ?? {};\nconst TYPES = ['devis', 'facture', 'etiquette'];\nif (!TYPES.includes(e.type)) return [{ json: { erreur: 'type inconnu : ' + e.type } }];\nif (typeof e.data !== 'string' || e.data.length === 0) return [{ json: { erreur: 'fichier manquant' } }];\n// ponytail: 20 MB of base64 (about 15 MB of file); Mistral's own limit is higher.\nif (e.data.length > 20 * 1024 * 1024) return [{ json: { erreur: 'fichier trop gros' } }];\nconst mime = String(e.mime || 'application/pdf');\nconst estImage = mime.startsWith('image/');\nif (!estImage && mime !== 'application/pdf') return [{ json: { erreur: 'format non pris en charge : ' + mime } }];\n\nconst document = estImage\n  ? { type: 'image_url', image_url: 'data:' + mime + ';base64,' + e.data }\n  : { type: 'document_url', document_url: 'data:application/pdf;base64,' + e.data };\n\nconst ligne = {\n  type: 'object',\n  properties: {\n    produit: { type: 'string', description: 'Nom ou référence du produit tel qu écrit sur le document' },\n    quantite_kg: { type: 'number', description: 'Quantité en kilogrammes. Convertis si le document donne des grammes.' },\n    prix_euros_par_gramme: { type: 'number', description: 'Prix unitaire en euros par gramme. Si le document donne un prix au kilo, divise par 1000.' }\n  },\n  required: ['produit', 'quantite_kg', 'prix_euros_par_gramme'],\n  additionalProperties: false\n};\nconst schemaPiece = {\n  type: 'object',\n  properties: {\n    fournisseur: { type: 'string', description: 'Nom de l entreprise qui émet le document (le vendeur). Jamais le client LUMECAV.' },\n    montant_total: { type: 'number', description: 'Montant total à payer, en euros' },\n    iban: { type: 'string', description: 'IBAN du vendeur tel qu écrit, chaîne vide si absent' },\n    date_document: { type: 'string', description: 'Date du document au format AAAA-MM-JJ, chaîne vide si absente' },\n    lignes: { type: 'array', items: ligne }\n  },\n  required: ['fournisseur', 'montant_total', 'iban', 'date_document', 'lignes'],\n  additionalProperties: false\n};\nconst schemaEtiquette = {\n  type: 'object',\n  properties: {\n    lisible: { type: 'boolean', description: 'false si l étiquette est floue ou illisible' },\n    expediteur: { type: 'string', description: 'Société expéditrice (le bloc expéditeur ou from), jamais le destinataire. Chaîne vide si illisible.' },\n    transporteur: { type: 'string', enum: ['CHRONOPOST', 'COLISSIMO', 'GLS', 'AUTRE', ''], description: 'Transporteur visible sur l étiquette' }\n  },\n  required: ['lisible', 'expediteur', 'transporteur'],\n  additionalProperties: false\n};\nconst schema = e.type === 'etiquette' ? schemaEtiquette : schemaPiece;\n\nreturn [{\n  json: {\n    type: e.type,\n    nom: String(e.nom || ''),\n    corps: {\n      model: 'mistral-ocr-latest',\n      document,\n      document_annotation_format: {\n        type: 'json_schema',\n        json_schema: { name: 'lumecav_' + e.type, schema, strict: true }\n      }\n    }\n  }\n}];"
+        "jsCode": "// Input from the CRM: { type: 'devis' | 'facture' | 'etiquette', nom, mime, data (base64) }.\nconst e = $input.first().json.body ?? {};\nconst TYPES = ['devis', 'facture', 'etiquette'];\nif (!TYPES.includes(e.type)) return [{ json: { erreur: 'type inconnu : ' + e.type } }];\nif (typeof e.data !== 'string' || e.data.length === 0) return [{ json: { erreur: 'fichier manquant' } }];\n// ponytail: 20 MB of base64 (about 15 MB of file); Mistral's own limit is higher.\nif (e.data.length > 20 * 1024 * 1024) return [{ json: { erreur: 'fichier trop gros' } }];\nconst mime = String(e.mime || 'application/pdf');\nconst estImage = mime.startsWith('image/');\nif (!estImage && mime !== 'application/pdf') return [{ json: { erreur: 'format non pris en charge : ' + mime } }];\n\nconst document = estImage\n  ? { type: 'image_url', image_url: 'data:' + mime + ';base64,' + e.data }\n  : { type: 'document_url', document_url: 'data:application/pdf;base64,' + e.data };\n\nconst ligne = {\n  type: 'object',\n  properties: {\n    produit: { type: 'string', description: 'Nom ou référence du produit tel qu écrit sur le document' },\n    quantite_kg: { type: 'number', description: 'Quantité en kilogrammes. Convertis si le document donne des grammes.' },\n    prix_euros_par_gramme: { type: 'number', description: 'Prix unitaire en euros par gramme. Si le document donne un prix au kilo, divise par 1000.' }\n  },\n  required: ['produit', 'quantite_kg', 'prix_euros_par_gramme'],\n  additionalProperties: false\n};\nconst schemaPiece = {\n  type: 'object',\n  properties: {\n    fournisseur: { type: 'string', description: 'Nom de l entreprise qui émet le document (le vendeur). Jamais le client LUMECAV.' },\n    montant_total: { type: 'number', description: 'Montant total à payer, en euros' },\n    iban: { type: 'string', description: 'IBAN du vendeur tel qu écrit, chaîne vide si absent' },\n    date_document: { type: 'string', description: 'Date du document au format AAAA-MM-JJ, chaîne vide si absente' },\n    lignes: { type: 'array', items: ligne }\n  },\n  required: ['fournisseur', 'montant_total', 'iban', 'date_document', 'lignes'],\n  additionalProperties: false\n};\nconst schemaEtiquette = {\n  type: 'object',\n  properties: {\n    lisible: { type: 'boolean', description: 'false si l étiquette est floue ou illisible' },\n    expediteur: { type: 'string', description: 'Société expéditrice (le bloc expéditeur ou from), jamais le destinataire. Chaîne vide si illisible.' },\n    transporteur: { type: 'string', enum: ['CHRONOPOST', 'COLISSIMO', 'GLS', 'DPD', 'UPS', 'DHL', 'MONDIAL RELAY', 'AUTRE', ''], description: 'Transporteur visible sur l étiquette' }\n  },\n  required: ['lisible', 'expediteur', 'transporteur'],\n  additionalProperties: false\n};\nconst schema = e.type === 'etiquette' ? schemaEtiquette : schemaPiece;\n\nreturn [{\n  json: {\n    type: e.type,\n    nom: String(e.nom || ''),\n    corps: {\n      model: 'mistral-ocr-latest',\n      document,\n      document_annotation_format: {\n        type: 'json_schema',\n        json_schema: { name: 'lumecav_' + e.type, schema, strict: true }\n      }\n    }\n  }\n}];"
       }
     },
     {
@@ -36,16 +51,28 @@
       "name": "Entrée valide ?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [480, 0],
+      "position": [
+        480,
+        0
+      ],
       "parameters": {
         "conditions": {
-          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
           "conditions": [
             {
               "id": "c1",
               "leftValue": "={{ $json.erreur }}",
               "rightValue": "",
-              "operator": { "type": "string", "operation": "notExists", "singleValue": true }
+              "operator": {
+                "type": "string",
+                "operation": "notExists",
+                "singleValue": true
+              }
             }
           ],
           "combinator": "and"
@@ -58,8 +85,11 @@
       "name": "Mistral OCR",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [720, -100],
-      "onError": "continueRegularOutput",
+      "position": [
+        720,
+        -100
+      ],
+      "onError": "continueErrorOutput",
       "parameters": {
         "method": "POST",
         "url": "https://api.mistral.ai/v1/ocr",
@@ -68,19 +98,29 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.corps) }}",
-        "options": { "timeout": 90000 }
+        "options": {
+          "timeout": 90000
+        }
       },
-      "credentials": { "mistralCloudApi": { "id": "rOgdG71UIZToc9bp", "name": "mistral-key" } }
+      "credentials": {
+        "mistralCloudApi": {
+          "id": "rOgdG71UIZToc9bp",
+          "name": "mistral-key"
+        }
+      }
     },
     {
       "id": "8b0f3c1e-1a2b-4c3d-9e4f-000000000005",
       "name": "Format CRM",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [960, -100],
+      "position": [
+        960,
+        -100
+      ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Maps Mistral's annotation to the shapes src/domain/constants.ts already uses\n// (FichierSimule for quotes and invoices, PhotoEtiquetteSimulee for labels).\nconst demande = $('Préparer la requête').first().json;\nconst r = $input.first().json;\nif (r.error || !r.document_annotation) {\n  return [{ json: { erreur: 'lecture impossible', detail: r.error?.message ?? 'aucune annotation' } }];\n}\nlet a;\ntry { a = JSON.parse(r.document_annotation); } catch { return [{ json: { erreur: 'annotation illisible' } }]; }\n\nif (demande.type === 'etiquette') {\n  const illisible = !a.lisible || !a.expediteur;\n  return [{ json: {\n    nom: demande.nom,\n    exp: illisible ? undefined : a.expediteur.toUpperCase(),\n    transp: illisible || !a.transporteur || a.transporteur === 'AUTRE' ? undefined : a.transporteur,\n    illisible\n  } }];\n}\nconst arrondi = (x, n) => Math.round(Number(x) * 10 ** n) / 10 ** n;\nconst sortie = {\n  mode: demande.type === 'facture' ? 'Facture' : 'Devis',\n  nom: demande.nom,\n  fournisseurLu: a.fournisseur,\n  montant: arrondi(a.montant_total, 2),\n  iban: a.iban || undefined,\n  lignes: (a.lignes || []).map((l) => ({ ref: l.produit, q: arrondi(l.quantite_kg, 3), p: arrondi(l.prix_euros_par_gramme, 4) }))\n};\nif (demande.type === 'facture') sortie.dateFacture = a.date_document || undefined;\nreturn [{ json: sortie }];"
+        "jsCode": "// Maps Mistral's annotation to the shapes src/domain/constants.ts already uses\n// (FichierSimule for quotes and invoices, PhotoEtiquetteSimulee for labels).\nconst demande = $('Préparer la requête').first().json;\nconst r = $input.first().json;\n// Mistral answered 2xx but annotated nothing: the document is unreadable (typed by hand).\n// A failed call never gets here: it leaves Mistral OCR by the error output.\nif (!r.document_annotation) {\n  return [{ json: { erreur: 'lecture impossible', detail: 'aucune annotation' } }];\n}\nlet a;\ntry { a = JSON.parse(r.document_annotation); } catch { return [{ json: { erreur: 'annotation illisible' } }]; }\n\nif (demande.type === 'etiquette') {\n  const illisible = !a.lisible || !a.expediteur;\n  return [{ json: {\n    nom: demande.nom,\n    exp: illisible ? undefined : a.expediteur.toUpperCase(),\n    transp: illisible || !a.transporteur || a.transporteur === 'AUTRE' ? undefined : a.transporteur,\n    illisible\n  } }];\n}\nconst arrondi = (x, n) => Math.round(Number(x) * 10 ** n) / 10 ** n;\nconst sortie = {\n  mode: demande.type === 'facture' ? 'Facture' : 'Devis',\n  nom: demande.nom,\n  fournisseurLu: a.fournisseur,\n  montant: arrondi(a.montant_total, 2),\n  iban: a.iban || undefined,\n  lignes: (a.lignes || []).map((l) => ({ ref: l.produit, q: arrondi(l.quantite_kg, 3), p: arrondi(l.prix_euros_par_gramme, 4) }))\n};\nif (demande.type === 'facture') sortie.dateFacture = a.date_document || undefined;\nreturn [{ json: sortie }];"
       }
     },
     {
@@ -88,25 +128,197 @@
       "name": "Réponse",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
-      "position": [1200, 0],
+      "position": [
+        1440,
+        0
+      ],
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ JSON.stringify($json) }}",
         "options": {}
       }
+    },
+    {
+      "id": "8b0f3c1e-1a2b-4c3d-9e4f-000000000007",
+      "name": "Classer l'échec",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Mistral OCR failed (its error output). A refused document, or the service down?\n// Only the HTTP status and the error's texts are read, to classify: the item also carries\n// the request (the whole document) and Mistral's answer, which never go back, and neither\n// does the key. n8n 2.40 hands over a serialised NodeApiError: a readable message ('Bad\n// request - please check your parameters'), Mistral's own message in description, and the\n// status and body only in cause.message ('400 - {...}'); older shapes carry httpCode or\n// statusCode, and a message that starts with the status and holds the body.\nconst e = $input.first().json.error ?? {};\nconst c = (e && typeof e.cause === 'object' && e.cause) || {};\nconst brut = e.httpCode ?? e.statusCode ?? e.status ?? e.response?.status ?? c.status ?? c.statusCode ?? c.response?.status;\nlet code = Number.parseInt(String(brut ?? ''), 10);\nfor (const t of [c.message, e.message]) {\n  if (Number.isFinite(code)) break;\n  const m = String(t ?? '').match(/^([0-9]{3})(?![0-9])/);\n  if (m) code = Number(m[1]);\n}\nconst texte = [e.code, e.name, e.message, e.description, c.code, c.name, c.message].filter((x) => typeof x === 'string').join(' ');\nconst delai = /timeout|timed out|ETIMEDOUT|ECONNABORTED|ESOCKETTIMEDOUT/i.test(texte);\n\n// Mistral's own words only (never n8n's generic message), for 400 and 422, which Mistral\n// answers both to a bad document and to a bad request: a schema or model it no longer\n// accepts, a field it does not know. Those are configuration outages, not documents.\nconst mistral = [e.description, c.message, /^[0-9]{3}(?![0-9])/.test(String(e.message ?? '')) ? e.message : '']\n  .filter((x) => typeof x === 'string')\n  .join(' ');\nconst requete = /annotation|schema|model|field required|extra_forbidden|extra inputs|unknown (field|parameter|argument)|unrecognized|\\bloc\\b/i;\nconst leDocument = /document|pdf|image|page|corrupt|decode|file|mime|password|encrypt/i;\nconst refuse = [413, 415].includes(code) || ([400, 422].includes(code) && !requete.test(mistral) && leDocument.test(mistral));\n\n// Mistral refused this document (unreadable, too large, wrong type): it stays 'illisible'\n// in the CRM and is typed by hand, as before (HTTP 200 { erreur }).\nif (!delai && refuse) {\n  return [{ json: { erreur: 'document refusé par le service de lecture', detail: 'Mistral HTTP ' + code } }];\n}\n// Anything else is the service, never the document: bad key (401, 403), quota (402, 429),\n// a request Mistral no longer accepts (400, 422 without the document named), Mistral down\n// (5xx), timeout, network, or unknown. HTTP 502: the CRM keeps the file for a retry and\n// records nothing, so an outage never stores an invoice as unreadable.\nconst detail = delai ? 'délai dépassé' : Number.isFinite(code) ? 'Mistral HTTP ' + code : 'Mistral injoignable';\nreturn [{ json: { erreur: 'service de lecture indisponible', detail } }];"
+      }
+    },
+    {
+      "id": "8b0f3c1e-1a2b-4c3d-9e4f-000000000008",
+      "name": "Service en panne ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.erreur }}",
+              "rightValue": "service de lecture indisponible",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8b0f3c1e-1a2b-4c3d-9e4f-000000000009",
+      "name": "Réponse service indisponible",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1440,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    },
+    {
+      "id": "8b0f3c1e-1a2b-4c3d-9e4f-00000000000a",
+      "name": "Réponse entrée invalide",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        720,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
     }
   ],
   "connections": {
-    "Webhook lecture": { "main": [[{ "node": "Préparer la requête", "type": "main", "index": 0 }]] },
-    "Préparer la requête": { "main": [[{ "node": "Entrée valide ?", "type": "main", "index": 0 }]] },
-    "Entrée valide ?": {
+    "Webhook lecture": {
       "main": [
-        [{ "node": "Mistral OCR", "type": "main", "index": 0 }],
-        [{ "node": "Réponse", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Préparer la requête",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
-    "Mistral OCR": { "main": [[{ "node": "Format CRM", "type": "main", "index": 0 }]] },
-    "Format CRM": { "main": [[{ "node": "Réponse", "type": "main", "index": 0 }]] }
+    "Préparer la requête": {
+      "main": [
+        [
+          {
+            "node": "Entrée valide ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrée valide ?": {
+      "main": [
+        [
+          {
+            "node": "Mistral OCR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Réponse entrée invalide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mistral OCR": {
+      "main": [
+        [
+          {
+            "node": "Format CRM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classer l'échec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format CRM": {
+      "main": [
+        [
+          {
+            "node": "Réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classer l'échec": {
+      "main": [
+        [
+          {
+            "node": "Service en panne ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Service en panne ?": {
+      "main": [
+        [
+          {
+            "node": "Réponse service indisponible",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
   "pinData": {}
 }

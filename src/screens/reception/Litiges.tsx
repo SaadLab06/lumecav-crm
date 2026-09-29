@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Actions, Block, Btn, EcranNonVisible, Empty, Kv, KvLigne, TitreEcran, toast } from '@/components';
 import type { ScreenProps } from '@/components';
+import { messageLitigeTranche } from '@/domain/messages';
 import { questionsPour } from '@/domain/verdict';
 import { peutCorrigerLitige } from '@/domain/parcours';
 import { useAcces } from '@/lib/acces';
@@ -66,7 +67,9 @@ function CarteLitige({ x }: { x: LigneLitige }) {
     }
     try {
       await trancher.mutateAsync({ ligneId: l.id, decision, commentaire: commentaire || null });
-      toast(l.ref_fournisseur + ' : ' + decision + ', tâches dans le Mon poste de LUMECAV et Karol');
+      // i_trancher gives LUMECAV a task on every decision and Karol one on Retour fournisseur
+      // only (step 48 / 67 card); a new product sent back unnamed still waits for its name.
+      toast(messageLitigeTranche(l.ref_fournisseur, decision, l.nouveau === 'oui' && !l.ref_cbdoo));
       setCommentaire('');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Impossible');

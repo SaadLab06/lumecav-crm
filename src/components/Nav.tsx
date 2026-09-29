@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { NavLink, useLocation, matchPath } from 'react-router-dom';
 import { ECRANS_NAV } from '@/domain/constants';
 import { useAcces } from '@/lib/acces';
@@ -5,6 +6,8 @@ import { useSession } from '@/lib/session';
 import { useCompteursTaches, useParcoursListe } from '@/hooks/transverse';
 import { useFichesProduit } from '@/hooks/produits';
 import { aFaireFiches } from '@/domain/prix';
+import { positionMenu } from '@/lib/defilement';
+import type { DernierePosition } from '@/lib/defilement';
 import { ECRANS, cheminDe } from './ecrans';
 
 /**
@@ -17,6 +20,11 @@ import { ECRANS, cheminDe } from './ecrans';
  * One rule carries over verbatim: U is hidden from anyone who can see A, because Colis is
  * the entry point for the people who do not get the kanban. That test is on `peutVoir('A')`
  * and not on who the person is, so it survives a matrix edit on screen S.
+ *
+ * On a phone (under 760 px) the menu is one row that scrolls sideways, and a current entry
+ * past the screen edge is scrolled into view (wave 14, W12-tel): only `#nav`'s own
+ * `scrollLeft` is set, from `positionMenu` in src/lib/defilement.ts. On a desktop the menu
+ * is a column that never overflows sideways, so nothing moves.
  */
 
 /**
@@ -93,29 +101,47 @@ export function Nav() {
   const courante = lettreCourante(pathname);
   const actif = courante ? (GROUPE[courante] ?? courante) : null;
 
+  const entrees = ECRANS_NAV.flatMap(([lettre, label]) => {
+    if (!peutVoir(lettre)) return [];
+    if (lettre === 'U' && peutVoir('A')) return [];
+    // Mockup line 1616 relabels U to "Parcours" for Gauthier, who works on the product
+    // sheets and never on a parcel. Among the people who reach this line at all,
+    // "handles parcels" is what `entreeParLesColis` says (wave 4 NAV2).
+    const texte = lettre === 'U' && !entreeParLesColis ? 'Parcours' : label;
+    return [{ lettre, texte, compte: aFaire(lettre) }];
+  });
+
+  // The entries fill in once the access matrix resolves and the badges arrive later still,
+  // each one moving the current link: every change re-measures, and `positionMenu` leaves
+  // a row the person scrolled by hand where it is.
+  const disposition = entrees.map((e) => e.lettre + ':' + (e.compte > 0 ? e.compte : '')).join(',');
+  const navRef = useRef<HTMLElement>(null);
+  const derniere = useRef<DernierePosition | null>(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const lien = nav.querySelector<HTMLElement>('a.cur');
+    const boite = nav.getBoundingClientRect();
+    const courant = lien ? lien.getBoundingClientRect() : null;
+    const cible = positionMenu(
+      { left: boite.left + nav.clientLeft, width: nav.clientWidth, scrollLeft: nav.scrollLeft, scrollWidth: nav.scrollWidth },
+      courant ? { left: courant.left, width: courant.width } : null,
+      actif,
+      derniere.current,
+    );
+    if (cible === null) return;
+    nav.scrollLeft = cible;
+    derniere.current = { cle: actif, scrollLeft: nav.scrollLeft };
+  }, [actif, disposition]);
+
   return (
-    <nav id="nav">
-      {ECRANS_NAV.map(([lettre, label]) => {
-        if (!peutVoir(lettre)) return null;
-        if (lettre === 'U' && peutVoir('A')) return null;
-
-        // Mockup line 1616 relabels U to "Parcours" for Gauthier, who works on the product
-        // sheets and never on a parcel. Among the people who reach this line at all,
-        // "handles parcels" is what `entreeParLesColis` says (wave 4 NAV2).
-        const texte = lettre === 'U' && !entreeParLesColis ? 'Parcours' : label;
-        const compte = aFaire(lettre);
-
-        return (
-          <NavLink
-            key={lettre}
-            to={cheminDe(lettre)}
-            className={actif === lettre ? 'cur' : undefined}
-          >
-            {texte}
-            {compte > 0 ? <span className="nbadge">{compte}</span> : null}
-          </NavLink>
-        );
-      })}
+    <nav id="nav" ref={navRef}>
+      {entrees.map(({ lettre, texte, compte }) => (
+        <NavLink key={lettre} to={cheminDe(lettre)} className={actif === lettre ? 'cur' : undefined}>
+          {texte}
+          {compte > 0 ? <span className="nbadge">{compte}</span> : null}
+        </NavLink>
+      ))}
     </nav>
   );
 }

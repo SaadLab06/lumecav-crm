@@ -28,6 +28,11 @@ lines by a few lines. Where it changes a conclusion, the text says so.
 None of the three is on the remaining-work plan in `HANDOFF.md:378-388`, apart from LU-20
 (the photo and Drive decision, owned on Lukasz's side).
 
+**Update, wave 14 (2026-09-29).** Slack and WooCommerce are now built on the CRM side and
+switched off until Lukasz's accounts exist: the Slack drain in section 3.3, the step 84
+lookup, the page checks and the sales pull in section 2.2 (reports in `docs/wave14/`). Drive
+is unchanged: files stay in Supabase Storage on the VPS unless Lukasz decides Drive (LU-20).
+
 ---
 
 ## 1. Google Drive
@@ -265,12 +270,29 @@ The spec never has the CRM write to the shop: Karol and Gauthier do every write 
 | 89 | Validated prices pasted onto the page, product published, then "En ligne" in the CRM | Manual | Karol |
 | 90 | Homepage carousel updated | Manual | Karol |
 | **92** | 7-point audit: page published not draft, page name = Réf. CBDOO, at least one photo from the Batch's Drive, every variation price = validated prices, description OK, WooCommerce ID = the CRM's, product in the homepage carousel | **CRM reads the page, variations and homepage** | Automatic |
-| **100** | Every **paid** WooCommerce order arrives by **webhook**; each line is matched by its WooCommerce product ID (from step 84) to a Réf. CBDOO; grams = variation weight x quantity; cancelled or refunded order cancels the sale; unknown ID shows "produit non relié" | **Shop pushes to the CRM** | Automatic |
+| **100** | Pull at the export (stock pipeline v10, which wins over v2-58 here): n8n `ventes-export` reads the WooCommerce orders marked exported and writes them through `vente_export_lot`; each line is matched by its verified WooCommerce product ID (from step 84) to a Réf. CBDOO; unknown ID waits "en attente" for Karol. Cancellations are Jay's SAV only, never automatic | **CRM pulls from the shop** | Automatic |
 | 105 | Small-bud option created on the product page when missing | Manual | Lukasz |
 | 109 | Box produit: Karol pastes its WooCommerce ID and composition; "le CRM ne lit rien par l'API" | Manual ID entry | Karol |
 | 110, 115, 116 | Bundles fixed, variety cut from and put back on the site | Manual | Karol |
 
 ### 2.2 What the CRM does today
+
+**Update, wave 14 (2026-09-29, `docs/wave14/woo.md`).** The bullets after this paragraph
+describe the state researched on 2026-09-26 and are kept for the record.
+
+- **Step 84:** WooCommerce REST product lookup through the `woo-produit` edge function and the
+  n8n workflow `woo-produit.json`; without the read-only key the link is saved with the ID
+  `à retrouver`. The slug hash is gone; an ID is stored as verified only from a lookup
+  (`fiche_produit.id_woo_verifie`, 0736), and only verified IDs match sales. Earlier IDs read
+  `(non vérifié)` until "Retrouver l'ID produit WooCommerce" is pressed.
+- **Steps 85 and 92:** never a fake green (0737). Until `verifier-fiche` and its workflow are
+  switched on, the sheet shows an orange `Non vérifié`; with them, deterministic checks run
+  and the text check waits for the Mistral approval.
+- **Step 100:** pulled, not pushed: `ventes-export` (n8n, mode `arret`) writes through
+  `vente_export_lot` as the role `webhook_ventes`. The simulation buttons have been closed on
+  the real clock since 0724.
+
+As researched on 2026-09-26:
 
 - **Step 84 is faked.** The only driver is `noop` (`src/adapters/wordpress.ts:33-35`), pinned
   live by `VITE_WP_DRIVER=noop` (`deploy/deploy.sh:28`). It matches `cbdoo.fr/produit/<slug>`
@@ -393,16 +415,22 @@ is undecided.
 
 ### 3.3 What happens today on the live site
 
-- The live build uses `VITE_SLACK_DRIVER=log` (`deploy/deploy.sh:28`), and `log` is the only
-  driver (`src/adapters/notifications.ts:59-61`).
-- **Nothing calls it.** No screen or hook calls `notifications.send`; the only references are in
-  `src/adapters/`. So the LogDriver's console print (`notifications.ts:43-46`) never happens
-  either.
-- **Rows accumulate unsent.** Every row keeps `sent_at` null. Browsers cannot update or delete
-  them: only Admin can read the table, and insert, update and delete are revoked from signed-in
-  users (`0009_rls.sql:449-453`; `notifications.ts:38-40`). Nothing on the server drains them.
-  How many are pending on the VPS: **unknown** (not queried; to check:
-  `select canal, count(*) from notification where sent_at is null group by 1;`).
+- **Delivery is server side (wave 14, migration 0730).** The n8n workflow
+  `deploy/n8n/workflows/slack-envoi.json` reserves queued rows (`public.notif_reserver`), posts
+  them with the bot token only n8n holds, and records Slack's answer (`public.notif_marquer`).
+  The browser never sends or stamps anything; `VITE_SLACK_DRIVER=log` is inert.
+- **Off until activated.** With no `app.slack_reglage` row nothing is reserved. Going live is
+  `select app.slack_activer('<url>')` after mapping `app.slack_canal` (a dry run on a scratch
+  channel first); rows queued before the first activation are skipped (`abandonne_le`), not
+  flooded. Kill switch `actif = false`; resuming sends what waited. The Journal (R) shows grey
+  (never on), green (delivering) or orange (switched off, errors, unmapped channel, nothing
+  drained for 15 minutes, status unreadable).
+- **Product threads (field 44)** are `app.slack_fil`: the first delivered #produits message of a
+  line opens the thread, later ones reply in it (in the channel of the root). #produits
+  messages link to the product sheet (`/produits?ligne=`), the others to the Parcours.
+- **Retention (0731).** Rows sent or given up (the backlog skipped at activation included) go
+  after 90 days; pending rows never. While Slack is on, a row on an unmapped channel is given
+  up after a day.
 - **What still reaches people:** the Mon poste task, because `app.notifier` inserts it in the
   same transaction (`0200_rpc_commandes.sql:175-189`), or the RPC inserts it right after its
   own direct `notification` insert. Informational messages, the ones with no task (for example
@@ -416,6 +444,10 @@ is undecided.
 - **Side effect on "Retour".** An action that queued a notification is marked as having left
   the building (`0200_rpc_commandes.sql:224-226`, `0007_transverse.sql:94-95`), so "Retour"
   refuses it (`0601_rpc_transverse.sql:494-495`), even though nothing was actually sent.
+  Since wave 14 (0743) the refusal says which: `un message Slack est parti` once sent,
+  `attend l'envoi` while queued, `était prévu, il ne partira pas` once given up, `était prévu`
+  once its rows are purged. The undo stays refused either way; allowing it and withdrawing
+  the queued message needs Lukasz's yes.
 
 ### 3.4 What is needed
 

@@ -1,0 +1,295 @@
+{
+  "id": "LumecavWooProd84",
+  "name": "LUMECAV · Produit WooCommerce (étape 84)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "timezone": "Europe/Paris"
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "40411446-4f5f-54a6-ab6d-4fbd16911e06",
+      "name": "Webhook produit",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6a1d3f20-84aa-4c6e-9b1f-7e1c0a0b0c84",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lumecav/woo-produit",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "LumecavWebhook01",
+          "name": "lumecav-webhook"
+        }
+      },
+      "notes": "Step 84: the ID produit WooCommerce behind a link. Called only by the woo-produit edge function (X-Lumecav-Secret). Read-only key in the credential woocommerce-lecture. Imported inactive: while inactive the edge function answers 503 and the CRM saves the link 'à retrouver'. docs/wave14/woo.md."
+    },
+    {
+      "id": "8454e629-12f3-55cb-a273-0c70d17740a9",
+      "name": "Valider",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Input from the woo-produit edge function: { slug } or { id }, never a whole link.\n// supabase/functions/woo-produit/logique.ts has already checked the caller and the host.\nconst e = $input.first().json.body ?? {};\nconst slug = typeof e.slug === 'string' ? e.slug.trim().toLowerCase() : '';\nconst id = typeof e.id === 'string' ? e.id.trim() : typeof e.id === 'number' ? String(e.id) : '';\nif (/^\\d{1,12}$/.test(id)) return [{ json: { mode: 'id', id } }];\nif (/^[a-z0-9%_-]{1,200}$/.test(slug)) return [{ json: { mode: 'slug', slug } }];\nreturn [{ json: { erreur: 'entrée invalide', http: 400, corps: { erreur: 'entrée invalide' } } }];"
+      }
+    },
+    {
+      "id": "2efe2963-b0ae-5960-a0fb-573ba9d72872",
+      "name": "Entrée valide ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.erreur }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notExists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fcba1ff9-1578-52ec-8be7-6bbd3a471fbb",
+      "name": "Par ID ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "id",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "da9182d0-4d32-5382-85ae-9d9b89884ce2",
+      "name": "Produit par ID",
+      "type": "n8n-nodes-base.wooCommerce",
+      "typeVersion": 1,
+      "position": [
+        880,
+        -200
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "resource": "product",
+        "operation": "get",
+        "productId": "={{ $json.id }}"
+      },
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "LumecavWooLect01",
+          "name": "woocommerce-lecture"
+        }
+      }
+    },
+    {
+      "id": "9a3a338b-e372-58d4-962e-b6928b6c4b0c",
+      "name": "Produit par slug",
+      "type": "n8n-nodes-base.wooCommerce",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "resource": "product",
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 2,
+        "options": {
+          "slug": "={{ $json.slug }}",
+          "status": "any"
+        }
+      },
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "LumecavWooLect01",
+          "name": "woocommerce-lecture"
+        }
+      }
+    },
+    {
+      "id": "a0108eb0-c72a-541f-acab-f877b81d0215",
+      "name": "Format CRM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// WooCommerce's answer to the edge function's contract:\n//   200 { trouve: true, id, statut, nom }   one product (a variation gives its parent)\n//   200 { trouve: false }                   WooCommerce answered, no product\n//   502 { erreur }                          WooCommerce failed or answered nonsense\n// Never 200 on a failure: the edge function would store what it cannot trust.\nconst demande = $('Valider').first().json;\nconst lus = $input.all().map((i) => i.json);\n\nconst erreur = lus.find((j) => j && j.error);\nif (erreur) {\n  const texte = JSON.stringify(erreur.error).toLowerCase();\n  // GET /products/<id> on an unknown ID: WooCommerce answers 404 woocommerce_rest_product_invalid_id.\n  if (demande.mode === 'id' && /404|invalid_id|invalid id/.test(texte)) {\n    return [{ json: { http: 200, corps: { trouve: false } } }];\n  }\n  return [{ json: { http: 502, corps: { erreur: 'WooCommerce indisponible' } } }];\n}\n\nconst produits = lus.filter((p) => p && typeof p.id === 'number' && p.status !== 'trash');\nconst retenus = demande.mode === 'slug' ? produits.filter((p) => String(p.slug ?? '').toLowerCase() === demande.slug) : produits;\nif (retenus.length === 0) return [{ json: { http: 200, corps: { trouve: false } } }];\nif (retenus.length > 1) return [{ json: { http: 502, corps: { erreur: 'plusieurs produits pour ce lien' } } }];\nconst p = retenus[0];\nconst id = Number(p.parent_id) > 0 ? Number(p.parent_id) : p.id;\nreturn [{ json: { http: 200, corps: { trouve: true, id, statut: String(p.status ?? ''), nom: String(p.name ?? '') } } }];"
+      }
+    },
+    {
+      "id": "73a670ac-f399-58e7-8e91-024cb5567702",
+      "name": "Réponse",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.corps) }}",
+        "options": {
+          "responseCode": "={{ $json.http }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook produit": {
+      "main": [
+        [
+          {
+            "node": "Valider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valider": {
+      "main": [
+        [
+          {
+            "node": "Entrée valide ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrée valide ?": {
+      "main": [
+        [
+          {
+            "node": "Par ID ?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Par ID ?": {
+      "main": [
+        [
+          {
+            "node": "Produit par ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Produit par slug",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Produit par ID": {
+      "main": [
+        [
+          {
+            "node": "Format CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Produit par slug": {
+      "main": [
+        [
+          {
+            "node": "Format CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format CRM": {
+      "main": [
+        [
+          {
+            "node": "Réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

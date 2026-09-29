@@ -423,6 +423,7 @@ export type Database = {
           controle2: Json | null
           created_at: string
           id_woo: string | null
+          id_woo_verifie: boolean
           lien_wp: string | null
           ligne_id: string
           prix: Json | null
@@ -440,6 +441,7 @@ export type Database = {
           controle2?: Json | null
           created_at?: string
           id_woo?: string | null
+          id_woo_verifie?: boolean
           lien_wp?: string | null
           ligne_id: string
           prix?: Json | null
@@ -457,6 +459,7 @@ export type Database = {
           controle2?: Json | null
           created_at?: string
           id_woo?: string | null
+          id_woo_verifie?: boolean
           lien_wp?: string | null
           ligne_id?: string
           prix?: Json | null
@@ -996,6 +999,7 @@ export type Database = {
       }
       notification: {
         Row: {
+          abandonne_le: string | null
           canal: string | null
           cmd_id: string | null
           col: string | null
@@ -1009,12 +1013,16 @@ export type Database = {
           pour: Database["public"]["Enums"]["role_app"] | null
           pour2: Database["public"]["Enums"]["role_app"] | null
           reception_id: string | null
+          reserve_jusqu_a: string | null
           sent_at: string | null
+          slack_ts: string | null
           tache_titre: string | null
           tache_type: string | null
+          tentatives: number
           titre: string | null
         }
         Insert: {
+          abandonne_le?: string | null
           canal?: string | null
           cmd_id?: string | null
           col?: string | null
@@ -1028,12 +1036,16 @@ export type Database = {
           pour?: Database["public"]["Enums"]["role_app"] | null
           pour2?: Database["public"]["Enums"]["role_app"] | null
           reception_id?: string | null
+          reserve_jusqu_a?: string | null
           sent_at?: string | null
+          slack_ts?: string | null
           tache_titre?: string | null
           tache_type?: string | null
+          tentatives?: number
           titre?: string | null
         }
         Update: {
+          abandonne_le?: string | null
           canal?: string | null
           cmd_id?: string | null
           col?: string | null
@@ -1047,9 +1059,12 @@ export type Database = {
           pour?: Database["public"]["Enums"]["role_app"] | null
           pour2?: Database["public"]["Enums"]["role_app"] | null
           reception_id?: string | null
+          reserve_jusqu_a?: string | null
           sent_at?: string | null
+          slack_ts?: string | null
           tache_titre?: string | null
           tache_type?: string | null
+          tentatives?: number
           titre?: string | null
         }
         Relationships: []
@@ -1570,7 +1585,7 @@ export type Database = {
         Insert: {
           ajoute_par?: never
           cmd_id?: string | null
-          created_at?: string | null
+          created_at?: never
           date?: never
           fichier?: never
           id?: string | null
@@ -1580,7 +1595,7 @@ export type Database = {
         Update: {
           ajoute_par?: never
           cmd_id?: string | null
-          created_at?: string | null
+          created_at?: never
           date?: never
           fichier?: never
           id?: string | null
@@ -1646,7 +1661,7 @@ export type Database = {
           annulee_le?: never
           cases?: never
           comparaisons?: never
-          created_at?: string | null
+          created_at?: never
           cree_par?: never
           date_cloture?: never
           date_creation?: never
@@ -1666,7 +1681,7 @@ export type Database = {
           id?: string | null
           illisible?: boolean | null
           lignes_validees?: boolean | null
-          livraison_attendue?: string | null
+          livraison_attendue?: never
           mode?: string | null
           montant?: never
           paye_par?: never
@@ -1683,7 +1698,7 @@ export type Database = {
           annulee_le?: never
           cases?: never
           comparaisons?: never
-          created_at?: string | null
+          created_at?: never
           cree_par?: never
           date_cloture?: never
           date_creation?: never
@@ -1703,7 +1718,7 @@ export type Database = {
           id?: string | null
           illisible?: boolean | null
           lignes_validees?: boolean | null
-          livraison_attendue?: string | null
+          livraison_attendue?: never
           mode?: string | null
           montant?: never
           paye_par?: never
@@ -1786,11 +1801,11 @@ export type Database = {
           commentaire?: string | null
           commentaire_lukasz?: string | null
           controle_le?: never
-          created_at?: string | null
+          created_at?: never
           date_creation_ligne?: never
           double_check?: string | null
-          etiquettes_imprimees?: string | null
-          etiquettes_recollees?: string | null
+          etiquettes_imprimees?: never
+          etiquettes_recollees?: never
           etiquettes_recoller?: boolean | null
           etiquettes_sans_ref?: boolean | null
           facture_presente?: string | null
@@ -1814,7 +1829,7 @@ export type Database = {
           repartition?: never
           sachets_com?: string | null
           sachets_diff?: string | null
-          sachets_etiquetes?: string | null
+          sachets_etiquetes?: never
           trouve?: never
           type_produit?: string | null
           version?: number | null
@@ -1832,11 +1847,11 @@ export type Database = {
           commentaire?: string | null
           commentaire_lukasz?: string | null
           controle_le?: never
-          created_at?: string | null
+          created_at?: never
           date_creation_ligne?: never
           double_check?: string | null
-          etiquettes_imprimees?: string | null
-          etiquettes_recollees?: string | null
+          etiquettes_imprimees?: never
+          etiquettes_recollees?: never
           etiquettes_recoller?: boolean | null
           etiquettes_sans_ref?: boolean | null
           facture_presente?: string | null
@@ -1860,7 +1875,7 @@ export type Database = {
           repartition?: never
           sachets_com?: string | null
           sachets_diff?: string | null
-          sachets_etiquetes?: string | null
+          sachets_etiquetes?: never
           trouve?: never
           type_produit?: string | null
           version?: number | null
@@ -2140,6 +2155,20 @@ export type Database = {
         }
         Returns: undefined
       }
+      comptes_etat: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          role: Database["public"]["Enums"]["role_app"]
+          nom: string
+          email: string
+          derniere_connexion: string
+          facteurs: number
+          dernier_facteur: string
+          obligatoire: boolean
+          mdp_a_changer: boolean
+        }[]
+      }
       d_creer_fournisseur: {
         Args: {
           p_nom: string
@@ -2412,9 +2441,13 @@ export type Database = {
         Args: {
           p_ligne_id: string
           p_points: string[]
-          p_date: string
+          p_date?: string
+          p_verifie?: boolean
+          p_raison?: string
+          p_acteur?: string
+          p_non_verifies?: string[]
         }
-        Returns: undefined
+        Returns: Json
       }
       k_corriger_fiche: {
         Args: {
@@ -2446,6 +2479,14 @@ export type Database = {
           p_ligne_id: string
           p_lien_wp: string
           p_id_woo: string
+          p_id_verifie?: boolean
+        }
+        Returns: undefined
+      }
+      k_id_woo_retrouve: {
+        Args: {
+          p_ligne_id: string
+          p_id_woo: string
         }
         Returns: undefined
       }
@@ -2454,6 +2495,7 @@ export type Database = {
           p_ligne_id: string
           p_lien_wp: string
           p_id_woo: string
+          p_id_verifie?: boolean
         }
         Returns: undefined
       }
@@ -2494,9 +2536,13 @@ export type Database = {
         Args: {
           p_ligne_id: string
           p_points: string[]
-          p_date: string
+          p_date?: string
+          p_verifie?: boolean
+          p_raison?: string
+          p_acteur?: string
+          p_non_verifies?: string[]
         }
-        Returns: undefined
+        Returns: Json
       }
       l_couper_variete: {
         Args: {
@@ -2636,6 +2682,20 @@ export type Database = {
         }
         Returns: Json
       }
+      mfa_journal: {
+        Args: {
+          p_quoi: string
+        }
+        Returns: undefined
+      }
+      mon_compte_etat: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      mot_de_passe_change: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       n_ajouter_mouvement: {
         Args: {
           p_ref: string
@@ -2661,6 +2721,28 @@ export type Database = {
           p_ticket?: string
         }
         Returns: number
+      }
+      notif_marquer: {
+        Args: {
+          p_id: string
+          p_ok: boolean
+          p_ts?: string
+          p_channel?: string
+          p_erreur?: string
+        }
+        Returns: string
+      }
+      notif_reserver: {
+        Args: {
+          p_max?: number
+        }
+        Returns: {
+          id: string
+          channel: string
+          texte: string
+          thread_ts: string
+          racine: boolean
+        }[]
       }
       o_ajouter_nom: {
         Args: {
@@ -2814,10 +2896,51 @@ export type Database = {
         }
         Returns: undefined
       }
+      s_compte_cible: {
+        Args: {
+          p_id: string
+          p_action: string
+        }
+        Returns: string
+      }
+      s_compte_exiger_mdp: {
+        Args: {
+          p_id: string
+        }
+        Returns: undefined
+      }
+      s_compte_journal: {
+        Args: {
+          p_id: string
+          p_action: string
+        }
+        Returns: undefined
+      }
+      slack_etat: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      veille_alertes: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          cle: string
+          etat: string
+          titre: string
+          detail: string
+          depuis: string
+          maj_le: string
+        }[]
+      }
       vente_export: {
         Args: {
           p_commande: string
           p_lignes: Json
+        }
+        Returns: Json
+      }
+      vente_export_lot: {
+        Args: {
+          p_commandes: Json
         }
         Returns: Json
       }

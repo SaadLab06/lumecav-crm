@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useBlocker } from 'react-router-dom';
 import type { Role } from '@/domain/constants';
 import { genreFichier, refusFichier, sourcesPour, tailleTexte } from '@/lib/medias';
-import { Btn } from './Btn';
+import { Btn, RaisonTel } from './Btn';
 import { Camera } from './Camera';
 import './medias.css';
 
@@ -28,6 +28,11 @@ import './medias.css';
  * parcel opening cannot be filmed twice. So "Reprendre" asks before dropping one, and while
  * a video is being filmed, reviewed or sent, leaving the page (a menu link, the back button,
  * closing or reloading the tab) asks first too (GardeSortie).
+ *
+ * A disabled source group gives its reason once (wave 14, W12-tel): the source buttons all
+ * share `qui`, `disabled` and `raison`, so they render with `raisonTel={false}` and one
+ * `RaisonTel` line follows the group, shown on a phone only. On a desktop the buttons and the
+ * dashed area keep it in `title`, as before.
  */
 export interface ChoixMediaProps {
   accept?: string;
@@ -227,13 +232,15 @@ export function ChoixMedia({
       <>
         <Apercu fichier={fichier} />
         <div className="commandes">
-          <Btn col={col} qui={qui} actif={!envoi} raison="Envoi en cours" onClick={() => void confirmer()}>
+          <Btn col={col} qui={qui} actif={!envoi} raison="Envoi en cours" raisonTel={false} onClick={() => void confirmer()}>
             {envoi ? 'Envoi en cours...' : 'Confirmer'}
           </Btn>
-          <Btn kind="sec" actif={!envoi} raison="Envoi en cours" onClick={reprendre}>
+          <Btn kind="sec" actif={!envoi} raison="Envoi en cours" raisonTel={false} onClick={reprendre}>
             Reprendre
           </Btn>
         </div>
+        {/* "Envoi en cours..." is already the Confirmer label; only a "Réservé à" is left to say. */}
+        {envoi ? null : <RaisonTel qui={qui} />}
         {envoi && genreFichier(fichier) === 'video' ? (
           <p className="small muted">Envoi de la vidéo : gardez cette page ouverte jusqu&apos;à la fin.</p>
         ) : null}
@@ -244,12 +251,12 @@ export function ChoixMedia({
       <>
         <div className="sources">
           {sources.photo ? (
-            <Btn kind={kind('photo')} col={col} qui={qui} actif={actif} raison={raison} onClick={() => setPhase('photo')}>
+            <Btn kind={kind('photo')} col={col} qui={qui} actif={actif} raison={raison} raisonTel={false} onClick={() => setPhase('photo')}>
               {libellePhoto}
             </Btn>
           ) : null}
           {sources.video ? (
-            <Btn kind={kind('video')} col={col} qui={qui} actif={actif} raison={raison} onClick={() => setPhase('video')}>
+            <Btn kind={kind('video')} col={col} qui={qui} actif={actif} raison={raison} raisonTel={false} onClick={() => setPhase('video')}>
               {libelleFilmer}
             </Btn>
           ) : null}
@@ -259,6 +266,7 @@ export function ChoixMedia({
             qui={qui}
             actif={actif}
             raison={raison}
+            raisonTel={false}
             onClick={() => input.current?.click()}
           >
             {libelleImporter}
@@ -269,6 +277,7 @@ export function ChoixMedia({
             </Btn>
           ) : null}
         </div>
+        <RaisonTel qui={qui} actif={actif} raison={raison} />
         {aide}
       </>
     );

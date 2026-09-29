@@ -4,6 +4,7 @@ import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { useJournal } from '@/hooks/transverse';
 import type { FiltresJournal } from '@/hooks/transverse';
+import { ligneEtatSlack, useSlackEtat } from '@/hooks/slack';
 
 /**
  * R. Journal. Port of `renderR` and `tableJournal`, mockup-v31-renders.js lines 1118 to
@@ -13,9 +14,26 @@ import type { FiltresJournal } from '@/hooks/transverse';
  * (migration 0009 grants it no update and no delete policy, ever), which is what makes
  * that claim defensible rather than decorative, and RLS already limits reading it, so this
  * screen only paints rows and filters.
+ *
+ * Wave 14 (docs/gaps.md P0-1): one line on top says whether the Slack messages the CRM
+ * queues actually leave (migration 0730). Lukasz and Admin are the ones who see this screen,
+ * and the only ones who can tell "not switched on yet" from "failing".
  */
 
 const FILTRES_VIDES: FiltresJournal = { qui: '', date: '', objet: '' };
+
+const CLASSE_TON = { gris: 'small muted', vert: 'small ok', orange: 'note' } as const;
+
+/**
+ * Grey while Slack was never switched on, green when it delivers, orange when something is
+ * stuck, when the kill switch is on, or when the status itself cannot be read. Mounted only
+ * past the screen R gate: slack_etat() refuses everybody else. Nothing while loading.
+ */
+function EtatSlack() {
+  const ligne = ligneEtatSlack(useSlackEtat());
+  if (!ligne) return null;
+  return <p className={CLASSE_TON[ligne.ton]}>{ligne.texte}</p>;
+}
 
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return '';
@@ -42,6 +60,8 @@ export default function Journal({ embedded }: ScreenProps) {
   return (
     <>
       <TitreEcran lettre="R" embedded={embedded} />
+
+      <EtatSlack />
 
       <div className="filters">
         <select value={filtres.qui} onChange={(e) => setFiltres({ ...filtres, qui: e.target.value })}>

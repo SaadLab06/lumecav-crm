@@ -635,16 +635,48 @@ export function repartitionProposeePourBatch(categorie: Categorie | null, gramma
   return repartitionProposee(categorie ?? 'Cher', grammageSachet ?? GRAMMAGE[categorie ?? 'Cher'], nombreSachets);
 }
 
-/** The last printed box plan, for the "Dernier plan imprimé le" line. */
+/** A printed box plan (step 111): what `l_plan_box` recorded, see src/domain/planBox.ts. */
+export interface PlanBoxRow {
+  id: string;
+  date: string | null;
+  par: string | null;
+  depots: unknown;
+  retraits: unknown;
+  created_at: string;
+}
+
+const COLONNES_PLAN_BOX = 'id, date, par, depots, retraits, created_at';
+
+/** The last printed box plan: the "Dernier plan imprimé le" line and "Réimprimer le dernier plan". */
 export function useDernierPlanBox() {
   return useQuery({
     queryKey: CLE_PLANS_BOX,
-    queryFn: async (): Promise<{ date: string | null } | null> => {
-      const { data, error } = await supabase.from('plan_box').select('date').order('created_at', { ascending: false }).limit(1);
+    queryFn: async (): Promise<PlanBoxRow | null> => {
+      const { data, error } = await supabase
+        .from('plan_box')
+        .select(COLONNES_PLAN_BOX)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1);
       if (error) throw new Error(error.message);
       return data?.[0] ?? null;
     },
   });
+}
+
+/** One plan, read back right after `l_plan_box` returned its id. */
+export async function lirePlanBox(id: string): Promise<PlanBoxRow> {
+  const { data, error } = await supabase.from('plan_box').select(COLONNES_PLAN_BOX).eq('id', id).single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/**
+ * The bags a plan stamped, by their plan_id (paged: a first plan after the labels can list
+ * hundreds, and their ids never go into a URL).
+ */
+export async function lireSachetsPlan(planId: string): Promise<SachetRow[]> {
+  return lirePages((de, a) => supabase.from('sachet').select(COLONNES_SACHET).eq('plan_id', planId).order('id').range(de, a));
 }
 
 /* ---------- P. Box produit ---------- */
@@ -947,10 +979,16 @@ export function useRemettreEnLigne() {
 }
 
 export function usePlanBox() {
-  const invalider = useInvalidateStock();
+  const client = useQueryClient();
   return useMutation({
     mutationFn: () => appeler<string>('l_plan_box', {}),
-    onSuccess: invalider,
+    // Awaited, unlike the other stock writes: mutateAsync resolves once the "à déposer" list
+    // and the last plan are fresh, so the button never comes back live on a stale list (a
+    // second click would record a second, retraits-only plan, and the reprint would follow it).
+    onSuccess: async () => {
+      invaliderParcours(client);
+      await client.invalidateQueries({ queryKey: ['stock'] });
+    },
   });
 }
 

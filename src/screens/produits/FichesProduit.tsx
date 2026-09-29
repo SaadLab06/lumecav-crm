@@ -5,7 +5,7 @@ import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { useAujourdhui } from '@/hooks/horloge';
 import { CARACS, STATUTS_FICHE, VARIATIONS } from '@/domain/constants';
-import type { StatutFiche } from '@/domain/constants';
+import type { Role, StatutFiche } from '@/domain/constants';
 import {
   SEUIL_STATUT_ORANGE,
   joursDepuisStatut,
@@ -15,7 +15,10 @@ import {
   transitionsFiche,
 } from '@/domain/prix';
 import type { EtatFiche, EtatPrix, Prix } from '@/domain/prix';
-import { idWooDepuisLien } from '@/adapters';
+import { etatVerif, relancePossible, texteVerif } from '@/domain/verifIa';
+import type { RapportVerif } from '@/domain/verifIa';
+import { estLienEdition, wordpress } from '@/adapters';
+import type { ResolutionWoo } from '@/adapters';
 import {
   useCorrigerPrixProposes,
   useCorrigerPrixValides,
@@ -29,10 +32,12 @@ import {
   useProposerPrix,
   useRelancerControle,
   useRelancerVerif,
+  useResolutionWoo,
+  useRetrouverIdWoo,
   useTermine,
   useValiderPrix,
 } from '@/hooks/produits';
-import type { FicheProduit } from '@/hooks/produits';
+import type { FicheProduit, ResultatEtape } from '@/hooks/produits';
 
 /**
  * Screen K, Fiches produit. Spec steps 81 to 93.
@@ -156,6 +161,92 @@ function CarteFiche({
 
 /* ---------- detail ---------- */
 
+/**
+ * Who may press each button of this screen, keyed by the action (RPC) it calls. One table
+ * instead of thirteen hand-written `qui` lists (gap P3-3). This is "whose click it is", which
+ * is wider than `transitionsFiche[].acteurs` ("whose turn it is"): Lukasz may also press most
+ * steps. tests/verif-etat.test.ts holds every arc's actors inside its entry here, and keeps
+ * the screen free of hand-written actor lists. What the server lets through is still the access
+ * matrix (migration 0707).
+ */
+export const QUI_CLIC_FICHE = {
+  k_nom_valide: ['Gauthier', 'Lukasz'],
+  k_fiche_redigee: ['Gauthier', 'Lukasz'],
+  k_lien_modifier: ['Gauthier', 'Lukasz'],
+  k_id_woo_retrouve: ['Gauthier', 'Lukasz'],
+  k_verif_ia: ['Gauthier'],
+  k_photos_ok: ['Karol', 'Lukasz'],
+  k_proposer_prix: ['Karol'],
+  k_valider_prix: ['Lukasz'],
+  k_corriger_prix_proposes: ['Karol', 'Lukasz'],
+  k_corriger_prix_valides: ['Lukasz'],
+  k_en_ligne: ['Karol', 'Lukasz'],
+  k_termine: ['Karol', 'Lukasz'],
+  k_controle2: ['Karol'],
+} as const satisfies Record<string, readonly Role[]>;
+
+/** Step 84's live preview of the ID produit WooCommerce behind the pasted link. */
+function ApercuIdWoo({ lien, resolution }: { lien: string; resolution: ResolutionWoo | undefined }) {
+  if (!lien.trim()) return <span className="muted">retrouvé à partir du lien</span>;
+  if (!resolution) return <span className="muted">recherche du produit WooCommerce...</span>;
+  switch (resolution.etat) {
+    case 'trouve':
+      return (
+        <>
+          <b>{resolution.id}</b> {resolution.nom ? <span className="small muted">{resolution.nom}</span> : null}
+        </>
+      );
+    case 'introuvable':
+      return <span className="orange">aucun produit WooCommerce trouvé pour ce lien</span>;
+    case 'lien_invalide':
+      return resolution.message ? (
+        <span className="orange">{resolution.message}</span>
+      ) : (
+        <span className="orange">lien non reconnu : adresse de la fiche (.../produit/nom/) ou lien d&apos;édition (post.php?post=ID)</span>
+      );
+    case 'non_relie':
+      return <span className="orange">à retrouver plus tard : {resolution.raison}</span>;
+  }
+}
+
+/**
+ * Steps 85 and 92. Green OK only for a verified report with nothing left unchecked
+ * (`etatVerif`, gap P1-2); points, partial checks and "Non vérifié" are orange with Relancer.
+ */
+function BlocVerif({
+  titre,
+  rapport,
+  col,
+  qui,
+  libelle,
+  onRelancer,
+}: {
+  titre: string;
+  rapport: RapportVerif | null;
+  col: number;
+  qui: readonly Role[];
+  libelle: string;
+  onRelancer: () => void;
+}) {
+  const etat = etatVerif(rapport);
+  if (!rapport || etat === null) return null;
+  return (
+    <Block ro titre={titre}>
+      <div>
+        {etat === 'ok' ? <span className="ok">OK</span> : <span className="ecart">{texteVerif(rapport)}</span>}{' '}
+        <span className="small muted">le {rapport.date}</span>
+      </div>
+      {relancePossible(rapport) ? (
+        <Actions>
+          <Btn kind="sec" col={col} qui={qui} onClick={onRelancer}>
+            {libelle}
+          </Btn>
+        </Actions>
+      ) : null}
+    </Block>
+  );
+}
+
 function formatEur(x: number | null | undefined): string {
   if (x == null) return '';
   return x.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €';
@@ -180,6 +271,7 @@ function FicheDetail({
   const nomValide = useNomValide();
   const ficheRedigee = useFicheRedigee();
   const lienModifier = useLienModifier();
+  const retrouverIdWoo = useRetrouverIdWoo();
   const relancerVerif = useRelancerVerif();
   const photosOk = usePhotosOk();
   const proposerPrix = useProposerPrix();
@@ -195,6 +287,7 @@ function FicheDetail({
   const [editLien, setEditLien] = useState(false);
   const [lienCorrInput, setLienCorrInput] = useState('');
   const [prixInput, setPrixInput] = useState<Record<string, string>>({});
+  const resolution = useResolutionWoo(lienInput).data;
 
   // Deliberately narrow deps: `fiche` gets a new object identity on every background
   // refetch, and depending on it would wipe whatever the person is mid-typing each time
@@ -222,7 +315,17 @@ function FicheDetail({
 
   const { ligne } = fiche;
   const nom = ligne.refCbdoo && ligne.refCbdoo !== 'Nom à proposer' ? ligne.refCbdoo : (ligne.nomPropose?.nom ?? ligne.refFournisseur);
-  const idWooApercu = idWooDepuisLien(lienInput);
+  // Step 84 may go on when WooCommerce found the product, or could not be asked (the ID is
+  // then saved "à retrouver"); never when it says no product sits behind the link.
+  const lienAcceptable = resolution?.etat === 'trouve' || resolution?.etat === 'non_relie';
+  const erreur = (e: unknown) => toast(e instanceof Error ? e.message : 'Impossible');
+  // Steps 84 and 91 are saved even when the check chained after them could not be recorded.
+  const avertir = (r: ResultatEtape) => {
+    if (r.avertissement) toast(r.avertissement);
+  };
+  const avantEnLigne = STATUTS_FICHE.indexOf(fiche.statut) < STATUTS_FICHE.indexOf('En ligne');
+  // After En ligne only an edit link may still be changed, into the page's address (0736).
+  const lienModifiable = avantEnLigne || estLienEdition(fiche.lienWp);
   const prixSaisis: Prix = Object.fromEntries(
     VARIATIONS.map((v) => [String(v), prixInput[String(v)] === '' ? null : Number(prixInput[String(v)])]),
   );
@@ -280,18 +383,17 @@ function FicheDetail({
                   />{' '}
                   <Btn
                     col={84}
-                    qui={['Gauthier', 'Lukasz']}
-                    onClick={() => {
-                      const id = idWooDepuisLien(lienCorrInput);
-                      if (!id) {
-                        toast('Aucun produit WooCommerce trouvé pour ce lien');
-                        return;
-                      }
-                      lienModifier.mutate([ligneId, lienCorrInput, id] as never, {
-                        onSuccess: () => setEditLien(false),
-                        onError: (e) => toast(e instanceof Error ? e.message : 'Modification impossible'),
-                      });
-                    }}
+                    qui={QUI_CLIC_FICHE.k_lien_modifier}
+                    actif={!lienModifier.isPending}
+                    onClick={() =>
+                      lienModifier.mutate(
+                        { ligneId, lien: lienCorrInput },
+                        {
+                          onSuccess: () => setEditLien(false),
+                          onError: (e) => toast(e instanceof Error ? e.message : 'Modification impossible'),
+                        },
+                      )
+                    }
                   >
                     Enregistrer
                   </Btn>{' '}
@@ -304,20 +406,36 @@ function FicheDetail({
                   <a href={fiche.lienWp} target="_blank" rel="noopener noreferrer">
                     {fiche.lienWp}
                   </a>{' '}
-                  · ID produit WooCommerce <b>{fiche.idWoo}</b>{' '}
-                  {STATUTS_FICHE.indexOf(fiche.statut) < STATUTS_FICHE.indexOf('En ligne') ? (
+                  · ID produit WooCommerce{' '}
+                  {fiche.idWoo ? <b>{fiche.idWoo}</b> : <span className="orange">à retrouver</span>}{' '}
+                  {fiche.idWoo && !fiche.idWooVerifie ? <span className="orange">(non vérifié)</span> : null}{' '}
+                  {lienModifiable ? (
                     <Btn
                       kind="sec"
                       col={84}
-                      qui={['Gauthier', 'Lukasz']}
+                      qui={QUI_CLIC_FICHE.k_lien_modifier}
                       onClick={() => {
-                        setLienCorrInput(fiche.lienWp ?? '');
+                        setLienCorrInput(avantEnLigne ? (fiche.lienWp ?? '') : '');
                         setEditLien(true);
                       }}
                     >
-                      Modifier le lien
+                      {avantEnLigne ? 'Modifier le lien' : "Remplacer le lien d'édition par l'adresse de la fiche"}
                     </Btn>
                   ) : null}
+                  {fiche.idWooVerifie ? null : (
+                    <Btn
+                      kind="sec"
+                      col={84}
+                      qui={QUI_CLIC_FICHE.k_id_woo_retrouve}
+                      actif={wordpress.relie && !retrouverIdWoo.isPending}
+                      raison="WooCommerce pas encore relié : l'ID se retrouve dès que la clé de lecture existe"
+                      onClick={() =>
+                        retrouverIdWoo.mutate({ ligneId, lien: fiche.lienWp ?? '' }, { onError: erreur })
+                      }
+                    >
+                      Retrouver l&apos;ID produit WooCommerce
+                    </Btn>
+                  )}
                 </>
               )}
             </KvLigne>
@@ -336,7 +454,7 @@ function FicheDetail({
           <Actions>
             <Btn
               col={74}
-              qui={['Gauthier', 'Lukasz']}
+              qui={QUI_CLIC_FICHE.k_nom_valide}
               actif={refInput.trim() !== ''}
               raison="Actif seulement si la Réf. CBDOO est remplie"
               onClick={() =>
@@ -358,36 +476,23 @@ function FicheDetail({
             <Field label="Lien fiche WordPress" htmlFor="kLien">
               <Texte
                 id="kLien"
-                next={!idWooApercu}
+                next={!lienAcceptable}
                 value={lienInput}
                 placeholder="https://cbdoo.fr/produit/..."
                 onChange={(e) => setLienInput(e.target.value)}
               />
             </Field>
             <Field label="ID produit WooCommerce">
-              {lienInput ? (
-                idWooApercu ? (
-                  <b>{idWooApercu}</b>
-                ) : (
-                  <span className="orange">aucun produit WooCommerce trouvé pour ce lien</span>
-                )
-              ) : (
-                <span className="muted">retrouvé à partir du lien</span>
-              )}
+              <ApercuIdWoo lien={lienInput} resolution={lienInput.trim() ? resolution : undefined} />
             </Field>
           </Form>
           <Actions>
             <Btn
               col={84}
-              qui={['Gauthier', 'Lukasz']}
-              actif={Boolean(idWooApercu)}
-              raison="Actif seulement si le lien est collé et l'ID produit WooCommerce retrouvé"
-              onClick={() =>
-                ficheRedigee.mutate(
-                  { ligneId, lien: lienInput },
-                  { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') },
-                )
-              }
+              qui={QUI_CLIC_FICHE.k_fiche_redigee}
+              actif={lienAcceptable && !ficheRedigee.isPending}
+              raison="Actif seulement si le lien est collé et reconnu, et qu'un produit WooCommerce est derrière (ou WooCommerce pas encore relié)"
+              onClick={() => ficheRedigee.mutate({ ligneId, lien: lienInput }, { onError: erreur, onSuccess: avertir })}
             >
               Fiche rédigée
             </Btn>
@@ -396,42 +501,21 @@ function FicheDetail({
       ) : null}
 
       {/* colonne 85 */}
-      {fiche.verifIa ? (
-        <Block ro titre="Vérification IA de la description">
-          <div>
-            {fiche.verifIa.points.length === 0 ? (
-              <span className="ok">OK</span>
-            ) : (
-              <span className="ecart">Points signalés : {fiche.verifIa.points.join(', ')}</span>
-            )}{' '}
-            <span className="small muted">le {fiche.verifIa.date}</span>
-          </div>
-          {fiche.verifIa.points.length > 0 ? (
-            <Actions>
-              <Btn
-                kind="sec"
-                col={85}
-                qui={['Gauthier']}
-                onClick={() =>
-                  relancerVerif.mutate(
-                    { ligneId, lien: fiche.lienWp ?? '' },
-                    { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') },
-                  )
-                }
-              >
-                Relancer la vérification
-              </Btn>
-            </Actions>
-          ) : null}
-        </Block>
-      ) : null}
+      <BlocVerif
+        titre="Vérification IA de la description"
+        rapport={fiche.verifIa}
+        col={85}
+        qui={QUI_CLIC_FICHE.k_verif_ia}
+        libelle="Relancer la vérification"
+        onRelancer={() => relancerVerif.mutate({ ligneId, lien: fiche.lienWp ?? '' }, { onError: erreur })}
+      />
 
       {/* colonne 86 */}
       {fiche.statut === 'Fiche rédigée' ? (
         <Block titre="Photos">
           <EnAttenteDeLukasz code="LU-20" />
           <Actions>
-            <Btn col={86} qui={['Karol', 'Lukasz']} onClick={() => photosOk.mutate([ligneId] as never, { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') })}>
+            <Btn col={86} qui={QUI_CLIC_FICHE.k_photos_ok} onClick={() => photosOk.mutate([ligneId] as never, { onError: erreur })}>
               Photos OK
             </Btn>
           </Actions>
@@ -490,7 +574,7 @@ function FicheDetail({
             <Actions>
               <Btn
                 col={87}
-                qui={['Karol']}
+                qui={QUI_CLIC_FICHE.k_proposer_prix}
                 actif={prixComplets(prixSaisis)}
                 raison="Actif si chaque variation a un prix"
                 onClick={() =>
@@ -507,7 +591,7 @@ function FicheDetail({
             <Actions>
               <Btn
                 col={88}
-                qui={['Lukasz']}
+                qui={QUI_CLIC_FICHE.k_valider_prix}
                 onClick={() =>
                   validerPrix.mutate([ligneId, prixSaisis] as never, {
                     onError: (e) => toast(e instanceof Error ? e.message : 'Impossible'),
@@ -519,7 +603,7 @@ function FicheDetail({
               {guardArc('k_corriger_prix_proposes', 'à proposer', etat) ? (
                 <Btn
                   kind="sec"
-                  qui={['Karol', 'Lukasz']}
+                  qui={QUI_CLIC_FICHE.k_corriger_prix_proposes}
                   onClick={() =>
                     corrigerPrixProposes.mutate([ligneId] as never, {
                       onError: (e) => toast(e instanceof Error ? e.message : 'Impossible'),
@@ -535,7 +619,7 @@ function FicheDetail({
             <Actions>
               <Btn
                 kind="sec"
-                qui={['Lukasz']}
+                qui={QUI_CLIC_FICHE.k_corriger_prix_valides}
                 onClick={() =>
                   corrigerPrixValides.mutate([ligneId] as never, {
                     onError: (e) => toast(e instanceof Error ? e.message : 'Impossible'),
@@ -555,7 +639,7 @@ function FicheDetail({
           <Actions>
             <Btn
               col={89}
-              qui={['Karol', 'Lukasz']}
+              qui={QUI_CLIC_FICHE.k_en_ligne}
               actif={peutMettreEnLigne({ statut: fiche.statut, prix_etat: fiche.prixEtat })}
               raison="Actif seulement si les prix sont validés"
               onClick={() => enLigne.mutate([ligneId] as never, { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') })}
@@ -572,13 +656,9 @@ function FicheDetail({
           <Actions>
             <Btn
               col={91}
-              qui={['Karol', 'Lukasz']}
-              onClick={() =>
-                termine.mutate(
-                  { ligneId, lien: fiche.lienWp ?? '' },
-                  { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') },
-                )
-              }
+              qui={QUI_CLIC_FICHE.k_termine}
+              actif={!termine.isPending}
+              onClick={() => termine.mutate({ ligneId, lien: fiche.lienWp ?? '' }, { onError: erreur, onSuccess: avertir })}
             >
               Terminé
             </Btn>
@@ -587,35 +667,14 @@ function FicheDetail({
       ) : null}
 
       {/* colonne 92 */}
-      {fiche.controle2 ? (
-        <Block ro titre="Second contrôle IA de la fiche">
-          <div>
-            {fiche.controle2.points.length === 0 ? (
-              <span className="ok">OK</span>
-            ) : (
-              <span className="ecart">Points signalés : {fiche.controle2.points.join(', ')}</span>
-            )}{' '}
-            <span className="small muted">le {fiche.controle2.date}</span>
-          </div>
-          {fiche.controle2.points.length > 0 ? (
-            <Actions>
-              <Btn
-                kind="sec"
-                col={92}
-                qui={['Karol']}
-                onClick={() =>
-                  relancerControle.mutate(
-                    { ligneId, lien: fiche.lienWp ?? '' },
-                    { onError: (e) => toast(e instanceof Error ? e.message : 'Impossible') },
-                  )
-                }
-              >
-                Relancer le contrôle
-              </Btn>
-            </Actions>
-          ) : null}
-        </Block>
-      ) : null}
+      <BlocVerif
+        titre="Second contrôle IA de la fiche"
+        rapport={fiche.controle2}
+        col={92}
+        qui={QUI_CLIC_FICHE.k_controle2}
+        libelle="Relancer le contrôle"
+        onRelancer={() => relancerControle.mutate({ ligneId, lien: fiche.lienWp ?? '' }, { onError: erreur })}
+      />
     </>
   );
 }

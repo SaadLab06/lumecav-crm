@@ -3,13 +3,15 @@ import {
   ETATS_PRIX,
   SEUIL_STATUT_ORANGE,
   aFaireFiches,
+  comparaisonsSansDernier,
+  dernierPrixConnu,
   joursDepuisStatut,
   peutMettreEnLigne,
   prixComplets,
   prixParGramme,
   transitionsFiche,
 } from '@/domain/prix';
-import type { EtatFiche, Prix } from '@/domain/prix';
+import type { ComparaisonPrix, EtatFiche, Prix } from '@/domain/prix';
 import { STATUTS_FICHE, VARIATIONS } from '@/domain/constants';
 
 /**
@@ -245,5 +247,28 @@ describe('joursDepuisStatut', () => {
 
   it('counts several days', () => {
     expect(joursDepuisStatut({ statut_depuis: '2026-09-15' }, '2026-09-22')).toBe(7);
+  });
+});
+
+describe('dernierPrixConnu, step 8 (wave 14 P3-3 a)', () => {
+  const fige = (dernier: number | null): ComparaisonPrix => ({ ligne_id: 'l', ref: 'AMN', prix: 0.45, dernier, res: 'écart' });
+  const ancien: ComparaisonPrix = { ligne_id: 'l', ref: 'AMN', prix: 0.45, res: 'OK' };
+
+  it('the price frozen at the click wins over today s derivation', () => {
+    expect(dernierPrixConnu(fige(0.4), { AMN: 0.45 })).toEqual({ prix: 0.4 });
+    expect(dernierPrixConnu(fige(0.4), undefined)).toEqual({ prix: 0.4 });
+    expect(dernierPrixConnu(fige(null), { AMN: 0.45 })).toEqual({ prix: null });
+  });
+
+  it('an order validated before 0734 falls back to the derivation, nothing while it loads', () => {
+    expect(dernierPrixConnu(ancien, undefined)).toBeUndefined();
+    expect(dernierPrixConnu(ancien, { AMN: 0.4 })).toEqual({ prix: 0.4 });
+    expect(dernierPrixConnu(ancien, {})).toEqual({ prix: null });
+  });
+
+  it('the derivation is only fetched for such an order', () => {
+    expect(comparaisonsSansDernier([fige(0.4), fige(null)])).toBe(false);
+    expect(comparaisonsSansDernier([fige(0.4), ancien])).toBe(true);
+    expect(comparaisonsSansDernier([])).toBe(false);
   });
 });

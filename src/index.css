@@ -114,6 +114,9 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .sim .tag { font-size: 10px; font-weight: 700; letter-spacing: .04em; color: #fff; background: var(--sim); padding: 1px 5px; border-radius: 3px }
 .sim:disabled { opacity: .5; cursor: not-allowed }
 .why { display: block; font-size: 11.5px; color: var(--muted); margin-top: 3px }
+/* A disabled button's reason as a line under it (Btn, RaisonTel). Hidden on a desktop, where
+   `title` carries it as in the mockup; shown under 760 px, where no `title` ever shows. */
+.raison-tel { display: none }
 .actions { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-start; margin-top: 10px }
 .actions > div { display: flex; flex-direction: column }
 
@@ -319,6 +322,7 @@ input.next, select.next, textarea.next { background: var(--next); border-color: 
   #top h1 span { display: none }
   #top .outils { flex: 1 1 100%; flex-wrap: wrap; margin-left: 0 }
   #top .outils .tool { flex: 1 1 auto; min-height: 44px }
+  #top .outils .raison-tel { flex: 1 1 100%; max-width: none; margin-top: 0 }
   #top select { width: auto }
 
   /* The side menu becomes one horizontal row of links that scrolls sideways and stays at
@@ -362,6 +366,10 @@ input.next, select.next, textarea.next { background: var(--next); border-color: 
   .rrow, .kcard { min-height: 44px }
   .task .tt { padding: 10px 0 }
   .lnk, .file .op { padding: 12px 6px; margin: -12px 0 }
+
+  /* A grey button says why (wave 14, W12-tel): its reason, which a desktop shows as the
+     `title` tooltip, is a line under it. "Réservé à : ..." lines carry `.reserve` too. */
+  .raison-tel { display: block; font-size: 12.5px; color: var(--muted); margin-top: 4px; max-width: 34ch }
 
   /* Kanban: one readable column at a time, the next one peeking in, swiped sideways. */
   .kanban { grid-auto-columns: minmax(220px, 80%); scroll-snap-type: x proximity }

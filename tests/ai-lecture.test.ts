@@ -119,6 +119,17 @@ describe('interpreterEtiquette', () => {
     });
   });
 
+  it('ne garde que les transporteurs de la liste (0732), jamais AUTRE ni un inconnu', () => {
+    // A value outside reception_transporteur_check would fail the whole label read.
+    const lu = (transp: unknown) => interpreterEtiquette('e.jpg', { exp: 'GREEN VALLEY SAS', transp }).transp;
+    expect(lu('DPD')).toBe('DPD');
+    expect(lu('mondial  relay')).toBe('MONDIAL RELAY');
+    expect(lu('AUTRE')).toBeUndefined();
+    expect(lu('TNT')).toBeUndefined();
+    expect(lu('')).toBeUndefined();
+    expect(interpreterEtiquette('e.jpg', { exp: 'GREEN VALLEY SAS', transp: 'AUTRE' })).toEqual({ nom: 'e.jpg', exp: 'GREEN VALLEY SAS' });
+  });
+
   it('illisible, erreur ou expéditeur absent donnent illisible', () => {
     expect(interpreterEtiquette('e.jpg', { nom: 'e.jpg', illisible: true })).toEqual({ nom: 'e.jpg', illisible: true });
     expect(interpreterEtiquette('e.jpg', { erreur: 'lecture impossible' })).toEqual({ nom: 'e.jpg', illisible: true });

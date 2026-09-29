@@ -67,6 +67,8 @@ export function Login() {
               </div>
             </div>
             {erreur ? <p className="err">{erreur}</p> : null}
+            {/* The only recovery is an Admin reset (Accès, block Comptes; wave 14, P1-5). */}
+            <p className="muted small">Mot de passe oublié ? Demandez à l&apos;Admin de le réinitialiser.</p>
           </form>
         </Block>
       </div>

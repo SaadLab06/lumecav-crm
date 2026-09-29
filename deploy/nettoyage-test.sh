@@ -22,10 +22,13 @@
 #                            the go holds only for the exact target the approved inventory
 #                            showed (or, from a terminal, the row count typed at the prompt
 #                            after reading this run's inventory). Then:
-#                              1. Backups. VPS: the nightly backup now, its encrypted DB dump
-#                                 and storage archive copied as avant-nettoyage-<stamp>.*, and
-#                                 a plain pg_dump avant-nettoyage-<stamp>.sql.gz, all in
-#                                 /var/backups/lumecav. Locally: the pg_dump only, in a temp dir.
+#                              1. Backups. VPS: the nightly backup now (its encrypted DB dump
+#                                 copied as avant-nettoyage-<stamp>.dump.gpg; when files are
+#                                 targeted, its storage mirror must have succeeded and the
+#                                 volume is also archived, xattrs included, as
+#                                 avant-nettoyage-<stamp>-fichiers.tar.gpg), and a plain pg_dump
+#                                 avant-nettoyage-<stamp>.sql.gz, all in /var/backups/lumecav.
+#                                 Locally: the pg_dump only, in a temp dir.
 #                              2. deploy/nettoyage-test.sql in ONE transaction: the inventory
 #                                 recomputed under lock must give the same fingerprint, deletes
 #                                 go children first with every row count checked, counters,
@@ -58,7 +61,9 @@
 #
 # Undo: the dumps above (read one table back with
 #   zcat FILE | sed -n '/^COPY public.commande /,/^\\\.$/p'
-# as mise-en-service.sh explains), the files from avant-nettoyage-<stamp>-storage.tar.gpg.
+# as mise-en-service.sh explains), the files from avant-nettoyage-<stamp>-fichiers.tar.gpg
+# (extract with `tar --xattrs --xattrs-include='user.*'`, deploy/backup/restore.md) or from the
+# nightly mirror's .corbeille, kept 30 days.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -226,6 +231,29 @@ SQL
   [ "$saute" -eq 0 ] || return 2
 }
 
+# The whole storage volume, extended attributes included (storage-api keeps each file's
+# content type in user.supabase.* xattrs and serves application/octet-stream without them),
+# encrypted to the backup key: avant-nettoyage-<stamp>-fichiers.tar.gpg. Unfinished uploads
+# (multiparts/) are left out. GNU tar exits 1 when a file changes while it reads: accepted.
+archiver_fichiers() {
+  local vol dest etats
+  vol=$(docker inspect supabase-storage \
+    --format '{{range .Mounts}}{{if eq .Destination "/var/lib/storage"}}{{.Source}}{{end}}{{end}}' 2>/dev/null) || vol=
+  [ -n "$vol" ] && [ -d "$vol" ] \
+    || die "storage volume not found (supabase-storage down?), so the $NFICHIERS file(s) would go with no copy. Nothing was changed."
+  dest=$DIR/avant-nettoyage-$STAMP-fichiers.tar.gpg
+  ( umask 077
+    tar --xattrs --xattrs-include='user.*' --format=posix --exclude=multiparts --warning=no-file-changed \
+        -C "$vol" -cf - . 2>/dev/null |
+      gpg --batch --yes --quiet --trust-model always --encrypt --recipient-file /etc/lumecav/backup-pubkey.asc \
+        > "$dest.tmp"
+    etats=("${PIPESTATUS[@]}")
+    [ "${etats[0]}" -le 1 ] && [ "${etats[1]}" -eq 0 ] && [ -s "$dest.tmp" ] ) \
+    || { rm -f "$dest.tmp"; die "could not archive the storage files, so the $NFICHIERS file(s) would go with no copy. Nothing was changed."; }
+  mv -f "$dest.tmp" "$dest"
+  echo "encrypted files:    $dest"
+}
+
 sauvegarder() {
   if [ -z "$DIR" ]; then DIR=$(mktemp -d); fi
   mkdir -p "$DIR" && chmod 700 "$DIR"
@@ -240,12 +268,14 @@ sauvegarder() {
       cp -p "$DIR/$jour.dump.gpg" "$DIR/avant-nettoyage-$STAMP.dump.gpg"
       chmod 600 "$DIR/avant-nettoyage-$STAMP.dump.gpg"
       echo "encrypted database: $DIR/avant-nettoyage-$STAMP.dump.gpg"
-      if [ "$DIR/$jour-storage.tar.gpg" -nt "$MARK" ]; then
-        cp -p "$DIR/$jour-storage.tar.gpg" "$DIR/avant-nettoyage-$STAMP-storage.tar.gpg"
-        chmod 600 "$DIR/avant-nettoyage-$STAMP-storage.tar.gpg"
-        echo "encrypted storage:  $DIR/avant-nettoyage-$STAMP-storage.tar.gpg"
-      elif [ "$NFICHIERS" -gt 0 ]; then
-        die "the nightly backup wrote no storage archive, so the $NFICHIERS file(s) would go with no copy (see: journalctl -t lumecav-backup). Nothing was changed."
+      if [ "$NFICHIERS" -gt 0 ]; then
+        # The nightly script no longer writes a whole-volume archive (wave 14): it mirrors
+        # each file. The run above must have mirrored everything, which puts the targeted
+        # files in its .corbeille for 30 days once they are gone; and this cleanup keeps its
+        # own archive of the volume on top, extended attributes (the content types) included.
+        grep -qs '^stockage=ok' "$DIR/DERNIERE-SAUVEGARDE.txt" && [ "$DIR/$jour-stockage.manifeste.gpg" -nt "$MARK" ] \
+          || die "the nightly backup did not mirror the storage files (see $DIR/DERNIERE-SAUVEGARDE.txt and journalctl -t lumecav-backup), so the $NFICHIERS file(s) would go with no copy. Nothing was changed."
+        archiver_fichiers
       fi
     elif [ "$DIR/$jour.sql.gz" -nt "$MARK" ]; then
       echo "plaintext database (no backup key deployed): $DIR/$jour.sql.gz"

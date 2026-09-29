@@ -1,0 +1,67 @@
+# Bag labels (étiquettes sachets)
+
+QR labels for the stock bags that existed before the CRM, and the tool that makes them.
+Source: `docs/reference/sources/etiquettes_liste_v2-3.xlsx` (Karol's list, sheet
+"Étiquettes", one row per bag). The QR holds the bag ID and nothing else (`S-0001`), which is
+what `sachet.id` and `sachet.qr` hold once the J0 import has run (`deploy/stock-j0.md`), so
+screen M (Scan) finds the bag.
+
+## Bag IDs
+
+| Range | What |
+|---|---|
+| S-0001 to S-1393 | Pre-printed labels of the existing stock, in the workbook's order (product by product). Inserted by the J0 import, only the stuck ones. |
+| S-1394 to S-1400 | Unused. |
+| S-1401 upward | Bags the CRM numbers itself when it prints a line's labels (0738, counter `public._compteur` row `sachet`). `deploy/stock-j0.py` refuses any pre-printed ID in this range. |
+| `137C-4`, `AMNESIA HAZE-SM`, ... | Bags created before wave 14 and special (small bud, trim) bags keep their IDs. |
+
+## Files
+
+| File | What |
+|---|---|
+| `generer.py` | Builds and verifies the PDFs below. |
+| `etiquettes-sachets-v2-3.pdf` | A4 sheets, 3 x 8 labels of 70 x 37 mm, all 1393 bags. |
+| `etiquettes-zebra-white-widow-v3.pdf` | Zebra 98 x 150 mm, WHITE WIDOW V3 only (S-0089 to S-0176). |
+| `etiquettes-zebra-white-widow-v3-essai-s-0089.pdf` | One Zebra label, for a test print. |
+
+The Zebra file for every bag is not kept here: it is rebuilt on demand (see below), about 12
+minutes on the laptop including its verification, 1.9 MB.
+
+## Commands
+
+```
+python docs/etiquettes/generer.py                        # A4, every bag, then verify
+python docs/etiquettes/generer.py --zebra "WHITE WIDOW"  # Zebra, the matching products
+python docs/etiquettes/generer.py --zebra "AMNESIA" --un # Zebra, one label for a test print
+python docs/etiquettes/generer.py --zebra-tous           # Zebra, every bag in ID order
+```
+
+Add `--verifier` to check an existing PDF without rebuilding it, and `--sortie <file.pdf>` to
+write it elsewhere. Every run ends with the verification: each page is rendered, each QR is
+decoded by ZXing and by OpenCV and must equal its ID, the label text is checked, and on the
+Zebra format no text may enter the QR's quiet zone or come closer than 3 mm to the edge. It
+must print `OK`.
+
+`--zebra-tous` writes `etiquettes-zebra-tous.pdf`: one label per page, page N is S-N, so the
+print dialog's page range picks a batch (pages 1 to 88 are HARLEQUIN, see "Premier ID" and
+"Dernier ID" in "Retour collage"). ID order is the sticking order: each product's labels go
+on its box bags first, then on its local bags, without skipping one (the J0 import derives each
+bag's ID from the counts, `deploy/stock-j0.md`).
+
+Dependencies: `python -m pip install openpyxl segno reportlab pymupdf opencv-python zxing-cpp numpy`.
+
+## Printing
+
+- A4: adhesive sheets of 24 labels (70 x 37 mm, no border), scale 100 %, no margins.
+- Zebra ("ZDesigner Étiquettes CBDOO"): label stock 98 x 150 mm, portrait, scale 100 %, no
+  margins. The design is drawn a quarter turn inside the page, landscape like the current
+  CBDOO bag label. Pure black only: a thermal printer dithers grey. Print one test label
+  first (`--un`).
+
+## Scanning
+
+The CRM's scan field (screen M, `src/components/ChampScan.tsx`) takes a keyboard-wedge scanner
+(USB or Bluetooth, set to send Enter after each code) or, on an Android phone in Chrome, the
+camera. The scanner must read QR codes (a "2D" scanner) and should be set to the French
+AZERTY layout. A scanner left in the US layout types `S)ààà&` for S-0001 on an AZERTY PC: the
+CRM recognises that for the S- labels and for any known bag, but the setting is the real fix.

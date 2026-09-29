@@ -63,10 +63,12 @@ Old `https://72-62-233-218.sslip.io` bookmarks must be replaced.
 What deploy.sh does: installs Docker, fetches the official Supabase compose files,
 generates every secret on the VPS (`/opt/lumecav/supabase/.env`, root only), applies
 `supabase/migrations/*` in order, loads the seed, then replaces the six demo passwords
-with 18-character random ones listed in `/root/lumecav-comptes.txt`. It also installs the
-two edge functions (`parcours`, `lire-document`), copies the n8n shared secret into that
+with 18-character random ones listed in `/root/lumecav-comptes.txt`. It also installs every
+edge function folder under `supabase/functions/` (`parcours`, `lire-document`, and since wave
+14 `comptes`, `woo-produit`, `verifier-fiche`), copies the n8n shared secret into that
 `.env` (see "n8n" below) and builds the app with real document reading
-(`VITE_AI_DRIVER=n8n`). Re-running it applies only new migrations and republishes the app;
+(`VITE_AI_DRIVER=n8n`). It ends with one verbose run of the server watchdog (section 4).
+Re-running it applies only new migrations and republishes the app;
 the database and secrets are kept.
 
 Get the accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt`
@@ -93,13 +95,16 @@ TOTP MFA and a 12-character password minimum are set on every deploy by
 alone would not reach GoTrue) and appends it to `COMPOSE_FILE` in `.env`. Upstream's `.env`
 sets that variable, and Compose then ignores the override unless it is listed there, so
 deploys made before this was added most likely ran GoTrue on its defaults. The deploy log
-now prints a WARNING when the auth or functions container lacks these settings. Admin and
-Lukasz must enrol at the latest on their first sensitive action: granting access rights and
-cancelling an order are refused with "MFA requise" until the session has passed a TOTP code,
-and the CRM then opens the code prompt or, with no authenticator enrolled yet, sends them
-through "Configurer la 2FA" to a QR code to scan and a 6-digit code to confirm. The same
-enrolment is available ahead of time under "Double authentification" in the top bar, and
-once enrolled the code prompt opens by itself after each sign-in.
+now prints a WARNING when the auth or functions container lacks these settings. Since wave
+14 (migration 0740) enrolment is mandatory at sign-in for every account `app.mfa_obligatoire`
+names (Admin and Lukasz with the seeded matrix): the CRM opens the enrolment panel (a QR code
+to scan and a 6-digit code to confirm), then asks for the code at every sign-in, and neither
+panel closes except by signing out. Granting access rights, cancelling an order and every
+account action in Accès are still refused with "MFA requise" until the session has passed a
+TOTP code. Passwords follow the CRM form's rule (12 characters with a lower case letter, an
+upper case letter and a digit, `GOTRUE_PASSWORD_REQUIRED_CHARACTERS`, new passwords only);
+each person changes their own under "Mot de passe" in the top bar, and Admin resets one or
+removes a lost phone's 2FA in Accès, block Comptes (edge function `comptes`).
 
 ## 4. Encrypted off-site backups
 
@@ -125,16 +130,32 @@ scp -i ~/.ssh/lumecav_vps ~/.lumecav-backup/lumecav-backup-pub.asc \
 ssh root@72.62.233.218 'chmod 600 /etc/lumecav/backup-pubkey.asc'
 ```
 
-The CRM cron runs at 03:30 UTC and produces `YYYY-MM-DD.dump.gpg` (database in pg_dump
-custom format) and `YYYY-MM-DD-storage.tar.gpg` (storage bucket files), kept for 14 days
-on the VPS. The n8n cron runs at 03:40 UTC and produces `n8n-YYYY-MM-DD.tgz.gpg`
-(SQLite database, workflows, credentials, and the `N8N_ENCRYPTION_KEY` needed to decrypt
-them), also kept 14 days. Once an encrypted dump exists any plaintext `*.sql.gz` fallbacks
-are removed from the VPS automatically.
+The CRM cron runs at 03:30 UTC (`deploy/backup/lumecav-backup.sh`) and produces
+`YYYY-MM-DD.dump.gpg` (database, pg_dump custom format, kept 14 days on the VPS) and the
+encrypted per-file mirror of the storage volume: `stockage/<path>.tar.gpg`, one entry per
+file with its extended attributes (content types), only new files encrypted each night,
+deleted files kept 30 days in `stockage/.corbeille/`, plus the nightly manifest
+`YYYY-MM-DD-stockage.manifeste.gpg`. The n8n cron runs at 03:40 UTC and produces
+`n8n-YYYY-MM-DD.tgz.gpg` (SQLite database, workflows, credentials, and the
+`N8N_ENCRYPTION_KEY` needed to decrypt them), also kept 14 days. Once an encrypted dump
+exists any plaintext `*.sql.gz` fallbacks are removed from the VPS automatically.
 
-The laptop pull task downloads all `*.gpg` files daily to `%USERPROFILE%\LumecavBackups\`,
-keeping 60 days locally. The pull runs at 06:00 local time (after both cron jobs at 03:30
-and 03:40 UTC) and also at every logon if the machine was off at 06:00.
+Every Sunday at 05:15 UTC `lumecav-exercice.sh` restores a fresh dump into a throwaway
+container and compares every table's row count and every stored file with production
+(report `exercice-YYYY-MM-DD.txt`, PASS or FAIL). Every 10 minutes (minute 7, 17 ... 57,
+off the other jobs' start minutes) `lumecav-veille.sh` checks disk, backups, containers,
+site, certificate, daily jobs, OCR webhook, 2FA, the drill, the laptop pull, the Slack drain
+and the sales export, and shows what is wrong to
+Admin in a band under the CRM's top bar, once Admin's session has passed its second factor
+(`journalctl -t lumecav-veille` for the history; dead-man ping in `/etc/lumecav/veille.env`,
+empty by default). Server alerts reach Slack only through the watchdog's own incoming
+webhook, `VEILLE_SLACK_WEBHOOK` in that file, empty by default: switching on the CRM's Slack
+bot (`deploy/slack-install.sh`) does not send them.
+
+The laptop pull task copies only new files daily to `%USERPROFILE%\LumecavBackups\` (one
+ssh listing, one sftp batch), keeps them 60 days, and leaves a receipt on the VPS that the
+watchdog checks. It runs in the background (no window) at 06:00 local time and at every
+logon. Once a month: `powershell -File deploy\backup\pull-backups.ps1 -Verifier`.
 
 **Back up the private key.** Losing it makes every backup unreadable:
 
@@ -151,9 +172,13 @@ See `deploy/backup/restore.md` for decrypt and restore steps.
   is pinned to 2026-09-13 with a simulation button. `deploy/mise-en-service.sh` (one-off
   go-live: purges demo data and switches to the real clock); once it has run, the business
   date follows the real calendar.
-- **Adapters.** Slack logs to the console, WordPress is a no-op, files stay in Supabase
-  Storage. AI reads real quotes, invoices and parcel labels (steps 3, 4, 21, 29) through
-  `lire-document` and n8n; the two page checks (steps 85, 92) still use fixtures.
+- **Adapters.** Slack messages queue in `notification` and leave through the n8n workflow
+  below once `app.slack_activer()` has run (off until then; the Journal says which).
+  WordPress is not read until the read-only WooCommerce key exists: step 84 saves the link
+  with the ID `à retrouver`. Files stay in Supabase Storage. AI reads real quotes, invoices
+  and parcel labels (steps 3, 4, 21, 29) through `lire-document` and n8n; the two page
+  checks (steps 85, 92) go through `verifier-fiche` and say `Non vérifié` until the n8n
+  workflow is published (`docs/wave14/woo.md`).
 
 ## n8n
 
@@ -169,16 +194,25 @@ version (edit `VERSION` in it; the runners image must match the n8n version).
   database or the CRM API).
 - **Hardened:** workflows cannot read environment variables or files outside
   `/opt/lumecav/n8n/files`; public API, telemetry and personalisation are off; 1 GB memory
-  cap. n8n itself reaches the CRM API internally at `http://kong:8000`.
+  cap. n8n itself reaches the CRM API internally through the gateway container on
+  `supabase_default` (`supabase-envoy:8000` on this box, not `kong`).
 - **Secrets** in `/opt/lumecav/n8n/.env` (root only). `N8N_ENCRYPTION_KEY` encrypts every
   saved credential: losing it means re-entering them all. It is in the nightly backup.
 
 **Workflow `LUMECAV · Lecture document (Mistral OCR)`** (`deploy/n8n/workflows/lecture-document.json`,
-imported with `n8n import:workflow` then `n8n publish:workflow --id=LumecavLectureOC` and a
-restart). POST `http://n8n:5678/webhook/lumecav/lecture` from inside the box, header
+imported with `bash /opt/lumecav/release/deploy/n8n/importer-workflow.sh`, which backs up the
+live version, checks the credential ids and carriers, imports, publishes, restarts n8n,
+smoke-tests, and puts the saved version back when anything fails after the import). POST
+`http://n8n:5678/webhook/lumecav/lecture` from inside the box, header
 `X-Lumecav-Secret` = `/opt/lumecav/n8n/lecture.secret`, body
 `{ type: devis | facture | etiquette, nom, mime, data: base64 }`. Answers in the CRM's own shapes
-(`FichierSimule`, `PhotoEtiquetteSimulee`). Uses the `mistral-key` credential; successful runs
+(`FichierSimule`, `PhotoEtiquetteSimulee`). A Mistral outage (bad key, quota, 5xx, timeout, or
+a 400 or 422 about the request rather than the document) answers HTTP 502, which the CRM
+shows as "Service de lecture indisponible (...). Réessayer plus tard.", keeping the file
+chosen and recording nothing; the person retries. A document Mistral refuses (413, 415, or a
+400 or 422 that names the document) answers 200 `{ erreur }` and is typed by hand. The label
+schema offers the seven carriers of step 29 (CHRONOPOST, COLISSIMO, GLS, DPD, UPS, DHL,
+MONDIAL RELAY) plus AUTRE. Uses the `mistral-key` credential; successful runs
 are not stored, so documents do not pile up in n8n. Tested 2026-09-23 on the files in
 `docs/test-files/`: all fields exact, blurred label answers `illisible`, missing or wrong
 secret answers 403.
@@ -192,11 +226,39 @@ the deploy logs a WARNING and every read answers 503 "Lecture de documents non c
 To rotate the secret: write the new value to `lecture.secret`, put the same value in the
 n8n credential `lumecav-webhook`, then redeploy.
 
+**Workflow `LUMECAV · Envoi Slack (notifications du CRM)`** (`deploy/n8n/workflows/slack-envoi.json`,
+shipped inactive). Every minute it calls `rpc/notif_reserver` (up to 20 queued messages, rendered
+for Slack, leased 5 minutes), posts each to `chat.postMessage` (one every 1.1 s) and reports
+Slack's answer with `rpc/notif_marquer`. It acts as the role `lumecav_notif` (NOLOGIN, executes
+those two RPCs and nothing else) with a JWT signed on the box. Installed by
+`bash /opt/lumecav/release/deploy/slack-install.sh` (credentials `lumecav-notif-api` and
+`slack-bot`, gateway address, checks, publish); it never switches Slack on. Going live, kill
+switch, backlog skip and product threads: `docs/wave14/slack.md`. Pause it while
+`nettoyage-test.sh --executer` runs.
+
+**Wave 14, lane woo (`docs/wave14/woo.md`).** Three more workflows, imported inactive by
+`deploy/woo-install.sh` (run once after the deploy that applies 0736): `LUMECAV · Produit
+WooCommerce (étape 84)` (`LumecavWooProd84`, webhook `lumecav/woo-produit`, called by the
+`woo-produit` edge function), `LUMECAV · Vérification fiche (étapes 85 et 92)`
+(`LumecavVerifFich`, webhook `lumecav/verification`, called by `verifier-fiche`) and
+`LUMECAV · Ventes exportées (LU-13)` (`LumecavVentesExp`, every 10 minutes 06:00 to 21:50,
+plus webhook `lumecav/ventes-export` for tests from the box). Credentials:
+`lumecav-webhook` (existing), `woocommerce-lecture` (WooCommerce API, read-only key, by hand
+when Lukasz gives it), `lumecav-crm-ventes` (created by woo-install.sh: anon key plus the
+`webhook_ventes` JWT kept in `/opt/lumecav/n8n/ventes.jwt`), `mistral-key` (existing). Each
+workflow's `Réglages` node holds what only Lukasz can give; `ventes-export` ships in mode
+`arret`. No public webhook is needed: sales are pulled. `woo-install.sh` finds the API
+gateway the way `slack-install.sh` does (the container publishing 127.0.0.1:8000,
+`WOO_PASSERELLE` overrides) and rewrites the workflow's `http://kong:8000` to it;
+`woo-install.sh --renouveler-jeton` signs a new sales token, imports it, then raises
+`app.webhook_ventes_jeton.iat_min`, which revokes every older token.
+
 **When the domain exists:** add to the Caddyfile a site `n8n.{$LUMECAV_HOST} { reverse_proxy
 127.0.0.1:5678 }` (or expose only `/webhook/*` and keep the editor on the tunnel), then in
 `deploy/n8n/docker-compose.yml` set `N8N_HOST=n8n.<domain>`, `N8N_PROTOCOL=https`,
 `N8N_SECURE_COOKIE=true`, `N8N_PROXY_HOPS=1`, `WEBHOOK_URL=https://n8n.<domain>/`, and
-re-run the install script. WooCommerce and CRM SAV webhooks need that public HTTPS address.
+re-run the install script. A future CRM SAV webhook (LU-18) needs that public HTTPS address;
+WooCommerce sales do not, they are pulled (wave 14).
 
 ---
 
@@ -228,8 +290,8 @@ bash deploy/deploy.sh root@72.62.233.218
 ```
 
 This runs `remote-install.sh` which: updates the .env with TOTP and password settings,
-installs `lire-document` and its n8n secret, writes the backup script, updates the cron,
-and restarts Caddy with the HTTPS Caddyfile.
+installs every edge function and the n8n secret, installs the backup, drill and watchdog
+scripts and their crons, and restarts Caddy with the HTTPS Caddyfile.
 
 Check that the override reached the containers (neither command prints the secret):
 
@@ -242,9 +304,12 @@ ssh root@72.62.233.218 "docker exec supabase-auth printenv GOTRUE_PASSWORD_MIN_L
 
 **Step 3b: Lukasz and Admin enroll TOTP immediately** (F5)
 
-Log in as Lukasz, click "Double authentification" in the top bar, then "Activer la 2FA", and enroll.
-Do the same for the Admin account. Until both enroll, anyone with their password can enroll
-their own authenticator and reach aal2 on the first login.
+Enrolment is now forced: at sign-in the CRM opens the enrolment panel for every account
+`app.mfa_obligatoire` names (Admin and Lukasz with the seeded matrix) and cannot be closed
+except by signing out. Sign in as Admin right after the deploy and enrol; tell Lukasz to
+have an authenticator app ready. Until both have enrolled, anyone with their password could
+enrol first: check Accès, block Comptes (factor date per account), and remove any factor you
+do not recognise with "Retirer la 2FA".
 
 After enrollment, verify on the VPS that GoTrue refuses a second enroll attempt at aal1:
 
@@ -271,14 +336,14 @@ curl -I https://72-62-233-218.sslip.io/
 
 ```bash
 ssh root@72.62.233.218 'cat /etc/cron.d/lumecav-backup'
-# Expected: 30 3 * * * root /opt/lumecav/bin/lumecav-backup.sh
+# Expected: PATH=... then 30 3 * * * root /opt/lumecav/bin/lumecav-backup.sh >> /var/log/lumecav-backup.log 2>&1
 ```
 
 **Step 6: trigger the first encrypted backup and verify**
 
 ```bash
 ssh root@72.62.233.218 '/opt/lumecav/bin/lumecav-backup.sh && ls -lh /var/backups/lumecav/'
-# Expected: *.dump.gpg file (not *.sql.gz)
+# Expected: *.dump.gpg, *-stockage.manifeste.gpg and the stockage/ folder (not *.sql.gz)
 ```
 
 **Step 7: pull from the laptop and test-decrypt**

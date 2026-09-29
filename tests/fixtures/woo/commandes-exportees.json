@@ -1,0 +1,102 @@
+[
+  {
+    "_note": "Synthetic WooCommerce orders (REST v3, _fields id,number,status,date_created,meta_data,line_items), made up for tests/n8n-ventes-export.test.ts. The export marker key and the grams attribute are placeholders until Lukasz names the real ones (P0-6 questions).",
+    "id": 48211,
+    "number": "48211",
+    "status": "processing",
+    "date_created": "2026-09-27T09:12:00",
+    "meta_data": [{ "id": 1, "key": "export_etat", "value": "exporté" }],
+    "line_items": [
+      { "id": 1, "name": "Lemon Haze - 20 g", "product_id": 501, "variation_id": 5012, "quantity": 1,
+        "meta_data": [{ "id": 11, "key": "pa_poids", "value": "20-g", "display_key": "Poids", "display_value": "20 g" }] },
+      { "id": 2, "name": "Amnesia - 10 g", "product_id": 502, "variation_id": 5021, "quantity": 2,
+        "meta_data": [{ "id": 12, "key": "pa_poids", "value": "10g", "display_key": "Poids", "display_value": "10g" }] }
+    ]
+  },
+  {
+    "id": 48212,
+    "number": "48212",
+    "status": "cancelled",
+    "date_created": "2026-09-27T09:30:00",
+    "meta_data": [{ "id": 2, "key": "export_etat", "value": "exporté" }],
+    "line_items": [
+      { "id": 3, "name": "Lemon Haze - 4 g", "product_id": 501, "variation_id": 5013, "quantity": 1,
+        "meta_data": [{ "id": 13, "key": "pa_poids", "value": "4-g", "display_key": "Poids", "display_value": "4-g" }] }
+    ]
+  },
+  {
+    "id": 48213,
+    "number": "48213",
+    "status": "processing",
+    "date_created": "2026-09-27T10:00:00",
+    "meta_data": [],
+    "line_items": [
+      { "id": 4, "name": "Lemon Haze - 20 g", "product_id": 501, "variation_id": 5012, "quantity": 1,
+        "meta_data": [{ "id": 14, "key": "pa_poids", "value": "20-g", "display_key": "Poids", "display_value": "20 g" }] }
+    ]
+  },
+  {
+    "id": 48214,
+    "number": "48214",
+    "status": "processing",
+    "date_created": "2026-09-27T10:05:00",
+    "meta_data": [{ "id": 3, "key": "export_etat", "value": "exporté" }],
+    "line_items": [
+      { "id": 5, "name": "Amnesia - 10 g", "product_id": 502, "variation_id": 5021, "quantity": 1,
+        "meta_data": [{ "id": 15, "key": "pa_poids", "value": "10g", "display_key": "Poids", "display_value": "10 g" }] },
+      { "id": 6, "name": "Amnesia - 3,5 g", "product_id": 502, "variation_id": 5022, "quantity": 1,
+        "meta_data": [{ "id": 16, "key": "pa_poids", "value": "3-5-g", "display_key": "Poids", "display_value": "3,5 g" }] }
+    ]
+  },
+  {
+    "id": 48215,
+    "number": "48215",
+    "status": "completed",
+    "date_created": "2026-09-27T11:00:00",
+    "meta_data": [{ "id": 4, "key": "export_etat", "value": "exporté" }],
+    "line_items": [
+      { "id": 7, "name": "Lemon Haze - 20 g", "product_id": 501, "variation_id": 5012, "quantity": 1,
+        "meta_data": [{ "id": 17, "key": "pa_poids", "value": "20-g", "display_key": "Poids", "display_value": "20 g" }] },
+      { "id": 8, "name": "Lemon Haze - 20 g", "product_id": 501, "variation_id": 5012, "quantity": 2,
+        "meta_data": [{ "id": 18, "key": "pa_poids", "value": "20-g", "display_key": "Poids", "display_value": "20 G" }] },
+      { "id": 9, "name": "Lemon Haze Small Bud - 50 g", "product_id": 501, "variation_id": 5019, "quantity": 1,
+        "meta_data": [
+          { "id": 19, "key": "pa_poids", "value": "50-g", "display_key": "Poids", "display_value": "50 g" },
+          { "id": 20, "key": "pa_format", "value": "small-bud", "display_key": "Format", "display_value": "Small bud" }
+        ] }
+    ]
+  },
+  {
+    "id": 48216,
+    "number": "48216",
+    "status": "processing",
+    "date_created": "2026-09-27T12:00:00",
+    "meta_data": [{ "id": 5, "key": "export_etat", "value": "exporté" }],
+    "line_items": [
+      { "id": 10, "name": "Grinder", "product_id": 999, "variation_id": 0, "quantity": 1, "meta_data": [] },
+      { "id": 11, "name": "Box découverte", "product_id": 503, "variation_id": 0, "quantity": 1, "meta_data": [] }
+    ]
+  },
+  {
+    "id": 48100,
+    "number": "48100",
+    "status": "completed",
+    "date_created": "2026-09-20T08:00:00",
+    "meta_data": [{ "id": 6, "key": "export_etat", "value": "exporté" }],
+    "line_items": [
+      { "id": 12, "name": "Lemon Haze - 20 g", "product_id": 501, "variation_id": 5012, "quantity": 1,
+        "meta_data": [{ "id": 21, "key": "pa_poids", "value": "20-g", "display_key": "Poids", "display_value": "20 g" }] }
+    ]
+  },
+  {
+    "id": 48217,
+    "number": "48217",
+    "status": "processing",
+    "date_created": "2026-09-27T13:00:00",
+    "meta_data": [{ "id": 7, "key": "export_etat", "value": "non" }],
+    "line_items": [
+      { "id": 13, "name": "Lemon Haze - 20 g", "product_id": 501, "variation_id": 5012, "quantity": 1,
+        "meta_data": [{ "id": 22, "key": "pa_poids", "value": "20-g", "display_key": "Poids", "display_value": "20 g" }] }
+    ]
+  }
+]

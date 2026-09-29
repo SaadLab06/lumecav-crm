@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { ai, wordpress } from '@/adapters';
+import { ai, MESSAGE_INTROUVABLE, MESSAGE_LIEN_INVALIDE, normaliserLien, wordpress } from '@/adapters';
+import type { AiDriver, RapportIA, ResolutionWoo, WordPressDriver } from '@/adapters';
 import type { StatutFiche } from '@/domain/constants';
 import type { EtatPrix, Prix } from '@/domain/prix';
-import { dateDuJour } from './horloge';
+import { RAISON_INDISPONIBLE, RAISON_NON_CONFIGUREE } from '@/domain/verifIa';
+import type { RapportVerif } from '@/domain/verifIa';
 import { invaliderParcours } from './transverse';
 
 /**
@@ -49,19 +52,21 @@ export interface FicheProduit {
   thread: string | null;
   lienWp: string | null;
   idWoo: string | null;
+  /** 0736: false for an ID saved before wave 14 (computed from the link) or not found yet. */
+  idWooVerifie: boolean;
   prix: Prix | null;
   prixEtat: EtatPrix;
   prixProposePar: string | null;
   prixValidePar: string | null;
   prixDate: string | null;
-  verifIa: { points: string[]; date: string; relance?: boolean } | null;
-  controle2: { points: string[]; date: string; relance?: boolean } | null;
+  verifIa: RapportVerif | null;
+  controle2: RapportVerif | null;
   version: number;
   ligne: FicheProduitLigne;
 }
 
 const SELECT_FICHE = `
-  ligne_id, statut, statut_depuis, thread, lien_wp, id_woo, prix, prix_etat,
+  ligne_id, statut, statut_depuis, thread, lien_wp, id_woo, id_woo_verifie, prix, prix_etat,
   prix_propose_par, prix_valide_par, prix_date, verif_ia, controle2, version
 `;
 
@@ -86,13 +91,14 @@ interface FicheLue {
   thread: string | null;
   lien_wp: string | null;
   id_woo: string | null;
+  id_woo_verifie: boolean | null;
   prix: Prix | null;
   prix_etat: string;
   prix_propose_par: string | null;
   prix_valide_par: string | null;
   prix_date: string | null;
-  verif_ia: { points: string[]; date: string; relance?: boolean } | null;
-  controle2: { points: string[]; date: string; relance?: boolean } | null;
+  verif_ia: RapportVerif | null;
+  controle2: RapportVerif | null;
   version: number;
 }
 
@@ -168,6 +174,7 @@ function aplatir(f: FicheLue, l: LigneLue | undefined, nom: NomLu | undefined, c
     thread: f.thread,
     lienWp: f.lien_wp,
     idWoo: f.id_woo,
+    idWooVerifie: f.id_woo_verifie === true,
     prix: f.prix,
     prixEtat: (f.prix_etat as EtatPrix) ?? 'à proposer',
     prixProposePar: f.prix_propose_par,
@@ -260,52 +267,169 @@ export function useNomValide() {
 }
 
 /**
- * Step 84. Resolves the WooCommerce id client side (the CRM never writes to WordPress,
- * PLAN.md section 6), refuses before calling the RPC at all when it does not resolve, then
- * chains straight into the AI description check so it "auto-fires" from the user's point of
- * view while every network-shaped call stays in the browser.
+ * Steps 85 and 92, shared by the four hooks below. The driver never throws; a failure of the
+ * driver itself is still caught and recorded, so a click never leaves the sheet without its
+ * block. When verifier-fiche already stored the report (`ecrit`), nothing is posted; otherwise
+ * the browser records what it has: on the real clock only "non vérifié" (0737), on the
+ * simulated clock the demo driver's canned answer too. A verified post the server refuses (the
+ * demo driver on the real clock: 0737 answers 42501) is recorded once more as "non vérifié",
+ * so the sheet still gets its block. Exported for tests/ai-verif.test.ts, which passes the n8n
+ * driver in `pilote`.
+ */
+export async function enregistrerVerif(etape: 85 | 92, ligneId: string, lien: string, pilote: AiDriver = ai): Promise<void> {
+  let r: RapportIA;
+  try {
+    r = etape === 85 ? await pilote.verifierDescription({ ligneId, lien }) : await pilote.controleFinal({ ligneId, lien });
+  } catch {
+    r = { points: [], verifie: false, raison: RAISON_INDISPONIBLE };
+  }
+  if (r.ecrit) return;
+  const rpc = etape === 85 ? 'k_verif_ia' : 'k_controle2';
+  const nonVerifie = (raison: string) =>
+    appeler(rpc, { p_ligne_id: ligneId, p_points: [], p_verifie: false, p_raison: raison, p_non_verifies: null });
+  if (!r.verifie) {
+    await nonVerifie(r.raison ?? RAISON_INDISPONIBLE);
+    return;
+  }
+  try {
+    await appeler(rpc, {
+      p_ligne_id: ligneId,
+      p_points: r.points,
+      p_verifie: true,
+      p_raison: null,
+      p_non_verifies: r.nonVerifies?.length ? r.nonVerifies : null,
+    });
+  } catch {
+    await nonVerifie(RAISON_NON_CONFIGUREE);
+  }
+}
+
+/**
+ * What a step that chains into a check answers: the step is saved; `avertissement` says the
+ * check could not be recorded after it (the screen shows it, the step is not undone).
+ */
+export interface ResultatEtape {
+  avertissement?: string;
+}
+
+async function puisVerif(etape: 85 | 92, ligneId: string, lien: string, pilote: AiDriver): Promise<ResultatEtape> {
+  try {
+    await enregistrerVerif(etape, ligneId, lien, pilote);
+    return {};
+  } catch (e) {
+    const quoi = etape === 85 ? 'Fiche rédigée' : 'Terminé';
+    return { avertissement: quoi + ', vérification non enregistrée : ' + (e instanceof Error ? e.message : 'erreur inconnue') };
+  }
+}
+
+/**
+ * The ID produit WooCommerce behind a link, for step 84's live preview. Debounced so typing
+ * does not fire one lookup per key; cached a minute per link.
+ */
+export function useResolutionWoo(lien: string) {
+  const [attendu, setAttendu] = useState(normaliserLien(lien));
+  useEffect(() => {
+    const t = setTimeout(() => setAttendu(normaliserLien(lien)), 400);
+    return () => clearTimeout(t);
+  }, [lien]);
+  return useQuery({
+    queryKey: ['woo-produit', attendu],
+    enabled: attendu !== '',
+    staleTime: 60_000,
+    retry: false,
+    queryFn: () => wordpress.resolveProductId(attendu),
+  });
+}
+
+/**
+ * The ID to store for a link: the one WooCommerce gave (`verifie`), or `null` ("à retrouver")
+ * when it could not be asked. Throws the spec's refusal when no product sits behind the link,
+ * and on a link the lookup does not understand. Never invents a number.
+ */
+async function idPourLien(lien: string, wp: WordPressDriver): Promise<{ id: string | null; verifie: boolean }> {
+  const r: ResolutionWoo = await wp.resolveProductId(lien);
+  if (r.etat === 'introuvable') throw new Error(MESSAGE_INTROUVABLE);
+  if (r.etat === 'lien_invalide') throw new Error(r.message ?? MESSAGE_LIEN_INVALIDE);
+  return r.etat === 'trouve' ? { id: r.id, verifie: true } : { id: null, verifie: false };
+}
+
+/**
+ * Step 84 without React, exported for tests/ai-verif.test.ts. p_id_verifie is true only for an
+ * ID the lookup found (0736: the server stores any other ID non vérifié). Then the step 85
+ * check "auto-fires"; its failure never undoes the saved step.
+ */
+export async function redigerFiche(
+  { ligneId, lien }: { ligneId: string; lien: string },
+  wp: WordPressDriver = wordpress,
+  pilote: AiDriver = ai,
+): Promise<ResultatEtape> {
+  const propre = normaliserLien(lien);
+  const { id, verifie } = await idPourLien(propre, wp);
+  await appeler('k_fiche_redigee', { p_ligne_id: ligneId, p_lien_wp: propre, p_id_woo: id, p_id_verifie: verifie });
+  return puisVerif(85, ligneId, propre, pilote);
+}
+
+/** "Modifier le lien", exported for the tests. The ID is looked up again, never kept. */
+export async function modifierLien({ ligneId, lien }: { ligneId: string; lien: string }, wp: WordPressDriver = wordpress): Promise<void> {
+  const propre = normaliserLien(lien);
+  const { id, verifie } = await idPourLien(propre, wp);
+  await appeler('k_lien_modifier', { p_ligne_id: ligneId, p_lien_wp: propre, p_id_woo: id, p_id_verifie: verifie });
+}
+
+/** Step 91 then the step 92 check, exported for the tests; same rule as redigerFiche. */
+export async function terminerFiche({ ligneId, lien }: { ligneId: string; lien: string }, pilote: AiDriver = ai): Promise<ResultatEtape> {
+  await appeler('k_termine', { p_ligne_id: ligneId });
+  return puisVerif(92, ligneId, lien, pilote);
+}
+
+function useFicheAction<V extends { ligneId: string }, R = void>(action: (v: V) => Promise<R>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: action,
+    onSuccess: (_d, { ligneId }) => {
+      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
+      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
+      invaliderParcours(client);
+    },
+  });
+}
+
+/**
+ * Step 84. Looks the ID up through the WordPress driver (the CRM never writes to WordPress,
+ * PLAN.md section 6), refuses when WooCommerce says there is no product, saves the link with
+ * no ID when WooCommerce cannot be asked, then chains into the step 85 check so it
+ * "auto-fires" from the user's point of view. Resolves with `avertissement` when the step was
+ * saved but its check could not be recorded.
  */
 export function useFicheRedigee() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ ligneId, lien }: { ligneId: string; lien: string }) => {
-      const aujourdhui = await dateDuJour();
-      const idWoo = await wordpress.resolveProductId(lien);
-      if (!idWoo) throw new Error('Aucun produit WooCommerce trouvé pour ce lien');
-      await appeler('k_fiche_redigee', { p_ligne_id: ligneId, p_lien_wp: lien, p_id_woo: idWoo });
-      const rapport = await ai.verifierDescription(lien, aujourdhui);
-      await appeler('k_verif_ia', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
-    },
-    onSuccess: (_d, { ligneId }) => {
-      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
-      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
-      invaliderParcours(client);
-    },
-  });
+  return useFicheAction((v: { ligneId: string; lien: string }) => redigerFiche(v));
 }
 
-/** "Modifier le lien", until the page goes live. Not a `statut_fiche` transition. */
+/**
+ * "Modifier le lien", until the page goes live; after that only an edit link, replaced by the
+ * page's address (0736). The ID is looked up again, never kept.
+ */
 export function useLienModifier() {
-  return useFicheMutation((ligneId: string, lien: string, idWoo: string) =>
-    appeler('k_lien_modifier', { p_ligne_id: ligneId, p_lien_wp: lien, p_id_woo: idWoo }),
-  );
+  return useFicheAction((v: { ligneId: string; lien: string }) => modifierLien(v));
 }
 
-/** "Relancer la vérification": re-runs the same client-side AI check and persists it. */
-export function useRelancerVerif() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ ligneId, lien }: { ligneId: string; lien: string }) => {
-      const aujourdhui = await dateDuJour();
-      const rapport = await ai.verifierDescription(lien, aujourdhui);
-      await appeler('k_verif_ia', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
-    },
-    onSuccess: (_d, { ligneId }) => {
-      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
-      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
-      invaliderParcours(client);
-    },
+/**
+ * "Retrouver l'ID produit WooCommerce" (0736 k_id_woo_retrouve): the lookup for the saved
+ * link, at any status. Refused with the reason when WooCommerce cannot be asked yet.
+ */
+export function useRetrouverIdWoo() {
+  return useFicheAction(async ({ ligneId, lien }: { ligneId: string; lien: string }) => {
+    const r = await wordpress.resolveProductId(normaliserLien(lien));
+    if (r.etat === 'introuvable') throw new Error(MESSAGE_INTROUVABLE);
+    if (r.etat === 'lien_invalide') throw new Error(r.message ?? MESSAGE_LIEN_INVALIDE);
+    if (r.etat === 'non_relie') throw new Error('ID produit WooCommerce non retrouvé : ' + r.raison);
+    await appeler('k_id_woo_retrouve', { p_ligne_id: ligneId, p_id_woo: r.id });
   });
+}
+
+/** "Relancer la vérification": runs the step 85 check again and records it. */
+export function useRelancerVerif() {
+  return useFicheAction(({ ligneId, lien }: { ligneId: string; lien: string }) => enregistrerVerif(85, ligneId, lien));
 }
 
 /** Step 86. */
@@ -335,40 +459,15 @@ export function useEnLigne() {
 
 /**
  * Step 91, chained into the second AI check (92) the same way `useFicheRedigee` chains into
- * the first: the click reads as one action, the network stays client side.
+ * the first: the click reads as one action. Same `avertissement` as useFicheRedigee.
  */
 export function useTermine() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ ligneId, lien }: { ligneId: string; lien: string }) => {
-      const aujourdhui = await dateDuJour();
-      await appeler('k_termine', { p_ligne_id: ligneId });
-      const rapport = await ai.controleFinal(lien, aujourdhui);
-      await appeler('k_controle2', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
-    },
-    onSuccess: (_d, { ligneId }) => {
-      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
-      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
-      invaliderParcours(client);
-    },
-  });
+  return useFicheAction((v: { ligneId: string; lien: string }) => terminerFiche(v));
 }
 
 /** "Relancer le contrôle". */
 export function useRelancerControle() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ ligneId, lien }: { ligneId: string; lien: string }) => {
-      const aujourdhui = await dateDuJour();
-      const rapport = await ai.controleFinal(lien, aujourdhui);
-      await appeler('k_controle2', { p_ligne_id: ligneId, p_points: rapport.points, p_date: rapport.date });
-    },
-    onSuccess: (_d, { ligneId }) => {
-      void client.invalidateQueries({ queryKey: CLE_FICHES_PRODUIT });
-      void client.invalidateQueries({ queryKey: [...CLE_FICHES_PRODUIT, ligneId] });
-      invaliderParcours(client);
-    },
-  });
+  return useFicheAction(({ ligneId, lien }: { ligneId: string; lien: string }) => enregistrerVerif(92, ligneId, lien));
 }
 
 /** "Corriger cette étape" on Nom validé / Fiche rédigée / Photos OK. */

@@ -16,6 +16,7 @@ import {
 } from '@/hooks/reception';
 import type { Ligne, Reception } from '@/hooks/reception';
 import { etapeH, sachetsTxt } from '@/domain/verdict';
+import { transporteurAffiche } from '@/domain/delais';
 import type { LigneEtape } from '@/domain/verdict';
 import { analyseFaite, colisAttendu, comparerLignesG, echOK } from './regles';
 import { FicheColis } from './Receptions';
@@ -134,7 +135,7 @@ function ReceptionOuverte({ recId, embedded }: { recId: string } & ScreenProps) 
             <b>{f?.nom ?? c.fournisseur_lu ?? ''}</b>
           </KvLigne>
           <KvLigne k="Date réception">{fmtDate(r.date_reception)}</KvLigne>
-          <KvLigne k="Transporteur">{r.transporteur || ''}</KvLigne>
+          <KvLigne k="Transporteur">{transporteurAffiche(r)}</KvLigne>
           <KvLigne k="Colis abîmé">
             {r.colis_abime ? (
               <>

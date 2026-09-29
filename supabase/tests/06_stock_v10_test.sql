@@ -103,6 +103,15 @@ create function pg_temp.st(p_ref text) returns public.v_stock language sql as $$
   select * from public.v_stock where ref_cbdoo = p_ref
 $$;
 
+-- Bag n of the two printed lines. 0738: j_imprimer numbers bags from the S- counter, so the
+-- ID is read back instead of assumed (it was batch || '-' || n before).
+create function pg_temp.t10(p_n integer) returns text language sql as $$
+  select id from public.sachet where ligne_id = 'c0000000-0000-4000-8000-000000000001' and n = p_n
+$$;
+create function pg_temp.t11(p_n integer) returns text language sql as $$
+  select id from public.sachet where ligne_id = 'c0000000-0000-4000-8000-000000000002' and n = p_n
+$$;
+
 select no_plan();
 
 -- The simulated clock, a week after the seed's demo date.
@@ -254,7 +263,7 @@ select is((select count(*)::int || ' x ' || min(poids_g) || ' = ' || sum(poids_g
   '40 x 250 = 10000', 'col 2: 40 bags of 250 g, all at the box');
 
 -- Column 3: 4 bags brought to the local warehouse, no row.
-select pg_temp.faire('LUMECAV', format('public.m_scan_local(%L)', 'T10-' || i)) from generate_series(37, 40) i;
+select pg_temp.faire('LUMECAV', format('public.m_scan_local(%L)', pg_temp.t10(i))) from generate_series(37, 40) i;
 select is((select count(*)::int from public.mouvement where ref_cbdoo = 'ZZ AMNESIA HAZE'), 1,
   'col 2 and 3: labels and box to local scans write nothing');
 select is((select nb_local || ' local, ' || nb_box || ' box, ' || physique_g || ' g' from public.v_stock
@@ -278,18 +287,18 @@ select is((select source || '/' || forme || '/' || auteur::text from public.mouv
   'Site/big bud/Automatique', 'col 4: Vente, source Site');
 
 -- Columns 6 and 7: 3 bags emptied (Non, Non, Oui), small 20 g, trim 5 g.
-select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T10-37')$$);
-select pg_temp.faire('LUMECAV', $$public.m_repondre_non('T10-37')$$);
-select is(split_part(pg_temp.essai('LUMECAV', $$select public.m_repondre_non('T10-37')$$), ':', 1), 'P0002',
+select pg_temp.faire('LUMECAV', format('public.m_scan_vide(%L)', pg_temp.t10(37)));
+select pg_temp.faire('LUMECAV', format('public.m_repondre_non(%L)', pg_temp.t10(37)));
+select is(split_part(pg_temp.essai('LUMECAV', format('select public.m_repondre_non(%L)', pg_temp.t10(37))), ':', 1), 'P0002',
   'H1: a second answer on the same bag is refused (Non twice)');
-select is((select count(*)::int from public.fin_de_sachet where sachet_id = 'T10-37'), 1, 'H1: one answer recorded');
-select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T10-38')$$);
-select pg_temp.faire('LUMECAV', $$public.m_repondre_non('T10-38')$$);
+select is((select count(*)::int from public.fin_de_sachet where sachet_id = pg_temp.t10(37)), 1, 'H1: one answer recorded');
+select pg_temp.faire('LUMECAV', format('public.m_scan_vide(%L)', pg_temp.t10(38)));
+select pg_temp.faire('LUMECAV', format('public.m_repondre_non(%L)', pg_temp.t10(38)));
 select is((select count(*)::int from public.mouvement where ref_cbdoo = 'ZZ AMNESIA HAZE' and source = 'Scan'), 0,
   'col 6: Non writes no row');
-select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T10-39')$$);
-select pg_temp.faire('LUMECAV', $$public.m_repondre_oui('T10-39', 20, 5)$$);
-select is(split_part(pg_temp.essai('LUMECAV', $$select public.m_repondre_oui('T10-39', 20, 5)$$), ':', 1), 'P0002',
+select pg_temp.faire('LUMECAV', format('public.m_scan_vide(%L)', pg_temp.t10(39)));
+select pg_temp.faire('LUMECAV', format('public.m_repondre_oui(%L, 20, 5)', pg_temp.t10(39)));
+select is(split_part(pg_temp.essai('LUMECAV', format('select public.m_repondre_oui(%L, 20, 5)', pg_temp.t10(39))), ':', 1), 'P0002',
   'H1: a second Oui on the same bag is refused');
 select is((select count(*)::int from public.mouvement where ref_cbdoo = 'ZZ AMNESIA HAZE' and source = 'Scan'), 3,
   'H1: Small bud and Trim written once');
@@ -307,7 +316,7 @@ select is((select array_agg(type || ' ' || quantite_g || ' ' || forme order by n
   array['Fin de sachet -30 big bud', 'Small bud 20 small bud', 'Trim 5 trim'],
   'col 7: Fin de sachet -30, Small bud +20, Trim +5');
 select is((select attendu_g || ' ' || ecart_g || ' ' || demarrage || ' ' || sachets from public.fin_de_sachet
-            where sachet_id = 'T10-39' and reponse = 'Oui'),
+            where sachet_id = pg_temp.t10(39) and reponse = 'Oui'),
   '30 5 true 3', 'col 7: Attendu 30, Écart 5 marked démarrage, 3 bags');
 select is((select commentaire from public.mouvement where ref_cbdoo = 'ZZ AMNESIA HAZE' and type = 'Fin de sachet'),
   'premier Oui après J0, écart de démarrage', 'col 7: the écart is on the Fin de sachet row');
@@ -412,16 +421,16 @@ create temp table avant_oui as
 -- 0729: a newer small bud bag of the variety (labelled at J0 by the tool) takes the Oui's grams.
 insert into public.sachet (id, ligne_id, batch, n, total, poids_g, ref_cbdoo, qr, imprime_le, lieu, special)
 values ('S-T4000', null, null, null, null, 0, 'ZZ AMNESIA HAZE', 'S-T4000', '2026-09-20', 'En stock local', 'smallbud');
-select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T10-40')$$);
-select pg_temp.faire('LUMECAV', $$public.m_repondre_oui('T10-40', 10, 2)$$);
+select pg_temp.faire('LUMECAV', format('public.m_scan_vide(%L)', pg_temp.t10(40)));
+select pg_temp.faire('LUMECAV', format('public.m_repondre_oui(%L, 10, 2)', pg_temp.t10(40)));
 select is((select poids_g from public.sachet where id = 'S-T4000'), 10, 'the Oui fills the latest labelled small bud bag');
 -- F3: another variety's bag is answered in between; the correction is per variety.
-select pg_temp.faire('LUMECAV', $$public.m_scan_local('T11-1')$$);
-select pg_temp.faire('LUMECAV', $$public.m_scan_vide('T11-1')$$);
-select pg_temp.faire('LUMECAV', $$public.m_repondre_non('T11-1')$$);
-create temp table oui as select mouvements from public.fin_de_sachet where sachet_id = 'T10-40' and reponse = 'Oui';
-select is((select cardinality(mouvements) from oui), 3, 'Oui on T10-40: three rows written');
-select is(pg_temp.essai('LUMECAV', $$select public.m_corriger_dernier_oui('T10-40')$$), 'ok',
+select pg_temp.faire('LUMECAV', format('public.m_scan_local(%L)', pg_temp.t11(1)));
+select pg_temp.faire('LUMECAV', format('public.m_scan_vide(%L)', pg_temp.t11(1)));
+select pg_temp.faire('LUMECAV', format('public.m_repondre_non(%L)', pg_temp.t11(1)));
+create temp table oui as select mouvements from public.fin_de_sachet where sachet_id = pg_temp.t10(40) and reponse = 'Oui';
+select is((select cardinality(mouvements) from oui), 3, 'Oui on bag 40 of T10: three rows written');
+select is(pg_temp.essai('LUMECAV', format('select public.m_corriger_dernier_oui(%L)', pg_temp.t10(40))), 'ok',
   'F3: the Oui is corrected although another variety''s bag was answered since');
 select is((select count(*)::int from public.mouvement where inverse_de in (select unnest(mouvements) from oui)), 3,
   'Corriger: one inverse row per row of the Oui');
@@ -430,10 +439,11 @@ select is((select count(*)::int from public.mouvement where n in (select unnest(
 select is((select row(r.dernier_oui_seq, r.dernier_oui_le, r.dernier_oui_j0)::text from public.reference r where r.ref_cbdoo = 'ZZ AMNESIA HAZE'),
   (select row(dernier_oui_seq, dernier_oui_le, dernier_oui_j0)::text from avant_oui), 'Corriger: the previous dernier Oui is restored');
 select is((pg_temp.st('ZZ AMNESIA HAZE')).theorique_g, (select theorique from avant_oui), 'Corriger: théorique back to before the Oui');
-select is((select count(*)::int from public.fin_de_sachet where sachet_id = 'T10-40'), 0, 'Corriger: the answer is taken back');
-select is((select lieu from public.sachet where id = 'T10-40'), 'Vide', 'Corriger: the bag stays Vide, the question is asked again');
-select is((select array_agg(id || ':' || (ferme_oui is not null) order by id) from public.sachet where id in ('T10-37', 'T10-38', 'T10-39', 'T10-40')),
-  array['T10-37:true', 'T10-38:true', 'T10-39:true', 'T10-40:false'],
+select is((select count(*)::int from public.fin_de_sachet where sachet_id = pg_temp.t10(40)), 0, 'Corriger: the answer is taken back');
+select is((select lieu from public.sachet where id = pg_temp.t10(40)), 'Vide', 'Corriger: the bag stays Vide, the question is asked again');
+select is((select array_agg(n || ':' || (ferme_oui is not null) order by n) from public.sachet
+            where ligne_id = 'c0000000-0000-4000-8000-000000000001' and n between 37 and 40),
+  array['37:true', '38:true', '39:true', '40:false'],
   'Corriger: only the bags this Oui closed reopen, not the earlier Oui''s of the same day');
 select is((select array_agg(id || ':' || poids_g order by id) from public.sachet where id in ('S-T4000', 'ZZ AMNESIA HAZE-SM')),
   array['S-T4000:0', 'ZZ AMNESIA HAZE-SM:20'], 'Corriger: the grams leave the bag the Oui filled, not the other small bud bag');
@@ -680,10 +690,10 @@ select is(split_part(pg_temp.essai('Karol', $$select public.l_id_woo('ZZ RESTE',
   'l_id_woo refuses an ID a Box produit carries');
 
 -- F11: the date a bag came local, and its undo.
-select pg_temp.faire('LUMECAV', $$public.m_scan_local('T11-2')$$);
-select is((select lieu || ' ' || local_le from public.sachet where id = 'T11-2'), 'En stock local 2026-09-20', 'F11: local_le set');
+select pg_temp.faire('LUMECAV', format('public.m_scan_local(%L)', pg_temp.t11(2)));
+select is((select lieu || ' ' || local_le from public.sachet where id = pg_temp.t11(2)), 'En stock local 2026-09-20', 'F11: local_le set');
 select pg_temp.faire('LUMECAV', 'public.retour()');
-select is((select lieu || ' ' || coalesce(local_le::text, '-') from public.sachet where id = 'T11-2'), 'Au box -',
+select is((select lieu || ' ' || coalesce(local_le::text, '-') from public.sachet where id = pg_temp.t11(2)), 'Au box -',
   'F11: Retour clears local_le');
 
 -- ===========================================================================================

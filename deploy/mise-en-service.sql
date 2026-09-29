@@ -21,17 +21,21 @@
 -- a client that carries on after an error has nothing left to write. A client that sends
 -- the whole file as one query cannot parse the \set line and runs none of it.
 --
--- Table classification (evidence: supabase/seed.sql and migrations 0002 to 0720):
+-- Table classification (evidence: supabase/seed.sql and migrations 0002 to 0743):
 --   purged   public.action_log, avoir, box_composition, box_produit, commande, echantillon,
 --            fiche_produit, fin_de_sachet, fournisseur, instruction_expedition, journal,
 --            ligne, mouvement, mouvement_v58, nom_propose, notification, plan_box, reception,
 --            reception_seq, reference, retour_attendu, retour_client, sachet, tache,
 --            vente_exportee, vente_v58 (0725 renamed mouvement and vente to *_v58 and added
---            the stock pipeline v10 tables)
+--            the stock pipeline v10 tables), app.slack_fil (0730: Slack threads of demo lines)
 --   reset    public._compteur: commande_<year> rows deleted (next_cmd_id re-creates them
---            at 1), fournisseur set to 0 (next id f1), batch left as it is (see below)
---   kept     public.profil, public.acces, app.horloge (updated), and every table outside
---            public and app (auth, storage, lumecav_deploy, cron, realtime, vault, net, ...)
+--            at 1), fournisseur set to 0 (next id f1), batch and sachet (0738, the S- bag
+--            IDs) left as they are (see below)
+--   kept     public.profil, public.acces, app.horloge (updated), the configuration of wave 14
+--            (app.slack_reglage, slack_canal, slack_membre from 0730, app.webhook_ventes_jeton
+--            from 0736), account and server state (app.mdp_a_changer from 0740, app.veille
+--            from 0741), and every table outside public and app (auth, storage,
+--            lumecav_deploy, cron, realtime, vault, net, ...)
 --
 -- TRUNCATE rather than DELETE: every public table has FORCE ROW LEVEL SECURITY, so a
 -- DELETE by a role that does not bypass RLS would silently remove nothing. TRUNCATE is not
@@ -117,6 +121,7 @@ select
                                   ',' order by a.ecran, a.role), ''))
      from public.acces a)              as h_acces,
   (select valeur from public._compteur where cle = 'batch') as batch,
+  (select valeur from public._compteur where cle = 'sachet') as sachet,
   (select aujourd_hui from app.horloge) as ancienne_date,
   -- Every non-internal trigger in public and app, with its enabled flag.
   (select md5(coalesce(string_agg(t.tgrelid::regclass::text || '|' || t.tgname || '|' || t.tgenabled::text,
@@ -176,7 +181,8 @@ begin
     public.sachet,
     public.tache,
     public.vente_exportee,
-    public.vente_v58
+    public.vente_v58,
+    app.slack_fil
   restart identity;
   perform set_config('app.purge', '', true);
 
@@ -186,6 +192,7 @@ begin
   -- id f1). batch is deliberately left alone: a batch number is printed on the physical
   -- bags, and restarting at 1 could reissue a number real stock already carries. To
   -- restart it anyway, add: update public._compteur set valeur = 0 where cle = 'batch';
+  -- sachet (0738) is left alone for the same reason: its S- numbers are on the bag labels.
   delete from public._compteur where cle like 'commande\_%';
   insert into public._compteur (cle, valeur) values ('fournisseur', 0)
     on conflict (cle) do update set valeur = 0;
@@ -235,7 +242,9 @@ begin
        and c.relkind in ('r', 'p')
        and (n.nspname, c.relname) not in (
              ('public', 'profil'), ('public', 'acces'), ('public', '_compteur'),
-             ('public', 'journal'), ('app', 'horloge'))
+             ('public', 'journal'), ('app', 'horloge'),
+             ('app', 'slack_reglage'), ('app', 'slack_canal'), ('app', 'slack_membre'),
+             ('app', 'webhook_ventes_jeton'), ('app', 'mdp_a_changer'), ('app', 'veille'))
      order by 1, 2
   loop
     execute format('select count(*) from %I.%I', r.nspname, r.relname) into v_n;
@@ -259,9 +268,9 @@ begin
     raise exception 'mise-en-service: public.action_log_id_seq was not restarted';
   end if;
 
-  -- Counters: no order counter left, suppliers from f1, batch untouched, nothing else.
+  -- Counters: no order counter left, suppliers from f1, batch and sachet untouched, nothing else.
   select string_agg(cle, ', ' order by cle) into v_t
-    from public._compteur where cle not in ('batch', 'fournisseur');
+    from public._compteur where cle not in ('batch', 'fournisseur', 'sachet');
   if v_t is not null then
     raise exception 'mise-en-service: unexpected counter(s) left in public._compteur: %', v_t;
   end if;
@@ -271,6 +280,10 @@ begin
   select valeur into v_b from public._compteur where cle = 'batch';
   if v_b is distinct from m.batch then
     raise exception 'mise-en-service: counter batch changed (% before, % after)', m.batch, v_b;
+  end if;
+  select valeur into v_b from public._compteur where cle = 'sachet';
+  if v_b is distinct from m.sachet then
+    raise exception 'mise-en-service: counter sachet changed (% before, % after)', m.sachet, v_b;
   end if;
 
   -- What had to survive, survived, unchanged.

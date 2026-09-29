@@ -1191,7 +1191,8 @@ export function correctionPour(x: Etape, ctx: ContexteParcours): Correction | nu
         : null;
     case 'fiche': {
       if (!l || !f) return null;
-      if (x.etape.endsWith('Nom validé') && f.statut === 'Nom validé')
+      // Not on a closed order: it may have closed on this very name (0733 refuses it too).
+      if (x.etape.endsWith('Nom validé') && f.statut === 'Nom validé' && c.statut !== 'Clôturée')
         return {
           act: 'k_corriger_fiche',
           args: { p_ligne_id: l.id, p_cible: 'Caractéristiques remplies' },
@@ -1407,8 +1408,10 @@ export function redige(
       ligneId: x.l ? x.l.id : null,
       receptionId: x.r ? x.r.id : null,
       correction: ctx ? correctionPour(x, ctx) : null,
-      livraisonAttendue: ctx ? ctx.commande.livraison_attendue : null,
-      tracking: ctx ? ctx.commande.tracking : null,
+      // Only on the parcel step that prints them: every other step a role may act on would
+      // otherwise hand Gauthier the order's delivery date and tracking (wave 14, P3-4).
+      livraisonAttendue: ctx && x.kind === 'colis_attente' ? ctx.commande.livraison_attendue : null,
+      tracking: ctx && x.kind === 'colis_attente' ? ctx.commande.tracking : null,
     };
   });
 }

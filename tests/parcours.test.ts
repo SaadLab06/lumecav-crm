@@ -497,6 +497,40 @@ describe('redige, la vue restreinte', () => {
     }
   });
 
+  it("ne donne la livraison attendue et le tracking qu'à l'étape du colis attendu (P3-4)", () => {
+    // Gauthier's own sheet steps are unredacted; before wave 14 they carried the order's
+    // expected delivery date and tracking number, which only the colis_attente panel prints.
+    const envoi = { livraison_attendue: '2026-09-09', tracking: 'XT-123' };
+    const l = ligne({
+      id: 'l-lemon',
+      ref_fournisseur: 'Lemon Haze',
+      nouveau: 'oui',
+      presence: 'présent',
+      analyse: 'Manquante',
+      pret_a_produire: 'Prêt à produire',
+      controle_le: '2026-09-11',
+      ref_cbdoo: 'LEM-144',
+    });
+    const sv = faire(commande({ statut: 'Réception en cours', ...envoi }), [l], [reception()], {
+      'l-lemon': fiche({ ligne_id: 'l-lemon' }),
+    });
+    for (const role of ['Gauthier', 'Lukasz']) {
+      const siennes = redige(sv.etapes, role, sv.ctx).filter((x) => !x.externe && x.kind !== 'colis_attente');
+      expect(siennes.length, role).toBeGreaterThan(0);
+      for (const x of siennes) {
+        expect(x.livraisonAttendue, role + ' ' + x.etape).toBeNull();
+        expect(x.tracking, role + ' ' + x.etape).toBeNull();
+      }
+    }
+
+    // The parcel step itself still carries both, for LUMECAV who acts on it.
+    const attendu = faire(commande({ statut: 'Expédié', date_paiement: '2026-09-05', expedie_le: '2026-09-06', ...envoi }));
+    const colis = redige(attendu.etapes, 'LUMECAV', attendu.ctx).find((x) => x.kind === 'colis_attente');
+    expect(colis?.externe).toBe(false);
+    expect(colis?.livraisonAttendue).toBe('2026-09-09');
+    expect(colis?.tracking).toBe('XT-123');
+  });
+
   it('estExterne ne vise que LUMECAV et Gauthier', () => {
     const sv = scene();
     const paiement = parEtape(sv, 'Payée');
@@ -638,6 +672,31 @@ describe('correctionPour', () => {
       args: { p_ligne_id: 'l-lemon', p_cible: 'Caractéristiques remplies' },
       qui: ['Gauthier', 'Lukasz'],
     });
+  });
+
+  it('fiche / Nom validé : rien sur une commande clôturée, comme le refus de 0733', () => {
+    // The order may have closed on this very name (step 80); the server refuses the
+    // correction with "Commande clôturée : correction impossible", so the Parcours does not
+    // offer it. The two other sheet corrections touch nothing step 80 reads.
+    const l = ligne({
+      id: 'l-lemon',
+      ref_fournisseur: 'Lemon Haze',
+      nouveau: 'oui',
+      presence: 'présent',
+      analyse: 'Manquante',
+      pret_a_produire: 'Prêt à produire',
+      controle_le: '2026-09-11',
+      ref_cbdoo: 'LEM-144',
+    });
+    const cloturee = (f: Partial<FicheRow>) =>
+      faire(commande({ statut: 'Clôturée', date_cloture: '2026-09-13' }), [l], [reception()], {
+        'l-lemon': fiche({ ligne_id: 'l-lemon', ...f }),
+      });
+
+    const nom = cloturee({ statut: 'Nom validé' });
+    expect(correctionPour(parEtape(nom, '[Lemon Haze] Nom validé'), nom.ctx)).toBeNull();
+    const redigee = cloturee({ statut: 'Fiche rédigée' });
+    expect(correctionPour(parEtape(redigee, '[Lemon Haze] Fiche rédigée'), redigee.ctx)?.act).toBe('k_corriger_fiche');
   });
 
   it('fiche / Fiche rédigée : k_corriger_fiche vers Nom validé', () => {

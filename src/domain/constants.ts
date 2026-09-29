@@ -215,6 +215,37 @@ export const JOURS_BOX = [1, 4] as const;
 /** Days between two automatic reminders on a late order, spec step 24. */
 export const SEUIL_RETARD = 2;
 
+/* ---------- reminders and waiting times, steps 24, 25, 29, 35, 93 ---------- */
+
+/**
+ * Step 35: a line "colis attendu" turns orange once it has waited more than this many days
+ * for its next parcel (day 15 on). No message and never an automatic `Pas reçu`: Lukasz
+ * decides. Owner default of 2026-09-28 ("orange after 14 days"), the spec sets no deadline.
+ */
+export const SEUIL_COLIS_ATTENDU_JOURS = 14;
+
+/**
+ * Step 93, "Personne relancée selon le statut" (Saad lane, column 93): who the daily
+ * reminder names for a product sheet stuck in each status. `Terminé` is never reminded.
+ * `app.job_relances()` (migration 0732) holds the same table in SQL.
+ */
+export const RELANCE_FICHE: Readonly<Record<StatutFiche, Role | null>> = {
+  'Caractéristiques remplies': 'Gauthier',
+  'Nom validé': 'Gauthier',
+  'Fiche rédigée': 'Karol',
+  'Photos OK': 'Karol',
+  'En ligne': 'Karol',
+  Terminé: null,
+};
+
+/**
+ * Step 29, "Liste des transporteurs": the carriers the label reading recognises.
+ * CHRONOPOST, COLISSIMO and GLS are Lukasz's list of 18/09; DPD, UPS, DHL and MONDIAL RELAY
+ * are the owner default of 2026-09-28. The n8n label schema must list the same values.
+ */
+export const TRANSPORTEURS = ['CHRONOPOST', 'COLISSIMO', 'GLS', 'DPD', 'UPS', 'DHL', 'MONDIAL RELAY'] as const;
+export type Transporteur = (typeof TRANSPORTEURS)[number];
+
 /* ---------- access matrix ---------- */
 
 /** Screens listed in the screen S matrix, in the mockup's order. Port of `ECRANS`. */

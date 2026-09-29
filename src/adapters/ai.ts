@@ -1,5 +1,7 @@
 import { FICHIERS, PHOTOS_ETIQ } from '@/domain/constants';
 import type { FichierSimule, PhotoEtiquetteSimulee } from '@/domain/constants';
+import { transporteurReconnu } from '@/domain/delais';
+import { RAISON_INDISPONIBLE, RAISON_NON_CONFIGUREE } from '@/domain/verifIa';
 
 /**
  * The five AI reads the spec asks for: steps 3 and 4 (quote), 21 (invoice), 29 (parcel
@@ -8,20 +10,40 @@ import type { FichierSimule, PhotoEtiquetteSimulee } from '@/domain/constants';
  * The local driver returns the mockup's canned `FICHIERS` and `PHOTOS_ETIQ` catalogues, so
  * every demo flow runs end to end with no API key and no network. The two check methods
  * reproduce the mockup's own trigger: a WordPress link containing "brouillon" comes back
- * with points to fix, anything else comes back clean.
+ * with points to fix, anything else comes back clean. Those canned answers are `verifie`
+ * only because the simulated clock accepts them: on the real clock migration 0737 refuses a
+ * verified report from anyone but the server (gap P1-2, wave 14).
  *
  * The n8n driver (`VITE_AI_DRIVER=n8n`) reads real files for steps 3, 4, 21 and 29: the file
  * goes base64 to the Edge Function `lire-document`, which checks the caller and forwards it
- * to the n8n workflow (Mistral OCR). It keeps the fixtures driver's ref-based methods and the
- * two page checks (85, 92), which have no real service yet. `reel` tells a screen which
- * control to show.
+ * to the n8n workflow (Mistral OCR). It keeps the fixtures driver's ref-based methods. The two
+ * page checks (85, 92) go to the Edge Function `verifier-fiche`, which checks the caller, asks
+ * the n8n workflow `verification-fiche` when it is configured, and stores the report itself
+ * with the service key: verified only on a well formed answer, "non vérifié" with the reason
+ * otherwise (switched off, not configured, page not published, service down). `reel` tells a
+ * screen which control to show.
  */
 
-/** `{ points, date, relance? }`, the shape the mockup stores in `verifIA` and `controle2`. */
+/**
+ * `{ points, date, relance? }`, the shape the mockup stores in `verifIA` and `controle2`, plus
+ * what 0737 added: `verifie` (only a verified report can be OK or list points), `raison` when
+ * it is not, `nonVerifies` for the sub-checks the service could not make, and `ecrit` when the
+ * server already stored it (the hook then posts nothing).
+ */
 export interface RapportIA {
   points: string[];
-  date: string;
+  date?: string;
   relance?: boolean;
+  verifie: boolean;
+  raison?: string;
+  nonVerifies?: string[];
+  ecrit?: boolean;
+}
+
+/** What a page check needs: the sheet (verifier-fiche reads the rest itself) and its link. */
+export interface DemandeVerif {
+  ligneId: string;
+  lien: string;
 }
 
 /** The three documents the n8n workflow reads. */
@@ -46,10 +68,10 @@ export interface AiDriver {
   lireFacture(ref: string): Promise<FichierSimule | null>;
   /** Step 29. Reads a parcel label: sender and carrier, or unreadable. */
   lireEtiquette(ref: string): Promise<PhotoEtiquetteSimulee | null>;
-  /** Step 85. Checks the written product page against the characteristics. */
-  verifierDescription(lienWP: string, date: string): Promise<RapportIA>;
-  /** Step 92. Second pass once the page is live. */
-  controleFinal(lienWP: string, date: string): Promise<RapportIA>;
+  /** Step 85. Checks the written product page against the characteristics. Never throws. */
+  verifierDescription(demande: DemandeVerif): Promise<RapportIA>;
+  /** Step 92. Second pass once the page is live. Never throws. */
+  controleFinal(demande: DemandeVerif): Promise<RapportIA>;
 }
 
 export class FixturesAiDriver implements AiDriver {
@@ -75,18 +97,18 @@ export class FixturesAiDriver implements AiDriver {
     return Promise.resolve(PHOTOS_ETIQ[ref] ?? null);
   }
 
-  verifierDescription(lienWP: string, date: string): Promise<RapportIA> {
-    const points = /brouillon/i.test(lienWP)
+  verifierDescription({ lien }: DemandeVerif): Promise<RapportIA> {
+    const points = /brouillon/i.test(lien)
       ? ['orthographe : 2 fautes', 'allégation santé : « apaise »']
       : [];
-    return Promise.resolve({ points, date });
+    return Promise.resolve({ points, verifie: true });
   }
 
-  controleFinal(lienWP: string, date: string): Promise<RapportIA> {
-    const points = /brouillon/i.test(lienWP)
+  controleFinal({ lien }: DemandeVerif): Promise<RapportIA> {
+    const points = /brouillon/i.test(lien)
       ? ['prix 10 g différent des prix validés', 'produit absent du carrousel']
       : [];
-    return Promise.resolve({ points, date });
+    return Promise.resolve({ points, verifie: true });
   }
 }
 
@@ -185,7 +207,10 @@ export function interpreterEtiquette(nom: string, brut: unknown): PhotoEtiquette
   const r = (brut ?? {}) as Record<string, unknown>;
   const exp = texte(r.exp);
   if (typeof r.erreur === 'string' || r.illisible === true || !exp) return { nom, illisible: true };
-  return { nom, exp, transp: texte(r.transp) };
+  // Only a carrier reception_transporteur_check accepts (0732): any other value, AUTRE
+  // included, would make the whole label read fail on the constraint. The screen then says
+  // "non reconnu".
+  return { nom, exp, transp: transporteurReconnu(texte(r.transp)) ?? undefined };
 }
 
 /**
@@ -206,6 +231,43 @@ export function reponseLecture(statut: number | null, corps: unknown): unknown {
   }
   const detail = texte(r.detail) ?? texte(r.message) ?? (statut === null ? 'injoignable' : 'HTTP ' + statut);
   throw new Error('Service de lecture indisponible (' + detail + '). Réessayer plus tard.');
+}
+
+const chaines = (x: unknown): string[] | null =>
+  Array.isArray(x) && x.every((p) => typeof p === 'string') ? (x as string[]) : null;
+
+/**
+ * verifier-fiche's answer (HTTP status or null when the function was unreachable, parsed
+ * body) to a report. Never throws: a check that could not run is recorded, never skipped.
+ *
+ * Only a 2xx `{ ecrit: true, rapport }` means the function stored the report; the hook then
+ * posts nothing. `verifie` is true only when the stored report says so AND its points are a
+ * list of strings. Anything else is "non vérifié" for the hook to record: 503 (the function
+ * has no service key) as "non configurée", any other status, a network failure or a malformed
+ * body as "service de vérification indisponible".
+ */
+export function interpreterVerification(statut: number | null, corps: unknown): RapportIA {
+  const r = (corps && typeof corps === 'object' ? corps : {}) as Record<string, unknown>;
+  const ok = statut !== null && statut >= 200 && statut < 300;
+  if (ok && r.ecrit === true && r.rapport && typeof r.rapport === 'object') {
+    const rapport = r.rapport as Record<string, unknown>;
+    const points = chaines(rapport.points);
+    const verifie = rapport.verifie === true && points !== null;
+    return {
+      points: verifie ? (points ?? []) : [],
+      date: texte(rapport.date),
+      verifie,
+      raison: verifie ? undefined : (texte(rapport.raison) ?? RAISON_INDISPONIBLE),
+      nonVerifies: verifie ? (chaines(rapport.non_verifies) ?? undefined) : undefined,
+      ecrit: true,
+    };
+  }
+  return {
+    points: [],
+    verifie: false,
+    raison: statut === 503 ? RAISON_NON_CONFIGUREE : RAISON_INDISPONIBLE,
+    ecrit: false,
+  };
 }
 
 export class N8nAiDriver extends FixturesAiDriver {
@@ -236,6 +298,31 @@ export class N8nAiDriver extends FixturesAiDriver {
   override async lireEtiquetteFichier(fichier: File): Promise<PhotoEtiquetteSimulee> {
     return interpreterEtiquette(fichier.name, await this.appeler('etiquette', fichier));
   }
+
+  /** Steps 85 and 92 through verifier-fiche, which stores the report itself. */
+  private async verifier(etape: 85 | 92, { ligneId }: DemandeVerif): Promise<RapportIA> {
+    try {
+      const { supabase } = await import('@/lib/supabase');
+      const { data, error, response } = await supabase.functions.invoke('verifier-fiche', {
+        body: { ligne_id: ligneId, etape },
+      });
+      if (!error) return interpreterVerification(response?.status ?? 200, data);
+      const contexte = (error as { context?: unknown }).context;
+      const http = contexte instanceof Response ? contexte : null;
+      const corps: unknown = http ? await http.clone().json().catch(() => null) : null;
+      return interpreterVerification(http ? http.status : null, corps);
+    } catch {
+      return interpreterVerification(null, null);
+    }
+  }
+
+  override verifierDescription(demande: DemandeVerif): Promise<RapportIA> {
+    return this.verifier(85, demande);
+  }
+
+  override controleFinal(demande: DemandeVerif): Promise<RapportIA> {
+    return this.verifier(92, demande);
+  }
 }
 
 const DRIVERS: Record<string, () => AiDriver> = {
@@ -243,7 +330,7 @@ const DRIVERS: Record<string, () => AiDriver> = {
   n8n: () => new N8nAiDriver(),
 };
 
-/** `VITE_AI_DRIVER=fixtures` (canned catalogues) or `n8n` (real files, steps 3, 4, 21, 29). */
+/** `VITE_AI_DRIVER=fixtures` (canned catalogues) or `n8n` (real files for 3, 4, 21, 29, page checks 85, 92). */
 export function aiDriver(): AiDriver {
   const nom = String(import.meta.env.VITE_AI_DRIVER ?? 'fixtures');
   const fabrique = DRIVERS[nom];

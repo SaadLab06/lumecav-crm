@@ -2,6 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { queryClient } from '@/lib/queryClient';
 import type { Tables } from '@/lib/types.generated';
+import { toast } from '@/components/toastStore';
+import { exigerLigneTouchee, messageErreur } from '@/domain/messages';
+import { raisonsNonCloture } from '@/domain/verdict';
+import type { LignePourCloture, RaisonNonCloture, ReceptionPourCloture } from '@/domain/verdict';
 import { invaliderParcours } from './transverse';
 import { declencherStepUp } from './mfa';
 
@@ -95,7 +99,8 @@ export function useFicheCommande(cmdId: string | undefined) {
         await Promise.all([
           supabase.from('commande_lisible').select('*').eq('id', cmdId!).returns<Commande[]>().single(),
           supabase.from('ligne_lisible').select('*').eq('cmd_id', cmdId!).order('created_at').returns<Ligne[]>(),
-          supabase.from('avoir_lisible').select('*').eq('cmd_id', cmdId!).order('created_at').returns<Avoir[]>(),
+          // `id` breaks ties: created_at is null outside screen A since 0742 (LUMECAV reads C).
+          supabase.from('avoir_lisible').select('*').eq('cmd_id', cmdId!).order('created_at').order('id').returns<Avoir[]>(),
         ]);
       if (eCmd) throw eCmd;
       if (eLignes) throw eLignes;
@@ -179,14 +184,69 @@ export function useReceptionsCommande(cmdId: string | undefined) {
 }
 
 /**
- * C1's "dernier Prix d'achat / g connu" column, mockup line 1760, keyed by Réf.
- * Fournisseur. The mockup freezes `dernier` into `comparaisons` at the Valider des lignes
- * click (`calcComparaisons`, helpers line 182); `b3_valider_lignes` stores only the result,
- * so this re-derives it the way `dernierAchat` does: same supplier, same reference, a batch
- * on record, another order, the most recent by creation. Orders created after this one are
- * left out, since they did not exist at the click (wave 6 W6-1).
+ * Step 80's blockers for one order, for the Clôturée step of the Parcours while the order is
+ * still Réception en cours (wave 14 P1-10). The same `raisonsNonCloture` that defines
+ * `peutCloturer`, fed with what `verifier_cloture` reads: the lines, their product sheet's
+ * status and the receptions' sample evaluation. Keyed under the order, so every order write
+ * refreshes it; the panel mounts it only when that step is opened.
+ *
+ * It reads under the person's own rights. The step's detail is only shown to someone who
+ * sees the order (never LUMECAV or Gauthier, who get the bar), and the seeded matrix gives
+ * those people K, F and G; a role configured without them would not see a sheet's status or
+ * a sample evaluation, which the panel says rather than guessing.
  */
-export function useDerniersPrix(c: Commande | undefined) {
+export function useClotureEnAttente(cmdId: string | undefined, actif = true) {
+  return useQuery({
+    queryKey: [...CLE_COMMANDE(cmdId ?? ''), 'cloture-en-attente'],
+    enabled: Boolean(cmdId) && actif,
+    queryFn: async (): Promise<RaisonNonCloture[]> => {
+      type LigneLue = LignePourCloture & { id: string };
+      const [{ data: lignes, error: eL }, { data: receptions, error: eR }] = await Promise.all([
+        supabase
+          .from('ligne_lisible')
+          .select('id, ref_fournisseur, pret_a_produire, ref_cbdoo, nouveau, presence')
+          .eq('cmd_id', cmdId!)
+          .order('created_at')
+          .returns<Omit<LigneLue, 'fiche_statut'>[]>(),
+        supabase
+          .from('reception')
+          .select('cmd_id, ech_colis, echantillons, photos_echantillons, ech_eval_le')
+          .eq('cmd_id', cmdId!)
+          .returns<ReceptionPourCloture[]>(),
+      ]);
+      if (eL) throw eL;
+      if (eR) throw eR;
+
+      // Every line whose sheet step 80 may read: new, or `nouveau` unknown (raisonsNonCloture).
+      const avecFiche = (lignes ?? []).filter((l) => l.nouveau == null || l.nouveau === 'oui').map((l) => l.id);
+      let statuts = new Map<string, string>();
+      if (avecFiche.length) {
+        const { data: fiches, error: eF } = await supabase
+          .from('fiche_produit')
+          .select('ligne_id, statut')
+          .in('ligne_id', avecFiche)
+          .returns<{ ligne_id: string; statut: string }[]>();
+        if (eF) throw eF;
+        statuts = new Map((fiches ?? []).map((f) => [f.ligne_id, f.statut]));
+      }
+
+      const pourCloture: LigneLue[] = (lignes ?? []).map((l) => ({ ...l, fiche_statut: statuts.get(l.id) ?? null }));
+      return raisonsNonCloture({ id: cmdId!, statut: 'Réception en cours' }, pourCloture, receptions ?? []);
+    },
+  });
+}
+
+/**
+ * C1's "dernier Prix d'achat / g connu" column, mockup line 1760, keyed by Réf.
+ * Fournisseur, for an order validated before migration 0734. Since 0734 the Valider des
+ * lignes click freezes `dernier` into each `comparaisons.prix` item, as the mockup's
+ * `calcComparaisons` does, and screen C reads that (`dernierPrixConnu`, src/domain/prix.ts);
+ * `actif` is true only when an item lacks it. This re-derives it the way `dernierAchat`
+ * does: same supplier, same reference, a batch on record, another order, the most recent by
+ * creation. Orders created after this one are left out, since they did not exist at the
+ * click (wave 6 W6-1).
+ */
+export function useDerniersPrix(c: Commande | undefined, actif = true) {
   return useQuery({
     queryKey: [...CLE_COMMANDE(c?.id ?? ''), 'derniers-prix'],
     queryFn: async (): Promise<Record<string, number | null>> => {
@@ -218,7 +278,7 @@ export function useDerniersPrix(c: Commande | undefined) {
       }
       return Object.fromEntries([...meilleur].map(([ref, m]) => [ref, m.prix]));
     },
-    enabled: Boolean(c?.id && c.fournisseur_id),
+    enabled: actif && Boolean(c?.id && c.fournisseur_id),
   });
 }
 
@@ -308,14 +368,31 @@ export function useCorrigerLignes() {
 
 /** B3 draft line editing, before Valider: a local draft, not an RPC. Direct RLS-guarded
  *  writes, matching "every field edit is a local draft; the commit button is the RPC"
- *  (PLAN.md section 4.1). `peut_modifier('C')` still gates the write server side. */
+ *  (PLAN.md section 4.1). `peut_modifier('C')` still gates the write server side.
+ *
+ *  SECURITY_AUDIT.md F8 (migration 0735): once the lines are validated, an update or delete
+ *  the policy no longer lets through matches zero rows and PostgREST still answers 200, so
+ *  both ask for the touched ids back and `exigerLigneTouchee` turns "nothing touched" into
+ *  "Lignes déjà validées : rechargez la commande". A write racing the validation waits for
+ *  it and gets the same words from the server's trigger.
+ *
+ *  The three draft hooks say it themselves (`surEchecBrouillon`): the table fires them on
+ *  every field change and never awaits them, so an error left to the caller reached nobody. */
+export function surEchecBrouillon(cmdId: string, e: unknown): void {
+  toast(messageErreur(e, 'Enregistrement impossible'));
+  // Reload the order: a stale B3 table then shows the validated lines, not the lost value.
+  invalidateCommande(cmdId);
+}
+
 export function useModifierLigneBrouillon() {
   return useMutation({
     mutationFn: async (a: { id: string; cmdId: string; champs: Partial<Ligne> }) => {
-      const { error } = await supabase.from('ligne').update(a.champs).eq('id', a.id);
+      const { data, error } = await supabase.from('ligne').update(a.champs).eq('id', a.id).select('id');
       if (error) throw error;
+      exigerLigneTouchee(data);
     },
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
+    onError: (e, a) => surEchecBrouillon(a.cmdId, e),
   });
 }
 
@@ -332,16 +409,19 @@ export function useAjouterLigneBrouillon() {
       if (error) throw error;
     },
     onSuccess: (_d, cmdId) => invalidateCommande(cmdId),
+    onError: (e, cmdId) => surEchecBrouillon(cmdId, e),
   });
 }
 
 export function useSupprimerLigneBrouillon() {
   return useMutation({
     mutationFn: async (a: { id: string; cmdId: string }) => {
-      const { error } = await supabase.from('ligne').delete().eq('id', a.id);
+      const { data, error } = await supabase.from('ligne').delete().eq('id', a.id).select('id');
       if (error) throw error;
+      exigerLigneTouchee(data);
     },
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
+    onError: (e, a) => surEchecBrouillon(a.cmdId, e),
   });
 }
 
@@ -485,6 +565,31 @@ export function useCorrigerLigneBatch() {
         p_valeur: a.valeur,
       }),
     onSuccess: (_d, a) => invalidateCommande(a.cmdId),
+  });
+}
+
+/**
+ * "Vérifier la clôture", the Clôturée step of the Parcours when no blocker is left in view
+ * (wave 14 review). Step 80 runs from the RPCs that settle a line and, since 0733, from a
+ * product sheet reaching Nom validé, En ligne or Terminé; an order whose last condition was
+ * met before that (VPS step 4 of docs/wave14/flow.md) waits for a click. It goes through
+ * `verifier_cloture_client`, gated server side on modifying G or H (0705), and answers the
+ * order's status afterwards so the screen can say whether it closed.
+ */
+export function useVerifierClotureCommande() {
+  return useMutation({
+    mutationFn: async (cmdId: string): Promise<string | null> => {
+      await rpc<void>('verifier_cloture_client', { p_cmd_id: cmdId });
+      const { data, error } = await supabase
+        .from('commande_lisible')
+        .select('statut')
+        .eq('id', cmdId)
+        .returns<Pick<Commande, 'statut'>[]>()
+        .maybeSingle();
+      if (error) throw error;
+      return data?.statut ?? null;
+    },
+    onSuccess: (_s, cmdId) => invalidateCommande(cmdId),
   });
 }
 

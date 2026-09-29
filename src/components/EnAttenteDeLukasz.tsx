@@ -23,9 +23,10 @@ const ATTENTES: Record<CodeLukasz, Attente> = {
   },
   'LU-13': {
     titre: "Automatisation de l'export des commandes",
-    manque: "le format de l'export et ce qui le déclenche",
+    manque:
+      "la clé WooCommerce en lecture seule, la façon dont WooCommerce marque une commande exportée (colonne « État d'export ») et l'écriture des grammes sur une variation, puis le J0",
     consequence:
-      "Les lignes Vente s'écrivent à l'export des commandes, jamais au paiement : tant que l'export n'est pas branché, aucune vente n'entre dans le stock.",
+      "Les lignes Vente s'écrivent à l'export des commandes, jamais au paiement. Le CRM est prêt à les recevoir ; tant que l'export n'est pas branché, aucune vente n'entre dans le stock.",
   },
   'LU-17': {
     titre: 'Logique de prix',

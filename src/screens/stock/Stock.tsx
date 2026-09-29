@@ -1,6 +1,26 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Actions, Badge, Block, Btn, EcranNonVisible, Empty, EnAttenteDeLukasz, Hdr, Kv, KvLigne, SimBtn, Table, Texte, TitreEcran, Tr, Who } from '@/components';
+import {
+  Actions,
+  Badge,
+  Block,
+  Btn,
+  EcranNonVisible,
+  Empty,
+  EnAttenteDeLukasz,
+  EtiquetteZebra,
+  Hdr,
+  Kv,
+  KvLigne,
+  NoteImprimante,
+  SimBtn,
+  Table,
+  Texte,
+  TitreEcran,
+  Tr,
+  Who,
+  useImpression,
+} from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { useHorlogeReelle, useSimulationsOuvertes } from '@/hooks/horloge';
@@ -8,6 +28,8 @@ import { MAX_LOCAL } from '@/domain/constants';
 import type { Categorie } from '@/domain/constants';
 import {
   compositionDuJour,
+  lirePlanBox,
+  lireSachetsPlan,
   marqueursStock,
   repartitionProposeePourBatch,
   useADeposer,
@@ -38,12 +60,15 @@ import {
   useVenteExport,
   useVentesExportees,
 } from '@/hooks/stock';
-import type { SachetRow, StockVariete } from '@/hooks/stock';
+import type { PlanBoxRow, SachetRow, StockVariete, VenteExporteeRow } from '@/hooks/stock';
 import { toast } from '@/components/toastStore';
 import BoxProduits from './BoxProduits';
 import { MouvementsPagines } from './Mouvements';
 import { fmtDate, g, sg } from './format';
+import FeuillePlanBox from './FeuillePlanBox';
+import { feuillePlanBox } from '@/domain/planBox';
 import { qrChemin } from '@/lib/qr';
+import { normaliserCode } from '@/lib/scan';
 
 /**
  * L. Stock. Port of `renderStock` and `renderRef`, crm-stock-maquette-06 (stock pipeline
@@ -409,6 +434,31 @@ function OngletDerniers({ liste, onOuvrirRef }: { liste: readonly StockVariete[]
 
 /* ---------- Ventes tab ---------- */
 
+/** The last working day before `iso` (Monday gives Friday). */
+function dernierJourOuvre(iso: string): string {
+  const d = new Date(iso + 'T12:00:00Z');
+  do {
+    d.setUTCDate(d.getUTCDate() - 1);
+  } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * LU-13 health line (wave 14, docs/wave14/woo.md): the most recent exported sale, orange
+ * once it is older than the last working day. `useVentesExportees` orders by created_at desc.
+ */
+function DernierExport({ liste }: { liste: readonly VenteExporteeRow[] }) {
+  const aujourdhui = useAujourdhui().data ?? '';
+  const dernier = liste[0];
+  if (!dernier) return <p className="small muted">Aucun export reçu</p>;
+  const ancien = aujourdhui !== '' && dernier.date < dernierJourOuvre(aujourdhui);
+  return (
+    <p className={ancien ? 'small orange' : 'small muted'}>
+      Dernier export reçu : {fmtDate(dernier.date)} (commande {dernier.commande})
+    </p>
+  );
+}
+
 const FILTRE_VENTES = { types: ['Vente', 'Vente Box produit', 'Annulation vente'] } as const;
 
 function OngletVentes() {
@@ -430,6 +480,7 @@ function OngletVentes() {
   return (
     <>
       <EnAttenteDeLukasz code="LU-13" />
+      {ventes.isSuccess ? <DernierExport liste={liste} /> : null}
       <SimulationExport />
 
       {attente.length ? (
@@ -826,6 +877,16 @@ function OngletReachat() {
 
 /* ---------- Plan tab (step 111) ---------- */
 
+/**
+ * Prints one recorded plan on A4: the bags it stamped (read by plan_id, paged) and the
+ * varieties it lists, arranged by src/domain/planBox.ts. Writes nothing.
+ */
+async function imprimerPlan(plan: PlanBoxRow, imprimer: ReturnType<typeof useImpression>['imprimer']) {
+  const sachets = await lireSachetsPlan(plan.id);
+  const feuille = feuillePlanBox(plan, new Map(sachets.map((s) => [s.id, s])));
+  await imprimer(<FeuillePlanBox feuille={feuille} date={plan.date} par={plan.par} />, 'a4');
+}
+
 function OngletPlan() {
   const { data: stock } = useStock();
   const aRamener = (stock ?? []).filter((v) => v.aRamener);
@@ -834,6 +895,35 @@ function OngletPlan() {
   const planBox = usePlanBox();
   const jourSuivant = useJourSuivant();
   const horlogeReelle = useHorlogeReelle();
+  const impression = useImpression();
+  const occupe = planBox.isPending || impression.enCours;
+
+  // Col 111: the plan is recorded (the bags stamped), read back, then printed. The first
+  // click is irreversible, so a cancelled dialog is recovered with the reprint below. Both run
+  // inside `impression.tenir`, the RPC included: no second plan from a click in between, and
+  // usePlanBox resolves only once the lists are fresh.
+  async function imprimerNouveau() {
+    await impression.tenir(async () => {
+      try {
+        const id = await planBox.mutateAsync();
+        await imprimerPlan(await lirePlanBox(id), impression.imprimer);
+        toast("Plan du box envoyé à l'impression. Rien n'est sorti ? « Réimprimer le dernier plan ».");
+      } catch (e) {
+        erreur(e, 'Impression impossible');
+      }
+    });
+  }
+
+  async function reimprimerDernier() {
+    await impression.tenir(async () => {
+      try {
+        if (!dernierPlan.data) throw new Error('Aucun plan imprimé');
+        await imprimerPlan(dernierPlan.data, impression.imprimer);
+      } catch (e) {
+        erreur(e, 'Impression impossible');
+      }
+    });
+  }
 
   return (
     <Block titre="Plan du box">
@@ -891,11 +981,21 @@ function OngletPlan() {
         <Btn
           col={111}
           qui={['LUMECAV']}
-          actif={aDeposer.length > 0 || aRamener.length > 0}
-          raison="Actif s'il y a au moins un sachet à déposer ou à ramener"
-          onClick={() => void planBox.mutateAsync().catch((e: unknown) => erreur(e, 'Impression impossible'))}
+          actif={(aDeposer.length > 0 || aRamener.length > 0) && !occupe}
+          raison={occupe ? 'Impression en cours' : "Actif s'il y a au moins un sachet à déposer ou à ramener"}
+          onClick={() => void imprimerNouveau()}
         >
           Imprimer le plan du box
+        </Btn>
+        {/* Print only, no write: the last recorded plan, for a cancelled dialog or a lost sheet. */}
+        <Btn
+          kind="sec"
+          qui={['LUMECAV']}
+          actif={Boolean(dernierPlan.data) && !occupe}
+          raison={occupe ? 'Impression en cours' : 'Aucun plan imprimé'}
+          onClick={() => void reimprimerDernier()}
+        >
+          Réimprimer le dernier plan
         </Btn>
         {/* 0720: on the real clock the date follows the calendar and jour_suivant() refuses. */}
         {horlogeReelle.data === false ? (
@@ -904,6 +1004,7 @@ function OngletPlan() {
           </Btn>
         ) : null}
       </Actions>
+      <NoteImprimante format="a4" />
     </Block>
   );
 }
@@ -955,14 +1056,17 @@ function VueReference({ ref, onRetour }: { ref: string; onRetour: () => void }) 
 
   async function enregistrerEntame() {
     const poids = Number(entame.poids);
-    if (!entame.id.trim() || !poids || poids <= 0) {
+    // A scanned label: control characters dropped, "s-1450" or a US scanner's AZERTY text read
+    // as S-1450 (same rule as screen M; a legacy ID is kept as typed).
+    const sachetId = normaliserCode(entame.id);
+    if (!sachetId || !poids || poids <= 0) {
       toast('Sachet et poids (plus de 0) obligatoires');
       return;
     }
     try {
-      await sacEntame.mutateAsync({ ref, poids, sachetId: entame.id.trim() });
+      await sacEntame.mutateAsync({ ref, poids, sachetId });
       setEntame({ id: '', poids: '' });
-      toast(`Sac entamé ${entame.id.trim()} : + ${poids} g ${ref}, ligne Inventaire écrite`);
+      toast(`Sac entamé ${sachetId} : + ${poids} g ${ref}, ligne Inventaire écrite`);
     } catch (e) {
       erreur(e, 'Enregistrement impossible');
     }
@@ -1215,6 +1319,9 @@ function VueReference({ ref, onRetour }: { ref: string; onRetour: () => void }) 
             <input
               type="text"
               placeholder="étiquette du sachet"
+              autoComplete="off"
+              spellCheck={false}
+              autoCapitalize="characters"
               style={{ maxWidth: 160 }}
               value={entame.id}
               onChange={(e) => setEntame((x) => ({ ...x, id: e.target.value }))}
@@ -1242,46 +1349,23 @@ function VueReference({ ref, onRetour }: { ref: string; onRetour: () => void }) 
 /**
  * The QR label of a special bag (small bud or trim, field 63), created at the variety's
  * first Oui (col 7). Same preview as screen J (`.etq`); the QR holds the bag ID only, as on
- * the stock labels. "Imprimer l'étiquette" opens the label alone in a print window, built
- * with DOM text nodes (no HTML from data).
+ * the stock labels. Wave 14: "Imprimer l'étiquette" prints the Zebra label (98 x 150 mm,
+ * EtiquetteZebra) through the shared in-page print, the variety as the name and the forme
+ * on the small line, no weight (a special bag is never empty, its grams keep growing).
  */
 function EtiquetteSpeciale({ sachet, refProduit }: { sachet: SachetRow; refProduit: string }) {
   const forme = sachet.special === 'trim' ? 'trim' : 'small bud';
   const qr = qrChemin(sachet.id);
+  const impression = useImpression();
 
   function imprimer() {
-    const w = window.open('', '_blank', 'width=420,height=620');
-    if (!w) {
-      toast("Fenêtre d'impression bloquée par le navigateur");
-      return;
-    }
-    const doc = w.document;
-    doc.title = 'Étiquette ' + sachet.id;
-    doc.body.style.fontFamily = 'Archivo, Arial, sans-serif';
-    doc.body.style.margin = '12mm';
-    const ligne = (texte: string, taille: number, gras = false) => {
-      const d = doc.createElement('div');
-      d.textContent = texte;
-      d.style.fontSize = taille + 'px';
-      d.style.fontWeight = gras ? '800' : '400';
-      d.style.marginBottom = '6px';
-      doc.body.appendChild(d);
-    };
-    ligne(refProduit, 30, true);
-    ligne(forme, 20);
-    ligne(sachet.id, 44, true);
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = doc.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', `0 0 ${qr.taille} ${qr.taille}`);
-    svg.setAttribute('width', '45mm');
-    svg.setAttribute('height', '45mm');
-    svg.setAttribute('shape-rendering', 'crispEdges');
-    const chemin = doc.createElementNS(ns, 'path');
-    chemin.setAttribute('d', qr.d);
-    svg.appendChild(chemin);
-    doc.body.appendChild(svg);
-    w.focus();
-    w.print();
+    void impression.tenir(async () => {
+      try {
+        await impression.imprimer(<EtiquetteZebra contenu={{ id: sachet.id, nom: refProduit, categorie: forme }} />, 'etiquette');
+      } catch (e) {
+        erreur(e, 'Impression impossible');
+      }
+    });
   }
 
   return (
@@ -1295,10 +1379,11 @@ function EtiquetteSpeciale({ sachet, refProduit }: { sachet: SachetRow; refProdu
         </svg>
       </div>
       <Actions>
-        <Btn kind="sec" col={7} qui={['LUMECAV']} onClick={imprimer}>
+        <Btn kind="sec" col={7} qui={['LUMECAV']} actif={!impression.enCours} raison="Impression en cours" onClick={imprimer}>
           Imprimer l&apos;étiquette
         </Btn>
       </Actions>
+      <NoteImprimante />
     </div>
   );
 }

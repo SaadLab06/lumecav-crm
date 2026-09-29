@@ -39,7 +39,7 @@ services:
       - ./files:/home/node/files
     networks:
       - default
-      # To reach the CRM API as http://kong:8000 without it ever leaving the box.
+      # To reach the CRM API through the gateway container (supabase-envoy:8000 here) without it ever leaving the box.
       - supabase_default
     security_opt:
       - no-new-privileges:true

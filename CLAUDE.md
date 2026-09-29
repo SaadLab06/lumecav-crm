@@ -111,7 +111,7 @@ assuming any is still open.
 | Task | What is missing | Blocks |
 |---|---|---|
 | LU-06 | Box map ("cartographie du box") | Slot assignment and the picking sheet order |
-| LU-13 | Order export automation (the CRM side, `vente_export`, exists since wave 13) | Sales reaching the ledger, the local-stock-shortfall alert |
+| LU-13 | The read-only WooCommerce key, how an exported order is marked, the grams attribute (CRM side since wave 13; `vente_export_lot` and the n8n workflow `ventes-export` since wave 14, at rest) | Sales reaching the ledger, the local-stock-shortfall alert |
 | LU-17 | Pricing logic (owner named as "Pépé", not in the actor list) | Price suggestion and pre-fill |
 | LU-18 | Product swap flow (CRM side covered by the SAV type Échange since wave 13) | The external CRM SAV and its webhook |
 | LU-19 | Shrinkage gap thresholds | Any alert on theft or weighing error |
@@ -133,9 +133,9 @@ Two workarounds are required on this machine and are already applied. Do not und
 
 Also: `npx supabase` misresolves here (it prints npm's version, then "Missing script").
 Call the binary directly: `./node_modules/supabase/bin/supabase.exe`. The `supabase@2.x`
-npm package installs without its `dist/supabase.js`, so v1.226.4 is pinned deliberately in
-`package.json`; do not bump it without checking the binary lands in
-`node_modules/supabase/bin/`.
+npm package installs without its `dist/supabase.js`, so v1.226.4 is pinned exactly in
+`package.json` (with an `overrides` entry lifting its `tar` to 7.5.22 for `npm audit`); do not
+bump it without checking the binary lands in `node_modules/supabase/bin/`.
 
 `supabase start` applies migrations and tears the whole stack down if one fails, so iterate
 with the stack up and `supabase db reset`.

@@ -1,10 +1,13 @@
 import { useNavigate } from 'react-router-dom';
 import { Actions, Block, Btn, Empty, FileField, Kv, KvLigne, Pill, Who, toast } from '@/components';
 import type { EtapeRedigee } from '@/domain/parcours';
+import { ageColisAttendu } from '@/domain/delais';
+import { messageErreur, messageVerifierCloture } from '@/domain/messages';
 import { etapeH } from '@/domain/verdict';
 import type { LigneEtape } from '@/domain/verdict';
 import { useAcces } from '@/lib/acces';
-import { useFicheCommande } from '@/hooks/commandes';
+import { useClotureEnAttente, useFicheCommande, useVerifierClotureCommande } from '@/hooks/commandes';
+import { useAujourdhui } from '@/hooks/horloge';
 import {
   useAucuneCommandeCorriger,
   useFEchNombre,
@@ -156,7 +159,7 @@ export function EcranEtape({
 
     case 'presence':
     case 'analyse':
-      return ligneId ? <EtapePresence ligneId={ligneId} recId={recId} /> : <Empty />;
+      return ligneId ? <EtapePresence ligneId={ligneId} recId={recId} depuis={x.quand} /> : <Empty />;
 
     /* ---- the product line ---- */
     case 'controle':
@@ -189,17 +192,7 @@ export function EcranEtape({
 
     /* ---- the tail ---- */
     case 'cloture':
-      // Mockup line 2660 prints the order's own status, not a hardcoded "Clôturée".
-      return (
-        <Block ro>
-          <Kv>
-            <KvLigne k="Statut commande">
-              <Pill st>{statut || (x.fait ? 'Clôturée' : 'en cours')}</Pill>
-            </KvLigne>
-            {x.quand ? <KvLigne k="Clôturée le">{fmtDate(x.quand)}</KvLigne> : null}
-          </Kv>
-        </Block>
-      );
+      return <EtapeCloture cmdId={cmdId} statut={statut} fait={x.fait} quand={x.quand} />;
 
     default:
       return (
@@ -356,14 +349,21 @@ function EtapePhotosEch({ recId }: { recId: string }) {
 /**
  * Mockup lines 2653 to 2655. A line whose parcel is still expected shows what it is and
  * lets Lukasz settle it as `Pas reçu` (step 35); any other line is G's own line block.
+ *
+ * Wave 14 P3-7: the spec sets no deadline, so nothing is ever marked `Pas reçu`
+ * automatically and no message goes out. The wait is counted from the step's own date
+ * (`depuis`, the Présent / absent click) and turns orange once past `SEUIL_COLIS_ATTENDU_JOURS`
+ * days; until then it reads as plain text. Without a known date it stays "colis attendu".
  */
-function EtapePresence({ ligneId, recId }: { ligneId: string; recId?: string }) {
+function EtapePresence({ ligneId, recId, depuis }: { ligneId: string; recId?: string; depuis?: string }) {
   const { data } = useLigneControle(ligneId);
+  const aujourdhui = useAujourdhui().data;
   const pasRecu = usePasRecu();
   if (!data) return null;
   const l = data.ligne;
 
   if (!colisAttendu(l)) return <BlocLigneG ligneId={ligneId} recId={recId} />;
+  const age = ageColisAttendu(depuis, aujourdhui);
 
   return (
     <Block>
@@ -372,7 +372,7 @@ function EtapePresence({ ligneId, recId }: { ligneId: string; recId?: string }) 
           <b>{l.ref_fournisseur}</b> &middot; {kg(l.quantite_kg)}
         </KvLigne>
         <KvLigne k="État">
-          <span className="orange">colis attendu</span>
+          {age ? <span className={age.orange ? 'orange' : undefined}>{age.texte}</span> : <span className="orange">colis attendu</span>}
         </KvLigne>
       </Kv>
       <Actions>
@@ -389,6 +389,110 @@ function EtapePresence({ ligneId, recId }: { ligneId: string; recId?: string }) 
           Pas reçu
         </Btn>
       </Actions>
+    </Block>
+  );
+}
+
+/**
+ * Step 80. Mockup line 2660 prints the order's own status, not a hardcoded "Clôturée".
+ *
+ * Wave 14 P1-10: while the order is Réception en cours the step also says what it waits
+ * for, one line per blocker and whose turn it is, from `raisonsNonCloture`,
+ * the same code as `peutCloturer` and condition by condition `verifier_cloture`. Before,
+ * an order held by a returned new product with no name sat in Réception en cours with
+ * nothing saying why. Screen U mounts this only for someone who sees the step's detail
+ * (LUMECAV and Gauthier get the bar), so it names no more than the step already did. The
+ * spec's column numbers stay out of the text, as everywhere else on screen (`Btn`'s `col`).
+ *
+ * With no blocker in view it promises nothing: an order whose last condition was met before
+ * migration 0733 made the product sheet re-check the closure stays Réception en cours until
+ * something runs step 80 again. Whoever may modify G or H (the gate of
+ * `verifier_cloture_client`) gets "Vérifier la clôture", which runs it now and says what it
+ * found. A failed read says so instead of showing nothing.
+ */
+function EtapeCloture({
+  cmdId,
+  statut,
+  fait,
+  quand,
+}: {
+  cmdId: string | null;
+  statut?: string;
+  fait: boolean;
+  quand?: string;
+}) {
+  const { peutVoir, peutModifier } = useAcces();
+  const enCours = statut === 'Réception en cours';
+  const attente = useClotureEnAttente(cmdId ?? undefined, enCours);
+  const verifier = useVerifierClotureCommande();
+  const raisons = attente.data ?? [];
+  const peutVerifier = Boolean(cmdId) && (peutModifier('G') || peutModifier('H'));
+  // A sample evaluation lives on the reception (F, G) and a sheet's status on K: a role
+  // without them could miss a blocker, and is told so instead of shown a short list.
+  const partiel = !peutVoir('K') || !(peutVoir('F') || peutVoir('G'));
+
+  return (
+    <Block ro>
+      <Kv>
+        <KvLigne k="Statut commande">
+          <Pill st>{statut || (fait ? 'Clôturée' : 'en cours')}</Pill>
+        </KvLigne>
+        {quand ? <KvLigne k="Clôturée le">{fmtDate(quand)}</KvLigne> : null}
+      </Kv>
+      {enCours && attente.error ? (
+        <div className="small muted">
+          Clôture en attente : lecture impossible ({messageErreur(attente.error, 'erreur inconnue')}).
+        </div>
+      ) : null}
+      {enCours && attente.data ? (
+        raisons.length ? (
+          <div className="note">
+            <b>Clôture en attente :</b>
+            <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+              {raisons.map((r, i) => (
+                <li key={i}>
+                  {r.texte}
+                  {r.qui.length ? (
+                    <>
+                      {', '}
+                      {r.qui.map((q, k) => (
+                        <span key={q}>
+                          {k ? ' ou ' : null}
+                          <Who role={q} />
+                        </span>
+                      ))}
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {partiel ? <div className="small muted">Liste partielle : cet accès ne montre pas tout.</div> : null}
+          </div>
+        ) : (
+          <>
+            <div className="small muted">
+              {partiel ? 'Clôture en attente : aucun blocage visible avec cet accès.' : 'Aucun blocage trouvé.'}
+            </div>
+            {peutVerifier ? (
+              <Actions>
+                <Btn
+                  kind="sec"
+                  col={80}
+                  disabled={verifier.isPending}
+                  onClick={() =>
+                    void verifier
+                      .mutateAsync(cmdId!)
+                      .then((s) => toast(messageVerifierCloture(cmdId!, s)))
+                      .catch((e: unknown) => toast(messageErreur(e, 'Vérification impossible')))
+                  }
+                >
+                  Vérifier la clôture
+                </Btn>
+              </Actions>
+            ) : null}
+          </>
+        )
+      ) : null}
     </Block>
   );
 }

@@ -196,8 +196,47 @@ describe('0719 c_facture_lue', () => {
     expect(r.slice(i + 1)).toEqual(r.slice(0, i));
   });
 
-  it('Retour est refusé après un écart, le message Slack est parti', () => {
-    expect(() => sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(ECART)} select public.retour();`)).toThrow(/Slack est parti/);
+  // 0743 (wave 14, Slack off until activated): the undo stays refused, and says whether the
+  // message the écart queued has really left.
+  it("Retour est refusé après un écart : le message Slack attend l'envoi tant qu'il n'est pas parti", () => {
+    expect(() => sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(ECART)} select public.retour();`)).toThrow(
+      /Impossible: un message Slack attend l'envoi/,
+    );
+    // The top bar button says the same (retour_etat and retour share app.retour_refus).
+    const [raison] = sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(ECART)}
+      select 'R:' || (public.retour_etat() ->> 'actif') || '|' || (public.retour_etat() ->> 'raison');`);
+    expect(raison).toBe("false|Impossible: un message Slack attend l'envoi");
+  });
+
+  it('Retour est refusé après un écart : le message Slack est parti une fois envoyé', () => {
+    expect(() =>
+      sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(ECART)} ${POSTGRES}
+        update public.notification set sent_at = now(), slack_ts = '1.1' where created_at = now();
+        ${en(KAROL)} select public.retour();`),
+    ).toThrow(/Impossible: un message Slack est parti/);
+  });
+
+  // A row the drain gave up on (here the backlog app.slack_activer skips) is never sent: the
+  // refusal must not keep saying it waits.
+  it('Retour est refusé après un écart : le message Slack abandonné ne partira pas', () => {
+    const abandonne = `${stocke()} ${PREPARER} ${en(KAROL)} ${facture(ECART)} ${POSTGRES}
+      update public.notification set abandonne_le = now(), erreur = 'antérieur à la mise en service Slack'
+       where created_at = now();
+      ${en(KAROL)}`;
+    expect(() => sql(`${abandonne} select public.retour();`)).toThrow(
+      /Impossible: un message Slack était prévu, il ne partira pas/,
+    );
+    const [raison] = sql(`${abandonne} select 'R:' || (public.retour_etat() ->> 'raison');`);
+    expect(raison).toBe('Impossible: un message Slack était prévu, il ne partira pas');
+  });
+
+  // Rows sent or given up are purged after 90 days (0731), pending ones never: with no row
+  // left, neither "attend l'envoi" nor "est parti" is known to be true.
+  it('Retour est refusé après un écart : sans trace du message, il était prévu', () => {
+    const [raison] = sql(`${stocke()} ${PREPARER} ${en(KAROL)} ${facture(ECART)} ${POSTGRES}
+      delete from public.notification where created_at = now();
+      ${en(KAROL)} select 'R:' || (public.retour_etat() ->> 'raison');`);
+    expect(raison).toBe('Impossible: un message Slack était prévu');
   });
 
   it("n'est exécutable ni par anon ni par public", () => {

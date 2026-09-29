@@ -515,8 +515,8 @@ function EtapeB3({
 
         <TableLignesEdit
           lignes={lignes}
-          onChamp={(l, patch) => void modifierLigne.mutateAsync({ id: l.id, cmdId, champs: patch })}
-          onSupprimer={(l) => void supprimerLigne.mutateAsync({ id: l.id, cmdId })}
+          onChamp={(l, patch) => modifierLigne.mutate({ id: l.id, cmdId, champs: patch })}
+          onSupprimer={(l) => supprimerLigne.mutate({ id: l.id, cmdId })}
         />
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', marginTop: 12 }}>
@@ -527,7 +527,7 @@ function EtapeB3({
             </Btn>
           </div>
           <div style={{ justifySelf: 'end' }}>
-            <Btn kind="sec" qui={['Lukasz']} col={6} onClick={() => void ajouterLigne.mutateAsync(cmdId)}>
+            <Btn kind="sec" qui={['Lukasz']} col={6} onClick={() => ajouterLigne.mutate(cmdId)}>
               Ajouter une ligne
             </Btn>
           </div>

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Actions, Block, Btn, Check, ChoixMedia, EcranNonVisible, Empty, FileField, Hdr, Kv, KvLigne, Row, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { PHOTOS_ETIQ } from '@/domain/constants';
+import { transporteurAffiche } from '@/domain/delais';
 import { ai } from '@/adapters';
 import { MESSAGE_TROP_GROS, mimeDocument, tailleLectureOk } from '@/adapters/ai';
 import type { PhotoEtiquetteSimulee } from '@/domain/constants';
@@ -409,7 +410,7 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
                 <b>{r.expediteur}</b>
               )}
             </KvLigne>
-            <KvLigne k="Transporteur">{r.transporteur || ''}</KvLigne>
+            <KvLigne k="Transporteur">{transporteurAffiche(r)}</KvLigne>
             <KvLigne k="Fournisseur">
               {f ? <b>{f.nom}</b> : <span className="orange">fournisseur inconnu</span>}
             </KvLigne>
@@ -506,6 +507,8 @@ export function FicheColis({ recId, embedded }: { recId: string } & ScreenProps)
                       ? 'Photo du carton obligatoire'
                       : "Photo étiquette d'expédition obligatoire"
                 }
+                // Same state and reason as "Relier à une commande": its phone line speaks for both.
+                raisonTel={false}
                 onClick={() => void marquerAucuneCommande()}
               >
                 Aucune commande

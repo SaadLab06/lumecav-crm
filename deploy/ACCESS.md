@@ -47,10 +47,14 @@ postgresql://postgres.lumecav:<POSTGRES_PASSWORD>@localhost:5433/postgres
 `N8N_LECTURE_SECRET` in the same `.env` is the document-reading secret, copied there on
 every deploy from `/opt/lumecav/n8n/lecture.secret` (see `deploy/README.md`, "n8n").
 
-**Two-factor (Admin, Lukasz).** Their first sensitive action (access rights, cancelling an
-order) asks them to enrol an authenticator app, then asks for its 6-digit code; see
-`deploy/README.md` section 3. Lost phone: delete that user's row in `auth.mfa_factors` from
-the Studio SQL editor, and they enrol again.
+**Two-factor (Admin, Lukasz).** Mandatory: at sign-in the CRM makes them enrol an
+authenticator app, then asks for its 6-digit code at every sign-in (the rule is
+`app.mfa_obligatoire`: whoever can modify Accès, or modify both B and C). Lost phone:
+Admin, after passing its own code, opens Accès, block Comptes, "Retirer la 2FA (téléphone
+perdu)"; the person enrols a new phone at next sign-in. Forgotten password: same block,
+"Réinitialiser le mot de passe" (shown once, to be changed at next sign-in). Admin's own
+lost phone is the one case left for SSH: delete Admin's rows in `auth.mfa_factors` from
+the Studio SQL editor, and Admin enrols again at next sign-in.
 
 ## Logs
 
@@ -60,6 +64,7 @@ the Studio SQL editor, and they enrol again.
 
 ```bash
 ssh root@72.62.233.218 docker ps                                  # all services and their health
+ssh root@72.62.233.218 /opt/lumecav/bin/lumecav-veille.sh --verbeux   # every check, one line each
 ssh root@72.62.233.218 docker logs --tail 100 -f supabase-auth    # logins, sessions
 ```
 
@@ -69,12 +74,15 @@ ssh root@72.62.233.218 docker logs --tail 100 -f supabase-auth    # logins, sess
 | `supabase-auth` | logins, failed logins, tokens |
 | `supabase-rest` | database API requests (PostgREST) |
 | `supabase-db` | Postgres errors, slow queries, RPC `raise exception` |
-| `supabase-edge-functions` | the `parcours` and `lire-document` functions (document reads log an HTTP status, never the file) |
+| `supabase-edge-functions` | the `parcours`, `lire-document`, `comptes`, `woo-produit` and `verifier-fiche` functions (document reads log an HTTP status, never the file; a provisional password is never logged) |
 | `supabase-storage` | file uploads and downloads |
 | `supabase-envoy` | the internal API gateway |
 | `realtime-dev.supabase-realtime` | live updates |
 | `n8n` | automations: workflow runs, errors, document reading (Mistral OCR) |
 | `n8n-runners` | Code node execution |
+| (cron) lumecav-veille | `journalctl -t lumecav-veille`: every alert and every return to normal |
+| (cron) lumecav-backup | `/var/log/lumecav-backup.log` and `journalctl -t lumecav-backup` |
+| (cron) lumecav-exercice | `/var/log/lumecav-exercice.log`; reports in `/var/backups/lumecav/exercice-*.txt` |
 
 Studio also has a Logs page, but it needs the analytics stack, which is not installed (it
 adds two heavy containers for little gain at this size). `docker logs` covers the same.
@@ -86,7 +94,10 @@ deployed the backups are encrypted (`*.gpg`); before the key is deployed they fa
 plaintext gzip (`*.sql.gz`). Once a successful encrypted dump is produced, the backup script
 deletes all plaintext `*.sql.gz` files from the same directory. The laptop pull task
 downloads `*.gpg` files daily to `%USERPROFILE%\LumecavBackups\` (60 days kept). See
-`deploy/backup/restore.md` for decrypt and restore steps.
+`deploy/backup/restore.md` for decrypt and restore steps. Since wave 14 the storage files
+are an incremental encrypted per-file mirror (`stockage/`), a weekly restore drill writes
+`exercice-YYYY-MM-DD.txt`, and the watchdog shows a failure to Admin in the CRM (see
+`deploy/README.md` section 4).
 
 n8n backs up at 03:40 UTC. With the GPG key present it writes `n8n-YYYY-MM-DD.tgz.gpg`
 (encrypted; contains the SQLite database, workflows, credentials, and the `N8N_ENCRYPTION_KEY`

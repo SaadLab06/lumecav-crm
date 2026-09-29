@@ -1,13 +1,20 @@
-import { supabase } from '@/lib/supabase';
-
 /**
  * The notification outbox. PLAN.md section 6.
  *
- * The mockup has 33 `slack()` call sites. Each one becomes a row in `notification`,
- * inserted inside the same transaction as the business write, with its `col` (spec step
- * number), `canal`, `mention[]`, `titre` and `lignes[]` preserved verbatim. Delivery is a
- * separate step on purpose: a Slack outage must never roll back a business write, and a
- * future `SlackDriver` renders these rows without a single call site changing.
+ * The mockup has 33 `slack()` call sites. Each one became a row in `notification`, inserted
+ * by the RPC inside the same transaction as the business write (`app.notifier`, migration
+ * 0200), with its `col` (spec step number), `canal`, `mention[]`, `titre` and `lignes[]`
+ * preserved verbatim. A Slack outage can therefore never roll back a business write.
+ *
+ * Delivery is server side, never in the browser (wave 14, migration 0730): the n8n workflow
+ * `deploy/n8n/workflows/slack-envoi.json` reserves queued rows with `public.notif_reserver`,
+ * posts them to Slack with the bot token it alone holds, and records the answer with
+ * `public.notif_marquer`. Nothing is sent until `app.slack_activer()` runs on the VPS; the
+ * Journal screen shows which state it is in (`src/hooks/slack.ts`).
+ *
+ * What stays here is the row's shape and a console driver for local debugging. No screen
+ * calls it: the browser has no update right on `notification` (0009) and must not, so the
+ * old `sent_at` stamp from here is gone.
  */
 
 export interface Notification {
@@ -31,28 +38,12 @@ export interface NotificationDriver {
   send(n: Notification): Promise<void>;
 }
 
-/**
- * Local driver. Prints the message the way Slack would lay it out and stamps `sent_at` on
- * the row so the outbox does not redeliver.
- *
- * The update is best effort from the browser: RLS on `notification` grants update to the
- * service role only, so a client side call affects zero rows. That is deliberate. The real
- * drain is a service-role worker; this keeps the seam honest while the demo runs.
- */
+/** Prints a message the way Slack would lay it out. Writes nothing anywhere. */
 export class LogDriver implements NotificationDriver {
   async send(n: Notification): Promise<void> {
     const entete = [n.canal, n.mention.join(' '), n.titre].filter(Boolean).join(' ');
     console.info('[notification:log] col ' + n.col + ' · ' + entete);
     for (const ligne of n.lignes) console.info('    ' + ligne);
-
-    if (!n.id) return;
-    const { error } = await supabase
-      .from('notification')
-      .update({ sent_at: new Date().toISOString() })
-      .eq('id', n.id);
-    if (error) {
-      console.warn('[notification:log] sent_at non marqué (RLS) : ' + error.message);
-    }
   }
 }
 
@@ -60,7 +51,10 @@ const DRIVERS: Record<string, () => NotificationDriver> = {
   log: () => new LogDriver(),
 };
 
-/** `VITE_SLACK_DRIVER=log`. */
+/**
+ * `VITE_SLACK_DRIVER=log`, the only browser driver. deploy/deploy.sh still sets it; the value
+ * no longer decides whether Slack messages leave (the server does, see above).
+ */
 export function notificationDriver(): NotificationDriver {
   const nom = String(import.meta.env.VITE_SLACK_DRIVER ?? 'log');
   const fabrique = DRIVERS[nom];

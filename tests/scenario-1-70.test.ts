@@ -429,6 +429,9 @@ describe('Phase B : reception et controle qualite', () => {
     const fiches = await lire_sv<{ statut: string }>(`fiche_produit?ligne_id=eq.${ligneLemonHazeId}&select=statut`);
     expect(fiches).toHaveLength(1);
     expect(fiches[0]!.statut).toBe('Caract\u00e9ristiques remplies');
+    // 0743: the thread only exists once Slack is live and its first message delivered.
+    const j63 = await lire_sv<{ nouvelle: string }>(`journal?ligne_id=eq.${ligneLemonHazeId}&col=eq.63&select=nouvelle`);
+    expect(j63.map((j) => j.nouvelle)).toEqual(['Caract\u00e9ristiques remplies, thread Slack produit demand\u00e9']);
     expect((await taches_ouvertes(cmdId, 'Gauthier')).some((t) => t.ligne_id === ligneLemonHazeId)).toBe(true);
     expect((await taches_ouvertes(cmdId, 'Lukasz')).filter((t) => t.ligne_id === ligneLemonHazeId).length).toBe(0);
   });

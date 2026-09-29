@@ -1641,18 +1641,20 @@ Parcours screen, the <code>Retour</code> button, 2FA for Lukasz and Admin). It i
 <li><strong>Slack is log-only.</strong> The notification rows are written to the database but no screen shows
   them, not even the <code>Journal</code>. For every "Slack" in the spec, check instead the <code>Journal</code> row of
   the same event (Lukasz, filter <code>Objet</code>) and the <code>Mon poste</code> task when the spec names one.</li>
-<li><strong>WordPress is a no-op</strong> (<code>VITE_WP_DRIVER=noop</code>). The CRM never writes to WordPress, and it never
-  reads it either: the <code>ID produit WooCommerce</code> is computed locally from the link, and the two "AI"
-  page checks (steps 85 and 92) are canned (details at step 84). <code>En ligne</code> and <code>Terminé</code> only
+<li><strong>WordPress is not connected yet</strong> (<code>VITE_WP_DRIVER=noop</code>, wave 14). The CRM never writes to
+  WordPress. Until Lukasz gives a read-only WooCommerce key it does not read it either, and it no
+  longer invents the <code>ID produit WooCommerce</code>: the link is saved with the ID <code>à retrouver</code>
+  (details at step 84). The two AI page checks (steps 85 and 92) are not switched on: they say
+  <code>Non vérifié</code> in orange, never a green <code>OK</code> (details at step 85). <code>En ligne</code> and <code>Terminé</code> only
   change the status in the CRM; nothing appears on cbdoo.fr.</li>
 <li><strong>Deferred decisions render a placeholder.</strong> An orange-bordered panel with the code on the left
   (<code>LU-06</code>, <code>LU-13</code>, <code>LU-17</code>, <code>LU-18</code>, <code>LU-19</code>, <code>LU-20</code>), then <code>En attente de Lukasz : &lt;titre&gt;</code>,
   then a line starting <code>Manque :</code>. Where a step below says "placeholder", check that the panel is
   there with the right code and title, and <strong>do not mark the step failed</strong> because the missing
   behaviour is missing. The six titles are: <code>LU-06</code> <code>Cartographie du box</code>, <code>LU-13</code>
-  <code>Automatisation de export des commandes</code>, <code>LU-17</code> <code>Logique de prix</code>, <code>LU-18</code>
-  <code>Flux de remplacement produit</code>, <code>LU-19</code> <code>Seuils écart de démarque</code>, <code>LU-20</code>
-  <code>Processus photos et Drive</code>.</li>
+  <code>Automatisation de l'export des commandes</code>, <code>LU-17</code> <code>Logique de prix</code>, <code>LU-18</code>
+  <code>Flux d'échange produit</code>, <code>LU-19</code> <code>Seuils écart de démarque</code>, <code>LU-20</code>
+  <code>Processus photos et Drive</code> (<code>src/components/EnAttenteDeLukasz.tsx</code>).</li>
 <li><strong>Production data.</strong> Everything below is written to the live database: statuses, stock
   movements, simulated sales, box products. Movements and simulated sales <strong>cannot be undone</strong>
   (<code>Retour</code> refuses them). Use only the two test references created in part 1
@@ -1749,7 +1751,9 @@ the bagging and the label sticking). Only verify.
   <code>TEST CITRON 01</code>, <code>Grammage sachet</code> 250 g, <code>Sachets</code> <code>20 sachets de 250 g</code>, the line
   <code>Imprimées le &lt;D&gt;</code>, the green line <code>Tous les sachets étiquetés le &lt;D&gt;</code>, and the table <code>Sachet</code> /
   <code>Poids</code> / <code>Réf. CBDOO</code> / <code>QR code</code> / <code>Lieu</code> with 20 rows <code>1/20</code> ... <code>20/20</code>, <code>250 g</code>,
-  <code>TEST CITRON 01</code>, <code>QR-&lt;N+1&gt;-1</code> ..., <code>Au box</code>, each with <code>Réimprimer</code>. Journal (<code>Objet</code> =
+  <code>TEST CITRON 01</code>, in <code>QR code</code> 20 consecutive bag IDs <code>S-xxxx</code> (S-1401 or above; note the
+  first one as <code>&lt;S1&gt;</code>, the others are <code>&lt;S2&gt;</code> ... <code>&lt;S20&gt;</code> in <code>1/20</code> ... <code>20/20</code> order), <code>Au box</code>,
+  each with <code>Réimprimer</code>. Journal (<code>Objet</code> =
   CMD-2026-001): <code>Tous les sachets étiquetés</code>, value <code>20 sachets de 250 g</code>.
 - Negative checks: <code>Retour</code> right after this click would be allowed (no Slack); later it shows
   <code>Impossible: quelqu'un d'autre a agi depuis</code> or another action's reason. <code>Réimprimer</code> on one bag
@@ -1833,55 +1837,89 @@ on a fresh order if you need the coverage).
   Do not mark the missing Drive transfer as a failure.<br><input type="checkbox" data-k="p2/steps-77-and-78-photos-to-drive-deja-en-ligne-different-nouveau-produit-role-lumecav/1"> Pass   <input class="note" placeholder="Notes"></p>
 <hr />
 <h2 id="phase-c-product-page-and-pricing-steps-81-to-93">Phase C: product page and pricing (steps 81 to 93)</h2>
-<p>Do these for Lemon Haze, then again for Amnesia. For Amnesia, use a link containing <code>brouillon</code>
-at step 84 if you want to see the "points signalés" branch of both AI checks (explained below).</p>
+<p>Do these for Lemon Haze, then again for Amnesia. Local only: for Amnesia, use a link containing
+<code>brouillon</code> at step 84 if you want to see the "points signalés" branch of both AI checks
+(explained at step 85; live has no such branch until the checks are switched on).</p>
 <h3 id="steps-81-to-83-wordpress-page-recycled-name-new-page-formatting-role-gauthier">Steps 81 to 83: WordPress page, recycled name / new page / formatting (role: Gauthier)</h3>
 <p>Outside the CRM. Nothing to click, nothing to check in the CRM. WordPress is not connected.<br><input type="checkbox" data-k="p2/steps-81-to-83-wordpress-page-recycled-name-new-page-formatting-role-gauthier/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="step-84-fiche-redigee-lien-wordpress-et-id-woocommerce-role-gauthier">Step 84: Fiche rédigée, lien WordPress et ID WooCommerce (role: Gauthier)</h3>
-<p>How the link works on this build: only a link of the form <code>https://cbdoo.fr/produit/&lt;slug&gt;</code>
-resolves. The <code>ID produit WooCommerce</code> is a local hash of the slug, computed in the browser
-(<code>https://cbdoo.fr/produit/test-citron-01</code> style links give a four-digit number; for example
-<code>citron-test</code> gives 3708). Nothing is fetched from cbdoo.fr. A link whose text contains
-<code>brouillon</code> makes the step 85 and 92 checks report fixed points; any other link reports <code>OK</code>.
+<p>How the link works on this build (wave 14, <code>docs/wave14/woo.md</code>): the spec has the CRM ask the
+WooCommerce API for the product ID. That needs a read-only WooCommerce key Lukasz has not given
+yet, so the CRM does not ask, and it no longer computes a number from the link either (it did
+until wave 14, and those numbers were invented). Three link shapes are recognised: the product
+page <code>https://cbdoo.fr/produit/&lt;nom&gt;/</code>, the short link <code>https://cbdoo.fr/?p=&lt;ID&gt;</code> and the
+WordPress edit link <code>.../wp-admin/post.php?post=&lt;ID&gt;</code> (all a draft page has). Only the hosts
+<code>cbdoo.fr</code> and <code>www.cbdoo.fr</code> are accepted, and a link pasted in <code>http://</code> is saved in
+<code>https://</code>. The link is saved with the ID <code>à retrouver</code>; once the key exists, <code>Retrouver l'ID
+produit WooCommerce</code> fills it in, and writes at once any exported sale that was waiting on that
+ID (Stock &gt; Ventes). A tab left open since before the deploy can still click <code>Fiche rédigée</code>: its
+old invented number is then saved with an orange <code>(non vérifié)</code>, never as a verified ID.
 - Do: <code>Mon poste</code>, task <code>Fiche à rédiger TEST CITRON 01</code>: the Parcours opens on
   <code>[Lemon Haze] Fiche rédigée</code> (yellow) with the sheet embedded. In block <code>Fiche rédigée</code>, paste
-  <code>https://cbdoo.fr/produit/test-citron-01</code> in <code>Lien fiche WordPress</code>. Check <code>ID produit
-  WooCommerce</code> shows a number. Click <code>Fiche rédigée</code>.
+  <code>https://cbdoo.fr/produit/test-citron-01/</code> in <code>Lien fiche WordPress</code>. Check <code>ID produit
+  WooCommerce</code> shows, in orange, <code>à retrouver plus tard : WooCommerce pas encore relié</code>. Click
+  <code>Fiche rédigée</code>.
 - Expect: status <code>Fiche rédigée</code> (kanban card moves), Gauthier's <code>Fiche à rédiger</code> task closes,
   Karol gets <code>Photos à mettre TEST CITRON 01</code>. The read-only block now has <code>Lien fiche WordPress</code>
-  (the link, the ID in bold) and <code>Modifier le lien</code>. The step 85 block appears at once. Journal
+  (the link, then <code>ID produit WooCommerce</code> and an orange <code>à retrouver</code>), <code>Modifier le lien</code>, and a
+  greyed <code>Retrouver l'ID produit WooCommerce</code> (tooltip <code>WooCommerce pas encore relié : l'ID se
+  retrouve dès que la clé de lecture existe</code>). The step 85 block appears at once. Journal
   (<code>Objet</code> = <code>Fiche produit TEST CITRON 01</code>): <code>Lien fiche WordPress et ID produit WooCommerce</code>,
-  value <code>&lt;lien&gt; · &lt;id&gt;</code>. Parcours: <code>[Lemon Haze] Fiche rédigée</code> green, <code>Corriger cette étape</code>
-  under it.
+  value <code>&lt;lien&gt; · ID produit WooCommerce à retrouver</code>. Parcours: <code>[Lemon Haze] Fiche rédigée</code>
+  green, <code>Corriger cette étape</code> under it.
+- Sheets saved before wave 14 show their old number in bold followed by an orange
+  <code>(non vérifié)</code>, and the same greyed <code>Retrouver l'ID produit WooCommerce</code>: that number was
+  computed from the link and is no longer used to match sales.
 - Negative checks:
   - Before pasting: <code>ID produit WooCommerce</code> reads <code>retrouvé à partir du lien</code> and <code>Fiche rédigée</code>
-    is greyed (tooltip <code>Actif seulement si le lien est collé et l'ID produit WooCommerce
-    retrouvé</code>).
-  - Paste <code>https://example.com/produit/x</code>: orange <code>aucun produit WooCommerce trouvé pour ce lien</code>,
-    button stays greyed.
-  - <code>Modifier le lien</code>, type a bad link, <code>Enregistrer</code>: toast
-    <code>Aucun produit WooCommerce trouvé pour ce lien</code>. With a good link: Journal
-    <code>Lien fiche WordPress corrigé</code>, old and new <code>lien · id</code>. <code>Retour</code> is allowed right after this
-    one (no Slack). <code>Modifier le lien</code> disappears once the sheet is <code>En ligne</code>.
+    is greyed (tooltip <code>Actif seulement si le lien est collé et reconnu, et qu'un produit
+    WooCommerce est derrière (ou WooCommerce pas encore relié)</code>).
+  - Paste <code>https://example.com/produit/x</code>: orange <code>Lien hors de la boutique : cbdoo.fr ou
+    www.cbdoo.fr</code>, button stays greyed. Paste <code>https://cbdoo.fr/boutique/</code>: orange <code>lien non
+    reconnu : adresse de la fiche (.../produit/nom/) ou lien d'édition (post.php?post=ID)</code>.
+  - <code>Modifier le lien</code>, type <code>https://example.com/produit/x</code>, <code>Enregistrer</code>: toast
+    <code>Lien hors de la boutique : cbdoo.fr ou www.cbdoo.fr</code>. With a good link: Journal
+    <code>Lien fiche WordPress corrigé</code>, old and new <code>lien · ...</code>, the new one ending
+    <code>ID produit WooCommerce à retrouver</code>. <code>Retour</code> is allowed right after this one (no Slack).
+    <code>Modifier le lien</code> disappears once the sheet is <code>En ligne</code>, except when the saved link is an
+    edit link (<code>post.php?post=</code> or <code>?p=</code>): the button then reads <code>Remplacer le lien d'édition par
+    l'adresse de la fiche</code>, and only a <code>.../produit/&lt;nom&gt;/</code> address is accepted (another edit link
+    or any change of a page address after <code>En ligne</code>: toast <code>Lien non modifiable</code>).
+  - Local (fixtures driver): identical, the local build has no WooCommerce either.
   - <code>Corriger cette étape</code> (Gauthier or Lukasz) before step 86: toast <code>Étape corrigée</code>, back to
     <code>Nom validé</code>, Karol's <code>Photos à mettre</code> task gone, Journal <code>Statut fiche produit corrigé</code>.
     Click <code>Fiche rédigée</code> again to continue.
   - Karol on this block: <code>Fiche rédigée</code> greyed <code>Réservé à : Gauthier ou Lukasz</code>.<br><input type="checkbox" data-k="p2/step-84-fiche-redigee-lien-wordpress-et-id-woocommerce-role-gauthier/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="step-85-verification-ia-de-la-description-role-gauthier">Step 85: Vérification IA de la description (role: Gauthier)</h3>
-<p>Canned check (no AI reads the page): <code>OK</code> for a normal link, fixed points for a link containing
-<code>brouillon</code>.
-- Expect (normal link): block <code>Vérification IA de la description</code> with green <code>OK</code> and
-  <code>le &lt;D&gt;</code>. No task. Journal: <code>Vérification IA de la description</code> = <code>OK</code>, <code>Qui</code> Automatique. The
-  status does not change.
-- Flagged branch (Amnesia with <code>https://cbdoo.fr/produit/test-amnesia-01-brouillon</code>): orange
-  <code>Points signalés : orthographe : 2 fautes, allégation santé : « apaise »</code>, a button
-  <code>Relancer la vérification</code>, and Gauthier gets <code>Description à corriger TEST AMNESIA 01</code>. To clear
-  it: <code>Modifier le lien</code> to a link without <code>brouillon</code>, <code>Enregistrer</code>, then
-  <code>Relancer la vérification</code>: <code>OK</code>, and the task closes (Journal <code>Vérification IA de la
-  description</code> = <code>OK</code>). <strong>Clear it before step 89</strong>: after <code>En ligne</code> the link can no longer be
-  changed, and a <code>brouillon</code> link would flag step 92 for ever.
+<p>Live (wave 14, <code>docs/wave14/woo.md</code>): the check runs on the server (edge function
+<code>verifier-fiche</code>, then the n8n workflow <code>verification-fiche</code>), and it is not switched on yet: the
+Mistral cost waits for Lukasz's approval and the workflow is imported inactive. Nothing may show a
+green <code>OK</code> that no service produced, so the block says so in orange.
+- Expect (live): block <code>Vérification IA de la description</code> with orange <code>Non vérifié :
+  vérification automatique pas encore branchée. À vérifier sur la page.</code> and <code>le &lt;D&gt;</code> (today),
+  and an active <code>Relancer la vérification</code>. No task, no Slack. Journal: <code>Vérification IA de la
+  description</code> = <code>Non vérifié : vérification automatique pas encore branchée</code>, <code>Qui</code>
+  Automatique. The status does not change. If the deploy did not install <code>verifier-fiche</code> yet,
+  the reason reads <code>service de vérification indisponible</code> instead: same colour, same button.
+- Sheets checked before wave 14 showed a green <code>OK</code> that the canned driver had written without
+  reading the page. They now read <code>Non vérifié : vérification non faite. À vérifier sur la page.</code>
+  with <code>Relancer la vérification</code>. This is expected, not a regression.
+- Local (fixtures driver, simulated clock): the canned check still answers. Normal link: green
+  <code>OK</code> and <code>le &lt;D&gt;</code>, no task, Journal <code>OK</code>. Flagged branch (Amnesia with
+  <code>https://cbdoo.fr/produit/test-amnesia-01-brouillon</code>): orange <code>Points signalés : orthographe :
+  2 fautes, allégation santé : « apaise »</code>, <code>Relancer la vérification</code>, and Gauthier gets
+  <code>Description à corriger TEST AMNESIA 01</code>. To clear it: <code>Modifier le lien</code> to a link without
+  <code>brouillon</code>, <code>Enregistrer</code>, then <code>Relancer la vérification</code>: <code>OK</code>, and the task closes.
+  <strong>Clear it before step 89</strong>: after <code>En ligne</code> the link can no longer be changed.
+- Once switched on without the Mistral check, a health word found in the description (for
+  example <code>apaise</code>) is listed as <code>allégation santé à relire : « apaise »</code> in the orange line, never
+  as a point: no Slack, no task. A <code>Relancer</code> that finds no point any more closes an open
+  <code>Description à corriger</code> task even when some checks stay <code>Non vérifié</code> (they are not
+  Gauthier's to fix).
 - Negative checks: <code>Relancer la vérification</code> is Gauthier only (Lukasz and Karol see it greyed,
-  <code>Réservé à : Gauthier</code>).<br><input type="checkbox" data-k="p2/step-85-verification-ia-de-la-description-role-gauthier/1"> Pass   <input class="note" placeholder="Notes"></p>
+  <code>Réservé à : Gauthier</code>). Live: <code>Relancer</code> records <code>Non vérifié</code> again, with no task. If the
+  step was saved but its check could not be recorded, a toast says <code>Fiche rédigée, vérification
+  non enregistrée : &lt;raison&gt;</code> and the status stays <code>Fiche rédigée</code>.<br><input type="checkbox" data-k="p2/step-85-verification-ia-de-la-description-role-gauthier/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="step-86-photos-ok-role-karol">Step 86: Photos OK (role: Karol)</h3>
 <p>The photo process is deferred (LU-20): placeholder, then a plain button.
 - Do: <code>Mon poste</code>, task <code>Photos à mettre TEST CITRON 01</code> (opens <code>[Lemon Haze] Photos OK</code>). Block
@@ -1947,18 +1985,25 @@ CRM cannot check what prices are on the site.
 <p>Outside the CRM (WordPress homepage). The CRM only carries Karol's task <code>Carrousel TEST CITRON 01</code>.
 - Do: nothing in the CRM. Leave the task open: step 91 closes it.<br><input type="checkbox" data-k="p2/step-90-carrousel-accueil-role-karol/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="steps-91-and-92-termine-then-the-second-ai-check-role-karol">Steps 91 and 92: Terminé, then the second AI check (role: Karol)</h3>
-<p>The second check is canned like step 85: <code>OK</code> for a normal link; for a link containing <code>brouillon</code>,
-<code>Points signalés : prix 10 g différent des prix validés, produit absent du carrousel</code>.
+<p>The second check follows step 85: live, it is not switched on and says <code>Non vérifié</code> in orange.
 - Do: <code>Mon poste</code>, <code>Carrousel TEST CITRON 01</code> (opens <code>[Lemon Haze] Terminé</code>). Block <code>Terminé</code>,
   click <code>Terminé</code>.
-- Expect: status <code>Terminé</code>, the page is read-only, Karol's <code>Carrousel</code> task closes. Block
-  <code>Second contrôle IA de la fiche</code> with green <code>OK</code> <code>le &lt;D&gt;</code>. Journal: <code>Statut fiche produit</code>,
-  <code>En ligne</code> -&gt; <code>Terminé</code>; <code>Second contrôle IA de la fiche</code> = <code>OK</code>. The card stays in column
-  <code>Terminé</code> for 30 days, then disappears from the kanban.
-- Flagged branch (only if a <code>brouillon</code> link reached this step): orange points, button
-  <code>Relancer le contrôle</code> (Karol only), Karol gets <code>Fiche à corriger TEST ...</code>. Since the link can no
-  longer be changed, <code>Relancer le contrôle</code> gives the same points again: close the task with
-  <code>Fait</code> in <code>Mon poste</code> and record the finding.
+- Expect (live): status <code>Terminé</code>, the page is read-only, Karol's <code>Carrousel</code> task closes. Block
+  <code>Second contrôle IA de la fiche</code> with orange <code>Non vérifié : vérification automatique pas encore
+  branchée. À vérifier sur la page.</code> <code>le &lt;D&gt;</code>, and an active <code>Relancer le contrôle</code> (Karol). No
+  <code>Fiche à corriger</code> task. Journal: <code>Statut fiche produit</code>, <code>En ligne</code> -&gt; <code>Terminé</code>;
+  <code>Second contrôle IA de la fiche</code> = <code>Non vérifié : vérification automatique pas encore
+  branchée</code>. Check the seven points of spec card 92 by hand on the page. The card stays in
+  column <code>Terminé</code> for 30 days, then disappears from the kanban.
+- Once the check is switched on, a green <code>OK</code> needs every point checked. Until Lukasz answers
+  LU-20 (photos from Drive) and says how to recognise the homepage carousel, those two points
+  are listed as <code>Non vérifié : ...</code> in orange even when everything else passes. Such a report
+  sends no Slack, and a <code>Relancer le contrôle</code> with no point left closes an open <code>Fiche à
+  corriger</code> task. A step 91 saved while its check could not be recorded shows the toast
+  <code>Terminé, vérification non enregistrée : &lt;raison&gt;</code>.
+- Local (fixtures driver): green <code>OK</code> for a normal link; for a link containing <code>brouillon</code>,
+  <code>Points signalés : prix 10 g différent des prix validés, produit absent du carrousel</code>, button
+  <code>Relancer le contrôle</code> (Karol only), Karol gets <code>Fiche à corriger TEST ...</code>.
 - Negative checks: Gauthier sees <code>Terminé</code> greyed <code>Réservé à : Karol ou Lukasz</code>.<br><input type="checkbox" data-k="p2/steps-91-and-92-termine-then-the-second-ai-check-role-karol/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="step-93-statut-depuis-relances-role-gauthier-karol">Step 93: Statut depuis, relances (role: Gauthier, Karol)</h3>
 <ul>
@@ -2033,7 +2078,7 @@ printing). The plan below keeps <strong>one</strong> bag local so that phase E c
 <p>Automatic at label printing (part 1, step 69). Checked first because the split proposal reads it.
 - Do: menu <code>Mouvements</code>, filters <code>Réf. CBDOO : toutes</code> -&gt; <code>TEST CITRON 01</code>, <code>Type : tous</code> -&gt;
   <code>entrée box</code>.
-- Expect: 20 rows, <code>Date</code> D (the printing day), <code>Batch / Sachet</code> <code>N+1-1</code> ... <code>N+1-20</code>, <code>Type</code>
+- Expect: 20 rows, <code>Date</code> D (the printing day), <code>Batch / Sachet</code> <code>&lt;S1&gt;</code> ... <code>&lt;S20&gt;</code>, <code>Type</code>
   <code>entrée box</code>, <code>Grammes</code> <code>+250</code>, <code>Qui</code> Automatique. No <code>sortie</code> yet: nothing was deducted.<br><input type="checkbox" data-k="p2/step-96-sachets-crees-au-box-role-karol/1"> Pass   <input class="note" placeholder="Notes"></p>
 <h3 id="step-94-repartition-proposee-local-box-emplacement-local-role-lumecav">Step 94: Répartition proposée local / box, emplacement local (role: LUMECAV)</h3>
 <ul>
@@ -2066,15 +2111,15 @@ printing). The plan below keeps <strong>one</strong> bag local so that phase E c
 <p>The "camera" is a list of bags plus a <code>Scanner</code> button (the mockup does the same).
 - Do: on <code>L · Batch N+1</code>, click <code>Scanner</code> (opens <code>Scan</code>, tab <code>Au local</code>, with <code>Batch N+1</code> under
   <code>Scanner QR</code>). In the list <code>choisir un sachet...</code>, pick
-  <code>QR-N+1-1 · TEST CITRON 01 · 1/20 · Au box</code>, click <code>Scanner</code>.
-- Expect: block with <code>Sachet</code> <code>N+1-1 · 1/20</code>, <code>Réf. CBDOO</code> <code>TEST CITRON 01</code>, <code>Batch</code> <code>N+1</code>,
+  bag <code>&lt;S1&gt;</code> (TEST CITRON 01, 1/20, Au box), click <code>Scanner</code>.
+- Expect: block with <code>Sachet</code> <code>&lt;S1&gt; · 1/20</code>, <code>Réf. CBDOO</code> <code>TEST CITRON 01</code>, <code>Batch</code> <code>N+1</code>,
   <code>Résultat</code> green <code>passé En stock local</code>, <code>Emplacement</code> <code>TEST-A05</code>, a line
   <code>TEST CITRON 01</code> <code>local 1 · box 19</code>, then the <code>LU-06</code> placeholder
   (<code>En attente de Lukasz : Cartographie du box</code>). Mouvements: <code>sortie box</code> <code>-250</code> and
-  <code>entrée local</code> <code>+250</code>, <code>Qui</code> LUMECAV. Journal (<code>Objet</code> = <code>Sachet N+1-1</code>):
+  <code>entrée local</code> <code>+250</code>, <code>Qui</code> LUMECAV. Journal (<code>Objet</code> = <code>Sachet &lt;S1&gt;</code>):
   <code>Scan au local : Au box vers En stock local</code>, <code>Au box</code> -&gt; <code>En stock local · TEST-A05</code>.
 - Negative checks:
-  - Scan <code>N+1-1</code> again: orange <code>déjà au local</code>, nothing written.
+  - Scan <code>&lt;S1&gt;</code> again: orange <code>déjà au local</code>, nothing written.
   - The over-maximum warning (<code>Avertissement</code> <code>plus de sachets au local que le maximum (500 g)</code>) is
     tested at step 112, not here (keep one bag local).
   - Karol, Lukasz: no <code>Scan</code> menu; <code>/scan</code> shows <code>Écran pas visible pour Karol.</code>
@@ -2114,11 +2159,19 @@ printing). The plan below keeps <strong>one</strong> bag local so that phase E c
 </ul>
 <hr />
 <h2 id="phase-e-sales-movements-stockouts-steps-100-to-116">Phase E: sales, movements, stockouts (steps 100 to 116)</h2>
-<p>There is no WooCommerce webhook on this build. Sales are entered with the dashed
-<code>Simulation</code> buttons. Since wave 12 (2026-09-26) they are <strong>hidden on the live build</strong> (real
-clock) and the server refuses them there (<code>Simulation désactivée en production</code>), so steps 100
-and 103 can only be walked on the local stack, which runs on the simulated clock. On live,
-check only that no <code>Simulation</code> button appears on <code>Stock</code> or <code>Mouvements</code>.</p>
+<p>Sales enter the stock at the morning order export, never at payment (stock spec v10). Wave 14
+built that path (<code>docs/wave14/woo.md</code>): the n8n workflow <code>ventes-export</code> reads the WooCommerce
+orders marked exported and writes their <code>Vente</code> lines through <code>vente_export_lot</code>. It is
+installed <strong>switched off</strong> (mode <code>arret</code>) until Lukasz gives the read-only WooCommerce key, says
+how an exported order is marked and how grams are written on a variation, and J0 has run. So on
+live no sale reaches the stock yet: on <code>Stock</code>, tab <code>Ventes</code>, check the <code>LU-13</code> panel
+(<code>Manque : la clé WooCommerce en lecture seule, ...</code>) and that no <code>Simulation</code> button appears on
+<code>Stock</code> or <code>Mouvements</code> (the server refuses them on the real clock: <code>Simulation désactivée en
+production</code>).</p>
+<p><strong>Out of date below:</strong> the walk-throughs of steps 100 and 103 describe the v58 simulation
+buttons (<code>Vente site (WooCommerce)</code>, <code>Annulée sur le site</code>) that wave 13 replaced by the v10
+ledger. They need rewriting against the v10 <code>Stock</code> screens; until then walk the local stack by
+the v10 labels on screen and note any difference.</p>
 <h3 id="step-100-vente-enregistree-role-karol">Step 100: Vente enregistrée (role: Karol)</h3>
 <ul>
 <li>Do: <code>Stock</code>, tab <code>Ventes</code>. First select <code>TEST CITRON 01</code>, second <code>10 g</code>, third <code>big bud</code>, click
@@ -2275,12 +2328,12 @@ or fewer. Total stock is still 4990 g (sales do not move stock).
 </ul>
 <h3 id="step-112-scan-retour-du-box-role-lumecav">Step 112: Scan retour du box (role: LUMECAV)</h3>
 <p>The same <code>Au local</code> scan as step 95, used for bags coming back from the box.
-- Do: <code>Scan</code>, tab <code>Au local</code> (no batch filter). Scan <code>QR-N+1-2</code>.
+- Do: <code>Scan</code>, tab <code>Au local</code> (no batch filter). Scan <code>&lt;S2&gt;</code>.
 - Expect: <code>passé En stock local</code>. Because the reference was cut from the site, Karol gets
   <code>Remettre TEST CITRON 01 en ligne</code> (step 116) at this first scan. Journal also shows
   <code>Bandeau derniers sachets retiré</code> / <code>nouveau lot</code> (the 10 % flag of step 113 is cleared by any
   local scan, not only a new lot).
-- Do: scan <code>QR-N+1-3</code>, then the remaining bags <code>4</code> to <code>20</code>.
+- Do: scan <code>&lt;S3&gt;</code>, then the remaining bags <code>&lt;S4&gt;</code> to <code>&lt;S20&gt;</code>.
 - Expect: from the third local bag (750 g local), the <code>Avertissement</code> line
   <code>plus de sachets au local que le maximum (500 g)</code> (a warning, the scan still happens). After the
   last one, <code>Stock</code> shows <code>local 20 · box 0 · vides 0</code>, <code>Local</code> 4990, <code>Box</code> 0; the <code>À ramener</code>
@@ -2315,7 +2368,7 @@ or fewer. Total stock is still 4990 g (sales do not move stock).
 <h3 id="steps-102-and-105-sachet-vide-oui-non-small-bud-et-trim-role-lumecav-then-lukasz">Steps 102 and 105: Sachet vide, Oui / Non, small bud et trim (role: LUMECAV, then Lukasz)</h3>
 <p>Run last: after an <code>Oui</code>, the database ignores sales dated the same day as that <code>Oui</code> when it
 checks steps 113 and 114 (see "Known differences"), which would hide the alerts above.
-- Do: <code>Scan</code>, tab <code>Sachet vide</code>. Pick <code>QR-N+1-1 · TEST CITRON 01 · 1/20 · En stock local</code>,
+- Do: <code>Scan</code>, tab <code>Sachet vide</code>. Pick bag <code>&lt;S1&gt;</code> (TEST CITRON 01, 1/20, En stock local),
   <code>Scanner</code>.
 - Expect: block <code>Définir la small et la trim ?</code> with <code>TEST CITRON 01 · 1 sachet(s) vidé(s) depuis
   le dernier Oui</code>, buttons <code>Oui</code> and <code>Non</code>. <code>Scanner</code> is greyed
@@ -2337,7 +2390,7 @@ checks steps 113 and 114 (see "Known differences"), which would hide the alerts 
     <code>QR-TEST CITRON 01-SM</code>, <code>Small bud (g)</code> 30, <code>Vendus (option)</code> 0,
     <code>Stock option small bud (g)</code> 30, <code>Sachet trim</code> <code>QR-TEST CITRON 01-TR</code>, <code>Trim (g)</code> 10,
     <code>Option small bud sur la fiche</code> orange <code>demandée à Lukasz</code>.
-  - Block <code>Fins de sachet</code>: row <code>&lt;D&gt;</code> / <code>N+1-1</code> / <code>TEST CITRON 01</code> / <strong>Oui</strong> / 30 / 10 /
+  - Block <code>Fins de sachet</code>: row <code>&lt;D&gt;</code> / <code>&lt;S1&gt;</code> / <code>TEST CITRON 01</code> / <strong>Oui</strong> / 30 / 10 /
     <code>Attendu (g)</code> 0 / <code>Écart (g)</code> -40 / LUMECAV. (Attendu is 0 because the 13 800 g of bundle
     sales count as sold since the last <code>Oui</code>; on a normal reference it would be 250.)
   - Journal: <code>Sachet small bud créé pour TEST CITRON 01</code>, <code>Sachet trim créé pour ...</code>,
@@ -2355,7 +2408,7 @@ checks steps 113 and 114 (see "Known differences"), which would hide the alerts 
 - Negative checks:
   - <code>Retour</code> after <code>Oui</code> or <code>Non</code> is refused:
     <code>Impossible: la fin de sachet se corrige avec Corriger cette étape</code>.
-  - Scan <code>N+1-2</code> empty, answer <code>Non</code>, then <code>Annuler le dernier scan</code>: toast <code>Scan annulé</code>, the bag is
+  - Scan <code>&lt;S2&gt;</code> empty, answer <code>Non</code>, then <code>Annuler le dernier scan</code>: toast <code>Scan annulé</code>, the bag is
     <code>En stock local</code> again. After an <code>Oui</code>, <code>Annuler le dernier scan</code> is refused with
     <code>Impossible : ce sachet est fermé par un Oui, passe par Corriger la réponse Oui / Non</code>.
   - <code>Corriger la réponse Oui / Non</code> after scanning another bag: <code>Impossible : un autre sachet a été

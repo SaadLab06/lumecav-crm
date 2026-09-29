@@ -135,7 +135,7 @@ Not findings (verified PASS): see section 3.
 | XSS | PASS | no raw-HTML injection props, no `innerHTML`, no `eval`; one DB-sourced href with `rel="noopener noreferrer"` |
 | Security headers | **FAIL** | L-3 |
 | CORS | **FAIL** | M-3 |
-| Dependency audit | PARTIAL | L-4 |
+| Dependency audit | PASS | L-4 fixed 2026-09-29, `npm audit` 0 vulnerabilities |
 
 ### Insider-threat controls
 | Item | Result | Evidence |
@@ -214,12 +214,67 @@ encryption on the VPS, private key and nightly pull on the owner's laptop.
 | L-6 | fixed | `session.ts` dev code behind `import.meta.env.DEV` | 0 hits in `dist/` |
 | L-7 | fixed | `0718`: 7 FK indexes, `(select auth.uid())` | pgTAP `05` |
 | H-3 | accepted | owner decision 2026-09-25: every role may use Jour suivant; 0720 refuses it and hides the button on the real clock | `tests/horloge.test.ts` |
-| L-4 | open | dependency bump not approved | |
-| F8 | open (Low) | draft edit racing "Valider les lignes"; documented in the review | |
+| L-4 | fixed 2026-09-29: vite 6.4.3, vitest 4.1.11, react-router-dom 7.18.4, supabase CLI pinned exactly at 1.226.4 with an override to tar 7.5.22; `npm audit` 0 vulnerabilities (was 9: 2 critical, 2 high, 5 moderate); no test needed a change | `npm run verify`, `supabase test db`, `npm run test:scenario` on a fresh reset |
+| F8 | fixed (wave 14) | draft edit racing "Valider les lignes"; closed by `0735_brouillon_verrou.sql` plus the client half, see section 7 | pgTAP `13`; two-session race tests in `tests/rls.test.ts` |
 
 Totals: `supabase test db` 821 pass; `npm test` 323 pass; `npm run test:scenario` 50 pass;
 typecheck (app), lint, build clean. Lint `security_definer_view` on the three `*_lisible`
 views is an accepted exception (see section 4).
 
 Not yet in scope, raise with the owner: `etiquettes_imprimees`, `etiquettes_recollees`,
-`sachets_etiquetes` are dates still visible to Gauthier and Jay.
+`sachets_etiquetes` are dates still visible to Gauthier and Jay. **Closed in wave 14 by 0742,
+see section 7.**
+
+---
+
+## 7. Wave 14 status (2026-09-29, local only, not yet deployed)
+
+Reports: `docs/wave14/secu.md` for the first four rows; the other rows come from the lanes
+`flow`, `slack`, `woo`, `comptes` and `ops` (`docs/wave14/<lane>.md`) and the integration pass
+(`docs/wave14/integration.md`), which applied the snippets the secu lane could not.
+
+| ID | Status | Change | Proof |
+|---|---|---|---|
+| Dates visibles (M-1 follow-up) | fixed, end to end since the integration pass (the Parcours payload row below) | `0742_vues_lisibles_dates.sql` redefines the three `*_lisible` views (same columns, same order, same types) and masks the "when" 0713 left raw: `ligne.etiquettes_imprimees`, `sachets_etiquetes`, `etiquettes_recollees` (A G H I J L), `commande.livraison_attendue` (A E F, the tracking partition), `commande.created_at` (A, as `date_creation`), `ligne.created_at` (A C G L), `avoir.created_at` (A, as `avoir.date`). With the seeded matrix Gauthier and Jay lose every masked value; LUMECAV also loses `commande.created_at` and `avoir.created_at` (A only, like `date_creation` and `avoir.date`); Lukasz, Karol and Admin keep everything. No screen of Gauthier or Jay reads them, and no LUMECAV screen reads the two timestamps (the avoir list's sort now breaks ties on `id`, snippet 3, applied). The expected delivery date and the tracking number no longer reach Gauthier through the Parcours payload either (row below), so P3-4 is closed end to end | pgTAP `03` (260 checks): 16 red on 0713, green on 0742; new guard "every date / time column of the three views is classified", seen red with one row removed |
+| Parcours payload (new, Low) | fixed (integration pass) | The parcours Edge Function (raw rows, service role) handed `livraisonAttendue` and `tracking` on every step a role may act on, so Gauthier got them on his product-sheet steps. `redige()` in `src/domain/parcours.ts` now hands them only to the `colis_attente` step, the only one that renders them; `npm run edge:sync` run, the Edge Function ships with the next deploy | a case in `tests/parcours.test.ts` asserting both directions (Gauthier gets neither field off the parcel step; LUMECAV still gets both on it), seen red with the fix reverted |
+| W12-tel (phones) | fixed | A grey button says why under 760 px (`Btn`, `ChoixMedia`) and the menu row scrolls to its current entry (`Nav`); desktop unchanged. The top bar prints a refused "Retour"'s reason as `span#raison-retour.raison-tel`, with `aria-describedby` on the button, for the refusal of a named action only (secu snippet 1, applied in `TopBar.tsx` by the integration pass) | `tests/telephone.test.ts` 24 of 24 (render of `TopBar` with 4 `retour_etat()` answers) |
+| F8 (draft edit race) | fixed | `0735_brouillon_verrou.sql`: `app.ligne_brouillon_verrou()`, a definer BEFORE INSERT/UPDATE/DELETE row trigger on `ligne` for authenticated writes only (`when (current_user = 'authenticated')`), takes FOR SHARE on the parent `commande`, so a draft write racing `b3_valider_lignes` is refused ("Lignes déjà validées : rechargez la commande", 42501) instead of landing. Client half: the draft update and delete ask for the ids back and fail on zero rows; the three draft hooks toast the server's words and reload the order. No new function is executable by authenticated (`05_catalogue` unchanged) | pgTAP `13_brouillon_verrou_test.sql` (15); `tests/rls.test.ts` two-session races, red with the trigger dropped |
+| New role `lumecav_notif` (Slack drain) | new, by design | NOLOGIN NOINHERIT, member of `authenticator`, `statement_timeout 30s`; reached only through PostgREST with a 10-year JWT stored in the n8n credential `lumecav-notif-api`. EXECUTE on `public.notif_reserver` and `public.notif_marquer` only: it can read rendered Slack texts (amounts included) and mark rows sent, nothing else. Not a LOGIN role on purpose: a login role would inherit PUBLIC's pg_net grants (arbitrary outbound HTTP). The bot token lives only in n8n. Revoke without rotating `JWT_SECRET`: `revoke execute on function public.notif_reserver(integer), public.notif_marquer(uuid, boolean, text, text, text) from lumecav_notif;` | pgTAP `07_slack_test.sql` (94); `tests/slack-envoi.test.ts` (anon, authenticated, service_role, Jay and Gauthier refused; `lumecav_notif` through the real local gateway) |
+| New role `webhook_ventes`, functions `woo-produit` and `verifier-fiche` | new, by design | `webhook_ventes`: NOLOGIN NOINHERIT, member of `authenticator`, `statement_timeout 60s`, EXECUTE on `public.vente_export_lot(jsonb)` only (no table, no other function); `app.est_webhook()` accepts its token only when its `iat` is at or above `app.webhook_ventes_jeton.iat_min` (one row, readable by nobody but that definer function), raised by `woo-install.sh --renouveler-jeton`, so a rotation revokes every older token; immediate stop `revoke webhook_ventes from authenticator;`. The service key never sits in n8n. `woo-produit` and `verifier-fiche` check the caller's K right with the caller's JWT, fetch only allowlisted shop hosts over https (no redirects, in n8n too) and never return raw upstream bodies; `verifier-fiche` writes with the service key but only through `k_verif_ia` / `k_controle2`, which re-check the named person's K right, and on the real clock a signed-in person can record only "non vérifié". The installers never put the token or the webhook secret on a command line. Known limit: the step 84 flag `p_id_verifie` is supplied by the browser (internal users only); it records where the ID came from and is not a server proof | pgTAP `08_ventes_woo_test.sql` (83), `14_verif_ia_test.sql` (53); `tests/ventes-woo.test.ts`, `tests/n8n-ventes-export.test.ts` (no `Bearer $(` or `--header=Authorization` in the installer) |
+| M-4 follow-up: TOTP mandatory, account actions | fixed (client) plus aal2 gates (server) | `0740_comptes_2fa.sql` and the edge function `comptes`: TOTP is mandatory at sign-in for every account `app.mfa_obligatoire` names (S modifier, or B and C modifier: Admin and Lukasz with the seed). Admin resets a password or removes a lost phone's factor only at aal2 and never on its own account; the function asks `s_compte_cible` with the caller's JWT before the service key touches GoTrue, and the provisional password is returned once (`Cache-Control: no-store`), never logged or journaled. Limit: the imposed panels are enforced by the client (a modified client skips them, not the aal2 gates on Accès, cancellation and account actions). On 2026-09-28 no account on the VPS had a verified TOTP factor | pgTAP `11_comptes_2fa_test.sql` (107); `tests/comptes.test.ts` (47 with the function served) |
+| Server watchdog band | new, by design | `0741_veille.sql`: `public.veille_alertes()` answers only S modifiers at aal2 (`app.exiger_aal2()`), `app.veille_noter()` is postgres and service_role only. The watchdog passes its secrets (anon key, Slack webhook, ping URL) to curl through root-only temp files, never argv | pgTAP `12_veille_test.sql` (52); `tests/veille.test.ts` |
+| L-4 | fixed, plan below as executed | fixed 2026-09-29: vite 6.4.3, vitest 4.1.11, react-router-dom 7.18.4, supabase CLI pinned exactly at 1.226.4 with an override to tar 7.5.22; `npm audit` 0 vulnerabilities (was 9: 2 critical, 2 high, 5 moderate); no test needed a change. Step 2 (Vitest 4 fallout) needed nothing; step 3 went straight to v7 because the router has no relative links, forms, actions or fetchers | 1179 vitest, 54 scenario, 1697 pgTAP, tsc, lint, build |
+
+**L-4 exact bump plan** (`npm audit` on 2026-09-28: 9 findings, 2 critical, 2 high, 5
+moderate; Node 24.11.1). One commit per step, each gated by `npm run verify`,
+`supabase test db` and `npm run test:scenario` on a freshly reset database.
+
+1. Dev toolchain. In `package.json` `devDependencies`: `"vite": "^6.4.3"` (fixes the three
+   vite advisories, <= 6.4.2, and pulls `esbuild ^0.25`, which fixes GHSA-67mh-4wv8-2f99;
+   stay on Vite 6, whose default build target still covers older warehouse phones),
+   `"vitest": "^4.1.11"` (fixes GHSA-82fw-gwwq-j7x9 and the vite-node chain; needs vite
+   ^6 || ^7 || ^8 and Node ^20 || ^22 || >= 24), keep `@vitejs/plugin-react` 4.7.0 (accepts
+   vite ^4.2 to ^7). Pin the CLI exactly, `"supabase": "1.226.4"` (1.226.4 pins `tar`
+   7.4.3 exactly and is the last 1.x), and add
+   `"overrides": { "supabase": { "tar": "7.5.22" } }` (same major; the CLI's postinstall only
+   calls `extract` from `tar`). `npm install`, then
+   `./node_modules/supabase/bin/supabase.exe --version` must print 1.226.4. If the
+   postinstall fails with the override, drop it and record `tar` as an accepted dev-only
+   risk: it only extracts the CLI's own GitHub release archive.
+2. Vitest 4 fallout. `vi.restoreAllMocks()` no longer resets `vi.fn()` state: add
+   `vi.clearAllMocks()` in `afterEach` where call counts are asserted
+   (`tests/ai-lecture.test.ts`, `tests/video-envoi.test.ts`). Check first that the `'@'`
+   alias (`vitest.config.ts`) and `import.meta.glob(..., { query: '?raw' })`
+   (`tests/telephone.test.ts`) still resolve under Vite's module runner.
+3. React Router, in two commits. (a) On 6.30.6, turn on the v7 behaviours:
+   `createBrowserRouter(routes, { future: { v7_relativeSplatPath: true, v7_fetcherPersist: true,
+   v7_normalizeFormMethod: true, v7_partialHydration: true, v7_skipActionErrorRevalidation: true } })`
+   in `src/router.tsx` and `<RouterProvider router={router} future={{ v7_startTransition: true }} />`
+   in `src/App.tsx`; run the gates. (b) `"react-router-dom": "^7.18.4"`, drop the flags. The
+   v7 package re-exports `react-router`, so the import sites stay; `useBlocker`
+   (`ChoixMedia.tsx`) and `UNSAFE_LocationContext` / `UNSAFE_RouteContext` (`Embarque.tsx`)
+   are still exported (`tsc` confirms). The open-redirect advisory (GHSA-wrjc-x8rr-h8h6) is
+   not reachable today: every `navigate` / `Link` target is a literal or `tache.lien`, which
+   only definer RPCs write since 0712.
+4. Expected result: `npm audit` 0 critical, 0 high after step 1, 0 findings after step 3.
+   Update the L-4 row above and the pin wording in `CLAUDE.md`.

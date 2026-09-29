@@ -1026,14 +1026,18 @@ brief.
 - **R7. Fixed carrier list.** `CHRONOPOST`, `COLISSIMO`, `GLS` only, and the spec does not
   say what an unlisted carrier does. Column is nullable with the check allowing null, so an
   unknown carrier stays empty rather than blocking a reception. Confirm.
+  Wave 14 (owner default, 0732): DPD, UPS, DHL and MONDIAL RELAY join the three; the check,
+  `TRANSPORTEURS` and the n8n label schema hold the same seven, and a label read OK with no
+  known carrier shows "non reconnu".
 - **R8. Undo across aggregates.** `retour()` locks one scope row. An action that wrote
   across two aggregates (relier touches both `reception` and `commande`) records the order
   as its scope and the reception in `inverse.aussi`. Correct, but it means the concurrency
   check covers the order and not the reception. Acceptable here because a reception is only
   ever touched by LUMECAV, and noted so nobody is surprised later.
-- **R9. Realtime.** Enabled on `tache` and `journal` so Mon poste and the Journal update
-  live. Not enabled on business tables: with six users, TanStack Query invalidation after a
-  mutation is enough and costs far less than a subscription per screen.
+- **R9. Realtime.** Not used (decided wave 14). Mon poste and the Nav badge poll the task
+  queries every 30 s while the tab is visible and refetch on focus (`src/hooks/transverse.ts`);
+  at six users that costs nothing and needs no publication or websocket. Business tables rely
+  on TanStack Query invalidation after a mutation.
 
 ---
 

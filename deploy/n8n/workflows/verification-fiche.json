@@ -1,0 +1,386 @@
+{
+  "id": "LumecavVerifFich",
+  "name": "LUMECAV · Vérification fiche (étapes 85 et 92)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "timezone": "Europe/Paris"
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "27def462-6071-5a49-a3e5-3a73001a26be",
+      "name": "Webhook vérification",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "7b2e4a31-85bb-4d7f-8c20-8f2d1b1c1d85",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lumecav/verification",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "LumecavWebhook01",
+          "name": "lumecav-webhook"
+        }
+      },
+      "notes": "Steps 85 and 92: reads the product page (shop hosts only, no redirect), runs the deterministic checks, and the Mistral check only when Réglages ia is true (Lukasz approves the cost). Called only by the verifier-fiche edge function. Never 200 on a failure. docs/wave14/woo.md."
+    },
+    {
+      "id": "9bdec4b8-663b-5d1d-8899-f79ca1bb5738",
+      "name": "Entrée",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Settings only Lukasz can give, then the input check (docs/wave14/woo.md, \"verification-fiche\").\n//   hotes       the shop's hosts; the page is fetched only there (the link comes from the\n//               database: no other host, https only, no redirect followed).\n//   ia          the Mistral chat check (spelling, consistency with the Caractéristiques, health\n//               claims). false until Lukasz approves its cost: those checks are then reported\n//               \"non vérifié\", never OK.\n//   carrousel   a text marking the homepage carousel block (a CSS class, a block name). ''\n//               until Lukasz says how to recognise it: point 7 of step 92 is then not checked.\nconst REGLAGES = {\n  hotes: [],\n  ia: false,\n  carrousel: '',\n};\n\nconst e = $input.first().json.body ?? {};\nconst etape = e.etape === 85 || e.etape === 92 ? e.etape : null;\nconst lien = typeof e.lien === 'string' ? e.lien.trim() : '';\n// https, a plain host name (no user info, no port), an optional path and query.\nconst m = lien.match(/^https:\\/\\/([a-z0-9.-]+)(\\/[^\\s#]*)?$/i);\nif (!etape || !m) {\n  return [{ json: { ok: false, http: 400, reponse: { erreur: 'entrée invalide' } } }];\n}\nconst hote = m[1].toLowerCase();\nif (REGLAGES.hotes.length === 0) {\n  return [{ json: { ok: false, http: 200, reponse: { verifie: false, raison: 'boutique non réglée dans n8n' } } }];\n}\nif (!REGLAGES.hotes.includes(hote)) {\n  return [{ json: { ok: false, http: 200, reponse: { verifie: false, raison: 'lien hors de la boutique' } } }];\n}\nconst caracteristiques = e.caracteristiques && typeof e.caracteristiques === 'object' ? e.caracteristiques : null;\nreturn [{\n  json: {\n    ok: true,\n    etape,\n    lien,\n    accueil: 'https://' + hote + '/',\n    ref_cbdoo: typeof e.ref_cbdoo === 'string' ? e.ref_cbdoo : null,\n    caracteristiques,\n    prix_valides: e.prix_valides && typeof e.prix_valides === 'object' ? e.prix_valides : null,\n    id_woo: typeof e.id_woo === 'string' && /^\\d{1,12}$/.test(e.id_woo) ? e.id_woo : null,\n    ia: REGLAGES.ia === true,\n    carrousel: String(REGLAGES.carrousel || ''),\n  },\n}];"
+      }
+    },
+    {
+      "id": "ca5c7b7d-496c-5d9b-8149-f26def34351c",
+      "name": "Entrée valide ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "983f22f3-5e5f-5690-8371-a420e7621897",
+      "name": "Page produit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -100
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $json.lien }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "LUMECAV-CRM verification fiche"
+            }
+          ]
+        },
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "5d2e5c98-2fdb-51d0-bb9e-e15b91aa4c8b",
+      "name": "Page d'accueil",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -100
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $('Entrée').first().json.accueil }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "LUMECAV-CRM verification fiche"
+            }
+          ]
+        },
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "127ef0e2-31da-59a4-b03b-f7457b4bdcb4",
+      "name": "Contrôles",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The deterministic checks, on the product page and the homepage as fetched (full response,\n// text, no redirect followed). Spec card 85: spelling, consistency with the Caractéristiques,\n// no health claim. Spec card 92, seven points: 1 published, 2 name equals Réf. CBDOO, 3 at\n// least one photo from the batch's Drive, 4 every variation price equals the validated\n// prices, 5 description consistent and no health claim, 6 WooCommerce ID equals the CRM's,\n// 7 product in the homepage carousel.\n// What cannot be checked goes to `non_verifies`, never to OK. Output: { final: true, http,\n// reponse } when the answer is ready, or { final: false, mistral_corps, deterministe } when\n// the Mistral check (Réglages ia) must run first.\nconst d = $('Entrée').first().json;\nconst page = $('Page produit').first().json;\nconst accueil = $input.first().json;\n\nconst IA_ATTENTE = \" (vérification IA en attente de l'accord de Lukasz)\";\n\nconst ENTITES = {\n  quot: '\"', amp: '&', lt: '<', gt: '>', nbsp: ' ', rsquo: \"'\", lsquo: \"'\", laquo: '«', raquo: '»', hellip: '…',\n  eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë', agrave: 'à', acirc: 'â', ccedil: 'ç', icirc: 'î', iuml: 'ï',\n  ocirc: 'ô', ucirc: 'û', ugrave: 'ù', uuml: 'ü', oelig: 'œ', Eacute: 'É', Agrave: 'À', Ccedil: 'Ç',\n};\nfunction decoder(s) {\n  return String(s)\n    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))\n    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))\n    .replace(/&([a-z]+);/gi, (x, nom) => (Object.prototype.hasOwnProperty.call(ENTITES, nom) ? ENTITES[nom] : x));\n}\nfunction texte(html) {\n  return decoder(String(html || '').replace(/<(script|style)[\\s\\S]*?<\\/\\1>/gi, ' ').replace(/<[^>]+>/g, ' '))\n    .replace(/\\s+/g, ' ').trim();\n}\nfunction normal(s) {\n  return String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\n}\nfunction grammes(v) {\n  const m = String(v || '').trim().toLowerCase().match(/^(\\d+)\\s*-?\\s*(?:g|gr|grammes?)$/);\n  return m ? Number(m[1]) : null;\n}\nconst statut = (r) => (r && !r.error ? Number(r.statusCode) : NaN);\nconst corps = (r) => (r && typeof r.body === 'string' ? r.body : r && typeof r.data === 'string' ? r.data : '');\n\n// Health-claim words (French). A word is not a claim (\"sans traitement chimique\"): without the\n// AI check (Réglages ia) a hit is listed under non_verifies, to re-read on the page, never as a\n// point (no Slack, no task). With ia the Mistral check judges the claims and the list is unused.\nconst SANTE = /(?:^|[^a-zà-ÿ])(apais\\w*|soulag\\w*|guéri\\w*|gueri\\w*|thérapeut\\w*|therapeut\\w*|médic\\w*|medic\\w*|remède\\w*|anxi\\w*|anti-?stress|stress\\w*|insomni\\w*|sommeil|douleur\\w*|anti-?inflammat\\w*|dépress\\w*|traitement\\w*)/gi;\nfunction allegations(t) {\n  const vus = new Set([...String(t).matchAll(SANTE)].map((m) => m[1].toLowerCase()));\n  return [...vus].map((mot) => 'allégation santé à relire : « ' + mot + ' »');\n}\n\nfunction fin(http, reponse) {\n  return [{ json: { final: true, http, reponse } }];\n}\n\nconst code = statut(page);\nif (!Number.isFinite(code) || code >= 500 || (code >= 400 && code !== 404 && code !== 410)) {\n  return fin(502, { erreur: 'page produit illisible', detail: Number.isFinite(code) ? 'HTTP ' + code : 'injoignable' });\n}\nconst absente = code === 404 || code === 410;\nconst redirige = code >= 300 && code < 400;\nif (d.etape === 85 && absente) return fin(200, { verifie: false, raison: 'page pas encore publiée' });\nif (d.etape === 85 && redirige) return fin(200, { verifie: false, raison: 'la page redirige vers une autre adresse' });\nif (d.etape === 92 && (absente || redirige)) {\n  return fin(200, {\n    verifie: true,\n    points: [absente ? 'page non publiée ou introuvable (HTTP ' + code + ')' : 'la page redirige (HTTP ' + code + ') : lien à corriger'],\n    non_verifies: ['nom, photos, prix, description, ID produit WooCommerce et carrousel : page absente'],\n  });\n}\n\nconst html = corps(page);\nconst titre = texte((html.match(/<h1[^>]*class=\"[^\"]*product_title[^\"]*\"[^>]*>([\\s\\S]*?)<\\/h1>/i) || [])[1]);\nconst courte = texte((html.match(/<div[^>]*class=\"[^\"]*woocommerce-product-details__short-description[^\"]*\"[^>]*>([\\s\\S]*?)<\\/div>/i) || [])[1]);\nconst iDesc = html.search(/id=\"tab-description\"/i);\nconst bloc = iDesc < 0 ? '' : html.slice(iDesc, iDesc + 30000).replace(/^[^>]*>/, '');\nconst finBloc = bloc.search(/<[^>]*\\bid=\"tab-(?!description)/i);\nconst longue = texte(finBloc < 0 ? bloc : bloc.slice(0, finBloc));\nconst description = [courte, longue].filter(Boolean).join('\\n');\n\nconst points = [];\nconst nonVerifies = [];\n\nif (d.etape === 92) {\n  // 2. Name equals Réf. CBDOO.\n  if (!d.ref_cbdoo) nonVerifies.push('nom : Réf. CBDOO absente du CRM');\n  else if (!titre) nonVerifies.push('nom : titre illisible sur la page');\n  else if (normal(titre) !== normal(d.ref_cbdoo)) points.push('nom sur la page « ' + titre + ' » différent de la Réf. CBDOO « ' + d.ref_cbdoo + ' »');\n\n  // 3. At least one photo; its Drive origin waits for LU-20.\n  const photos = (html.match(/woocommerce-product-gallery__image/g) || []).length;\n  if (photos === 0) points.push('aucune photo sur la page');\n  nonVerifies.push('photos : origine Drive du batch (LU-20)');\n\n  // 4. Variation prices against the validated prices.\n  const brut = (html.match(/data-product_variations=\"([^\"]*)\"/i) || [])[1];\n  let variations = null;\n  try { variations = brut ? JSON.parse(decoder(brut)) : null; } catch { variations = null; }\n  if (!d.prix_valides) nonVerifies.push('prix : pas encore validés dans le CRM');\n  else if (!Array.isArray(variations)) nonVerifies.push('prix : variations illisibles sur la page');\n  else {\n    const parGrammes = new Map();\n    for (const v of variations) {\n      const g = Object.values(v && v.attributes ? v.attributes : {}).map(grammes).find((x) => x !== null);\n      if (g !== undefined && typeof v.display_price === 'number') parGrammes.set(g, v.display_price);\n    }\n    for (const [cle, prix] of Object.entries(d.prix_valides)) {\n      if (typeof prix !== 'number') continue;\n      const g = Number(cle);\n      if (!parGrammes.has(g)) points.push('variation ' + g + ' g absente de la page');\n      else if (Math.abs(parGrammes.get(g) - prix) > 0.005) {\n        points.push('prix ' + g + ' g différent des prix validés (' + parGrammes.get(g) + ' € au lieu de ' + prix + ' €)');\n      }\n    }\n  }\n\n  // 6. WooCommerce ID.\n  const idPage = (html.match(/name=\"add-to-cart\"\\s+value=\"(\\d+)\"/i) || html.match(/data-product_id=\"(\\d+)\"/i) || html.match(/<body[^>]*class=\"[^\"]*\\bpostid-(\\d+)/i) || [])[1];\n  if (!d.id_woo) nonVerifies.push('ID produit WooCommerce : pas encore vérifié dans le CRM');\n  else if (!idPage) nonVerifies.push('ID produit WooCommerce : illisible sur la page');\n  else if (idPage !== d.id_woo) points.push('ID produit WooCommerce de la page (' + idPage + ') différent de celui du CRM (' + d.id_woo + ')');\n\n  // 7. Homepage carousel.\n  const html0 = corps(accueil);\n  if (!d.carrousel) nonVerifies.push(\"carrousel de la page d'accueil (en attente de Lukasz)\");\n  else if (statut(accueil) !== 200 || !html0) nonVerifies.push(\"carrousel : page d'accueil illisible\");\n  else {\n    const i = html0.indexOf(d.carrousel);\n    const bloc = i < 0 ? '' : html0.slice(i, i + 60000);\n    const chemin = d.lien.replace(/^https:\\/\\/[^/]+/i, '');\n    const present = bloc && (bloc.includes(chemin) || (idPage && (bloc.includes('data-product_id=\"' + idPage + '\"') || bloc.includes('post-' + idPage + ' '))));\n    if (i < 0) nonVerifies.push(\"carrousel : bloc introuvable sur la page d'accueil\");\n    else if (!present) points.push(\"produit absent du carrousel de la page d'accueil\");\n  }\n}\n\n// 85, and point 5 of 92: the description.\nif (!description) nonVerifies.push('description introuvable sur la page');\nelse if (!d.ia) {\n  if (d.etape === 85) nonVerifies.push('orthographe' + IA_ATTENTE);\n  nonVerifies.push('cohérence avec les caractéristiques' + IA_ATTENTE);\n  const mots = allegations(description);\n  nonVerifies.push(...(mots.length ? mots : ['allégations santé' + IA_ATTENTE]));\n}\n\nif (!d.ia || !description) {\n  return fin(200, { verifie: true, points, non_verifies: nonVerifies });\n}\n\nconst schemaListe = { type: 'object', properties: { points: { type: 'array', items: { type: 'string' } } }, required: ['points'], additionalProperties: false };\nreturn [{\n  json: {\n    final: false,\n    deterministe: { points, non_verifies: nonVerifies },\n    mistral_corps: {\n      model: 'mistral-small-latest',\n      temperature: 0,\n      max_tokens: 800,\n      response_format: {\n        type: 'json_schema',\n        json_schema: {\n          name: 'verification_fiche',\n          strict: true,\n          schema: {\n            type: 'object',\n            properties: { orthographe: schemaListe, coherence: schemaListe, allegation_sante: schemaListe },\n            required: ['orthographe', 'coherence', 'allegation_sante'],\n            additionalProperties: false,\n          },\n        },\n      },\n      messages: [\n        {\n          role: 'system',\n          content:\n            \"Tu relis la description d'une fiche produit de fleurs de CBD, en français. Réponds uniquement en JSON. \" +\n            'orthographe : chaque faute (mot fautif et correction). coherence : chaque contradiction entre la description et les caractéristiques fournies (odeur, aspect, goût, couleur, taille des fleurs). ' +\n            \"allegation_sante : chaque phrase qui attribue un effet sur la santé, le sommeil, le stress, la douleur ou une maladie. Liste vide quand il n'y a rien. Pas d'autre commentaire.\",\n        },\n        { role: 'user', content: JSON.stringify({ description: description.slice(0, 12000), caracteristiques: d.caracteristiques }) },\n      ],\n    },\n  },\n}];"
+      }
+    },
+    {
+      "id": "72de5350-4a76-5985-bbaf-dd91e0cd4211",
+      "name": "IA ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.final }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cd3cf92d-fedb-55e8-9767-406e8a8d8aa5",
+      "name": "Mistral",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        -200
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.mistral.ai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "mistralCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.mistral_corps) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "mistralCloudApi": {
+          "id": "rOgdG71UIZToc9bp",
+          "name": "mistral-key"
+        }
+      }
+    },
+    {
+      "id": "d0c2f151-7a5f-5b28-af37-22b3243d14f4",
+      "name": "Fusion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Mistral's answer (chat completions, strict JSON schema) merged with the deterministic\n// checks. Anything unexpected (HTTP error, timeout, no choice, content that is not the\n// schema) answers 502: the edge function then stores \"non vérifié\", never OK.\nconst c = $('Contrôles').first().json;\nconst d = $('Entrée').first().json;\nconst r = $input.first().json;\n\nconst echec = (detail) => [{ json: { http: 502, reponse: { erreur: 'vérification IA indisponible', detail } } }];\nif (!r || r.error) return echec('Mistral injoignable');\nconst contenu = r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content : null;\nif (typeof contenu !== 'string') return echec('réponse Mistral vide');\nlet a;\ntry { a = JSON.parse(contenu); } catch { return echec('réponse Mistral illisible'); }\nconst liste = (x) => (x && Array.isArray(x.points) && x.points.every((p) => typeof p === 'string') ? x.points.map((p) => p.trim()).filter(Boolean) : null);\nconst ortho = liste(a && a.orthographe);\nconst coherence = liste(a && a.coherence);\nconst sante = liste(a && a.allegation_sante);\nif (!ortho || !coherence || !sante) return echec('réponse Mistral hors schéma');\n\nconst points = [...c.deterministe.points];\n// Card 92 point 5 is consistency and health claims; spelling belongs to card 85.\nif (d.etape === 85) points.push(...ortho.map((p) => 'orthographe : ' + p));\npoints.push(...coherence.map((p) => 'cohérence : ' + p));\npoints.push(...sante.map((p) => 'allégation santé : ' + p));\nreturn [{ json: { http: 200, reponse: { verifie: true, points: points.slice(0, 20), non_verifies: c.deterministe.non_verifies } } }];"
+      }
+    },
+    {
+      "id": "9c3eed61-f3d5-5bf2-812a-6315cff4f3c2",
+      "name": "Réponse",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.reponse) }}",
+        "options": {
+          "responseCode": "={{ $json.http }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook vérification": {
+      "main": [
+        [
+          {
+            "node": "Entrée",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrée": {
+      "main": [
+        [
+          {
+            "node": "Entrée valide ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrée valide ?": {
+      "main": [
+        [
+          {
+            "node": "Page produit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Page produit": {
+      "main": [
+        [
+          {
+            "node": "Page d'accueil",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Page d'accueil": {
+      "main": [
+        [
+          {
+            "node": "Contrôles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contrôles": {
+      "main": [
+        [
+          {
+            "node": "IA ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA ?": {
+      "main": [
+        [
+          {
+            "node": "Mistral",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mistral": {
+      "main": [
+        [
+          {
+            "node": "Fusion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusion": {
+      "main": [
+        [
+          {
+            "node": "Réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

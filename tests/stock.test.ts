@@ -73,7 +73,17 @@ const CMD = 'CMD-VITEST-V10';
 const LIGNE = 'd0000000-0000-4000-8000-0000000000a1';
 const BATCH = 'ZV10';
 const ID_WOO = 'ZV5102';
-const sac = (n: number): string => `${BATCH}-${n}`;
+/**
+ * Bag n of the scratch line. Since 0738 j_imprimer numbers bags from the S- counter (S-1401
+ * upward, after the pre-printed J0 labels), so the IDs are read back after the print (col 2)
+ * instead of being assumed from the batch.
+ */
+const idsSachets = new Map<number, string>();
+function sac(n: number): string {
+  const id = idsSachets.get(n);
+  if (!id) throw new Error(`Sachet ${n} de ${BATCH} pas encore imprimé`);
+  return id;
+}
 
 type Rangee = Record<string, unknown>;
 interface Reponse {
@@ -590,10 +600,23 @@ describe("l'exemple du pipeline, colonnes 1 à 14", () => {
 
   it("col 2 : 40 sachets de 250 g étiquetés au box, et pas une ligne de registre", async () => {
     await faire('LUMECAV', 'j_imprimer', { p_ligne_id: LIGNE });
-    const sachets = await lire<{ poids_g: number; lieu: string }>('LUMECAV', `sachet?select=poids_g,lieu&ligne_id=eq.${LIGNE}`);
+    const sachets = await lire<{ id: string; qr: string; n: number; poids_g: number; lieu: string }>(
+      'LUMECAV',
+      `sachet?select=id,qr,n,poids_g,lieu&ligne_id=eq.${LIGNE}&order=n`,
+    );
     expect(sachets).toHaveLength(40);
     expect(sachets.every((s) => s.poids_g === 250 && s.lieu === 'Au box')).toBe(true);
     expect(await mouvements(DE_REF)).toHaveLength(1);
+    for (const s of sachets) idsSachets.set(s.n, s.id);
+  });
+
+  it('col 2 (0738) : chaque sachet porte un ID S- à la suite, à partir de S-1401, et son QR ne porte que cet ID', async () => {
+    const ids = [...Array(40).keys()].map((i) => sac(i + 1));
+    const numeros = ids.map((id) => Number(/^S-(\d{4,})$/.exec(id)?.[1] ?? NaN));
+    expect(numeros.every((x) => Number.isInteger(x) && x >= 1401)).toBe(true);
+    expect(numeros.every((x, i) => i === 0 || x === (numeros[i - 1] ?? 0) + 1)).toBe(true);
+    const qr = await lire<{ id: string; qr: string }>('LUMECAV', `sachet?select=id,qr&ligne_id=eq.${LIGNE}`);
+    expect(qr.every((s) => s.qr === s.id)).toBe(true);
   });
 
   it('col 3 : 4 sachets scannés du box au local, toujours une seule ligne, 36 box, 4 local, 10 000 g', async () => {

@@ -24,7 +24,10 @@
  * assertion is a flaky test rather than a strict one.
  */
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import * as processus from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { LIGNES_DEJA_VALIDEES, exigerLigneTouchee } from '@/domain/messages';
 
 // The local stack's well known demo keys. `supabase status` prints these exact strings;
 // they are derived from the fixed local JWT secret and are worthless anywhere else.
@@ -807,4 +810,188 @@ describe('0707 : les gardes de K et de U lisent la matrice', () => {
       expect(obtenu.sort()).toEqual([...passent].sort());
     });
   }
+});
+
+// ---------------------------------------------------------------------------
+// SECURITY_AUDIT.md F8, migration 0735: a B3 draft line write racing Valider les lignes.
+//
+// Two real sessions against the local database: one runs b3_valider_lignes and holds its
+// transaction open a moment, the other writes a draft line meanwhile, as PostgREST would
+// (role authenticated, the caller's claims). Each case uses its own committed throwaway
+// order under an id no counter hands out; afterAll removes it and everything b3 wrote for
+// it (Journal, task, notification, action_log). The trigger skips postgres, so the
+// cleanup's own deletes are untouched by it.
+// ---------------------------------------------------------------------------
+
+const F8_LIGNE: Record<string, string> = {
+  'CMD-ZZ-F8-A': '0735f800-0000-4000-8000-00000000000a',
+  'CMD-ZZ-F8-B': '0735f800-0000-4000-8000-00000000000b',
+  'CMD-ZZ-F8-C': '0735f800-0000-4000-8000-00000000000c',
+};
+const F8_CMD = Object.keys(F8_LIGNE);
+
+function psql(script: string): string {
+  return execFileSync(
+    'docker',
+    ['exec', '-i', 'supabase_db_Lumecav', 'psql', '-U', 'postgres', '-tA', '-q', '-v', 'ON_ERROR_STOP=1'],
+    { input: script, encoding: 'utf8' },
+  );
+}
+
+// tests/node-shim.d.ts declares only execFileSync; spawn is typed here, to the slice used.
+interface Flux {
+  on(evenement: 'data', f: (d: { toString(encodage: 'utf8'): string }) => void): void;
+}
+interface Enfant {
+  stdout: Flux;
+  stderr: Flux;
+  stdin: { end(texte: string): void };
+  on(evenement: 'error', f: (e: unknown) => void): void;
+  on(evenement: 'close', f: () => void): void;
+}
+const { spawn } = processus as unknown as { spawn(cmd: string, args: string[]): Enfant };
+
+/** A second session, started now and left running: resolves with its output once it ends. */
+function psqlEnFond(script: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const p = spawn('docker', ['exec', '-i', 'supabase_db_Lumecav', 'psql', '-U', 'postgres', '-tA', '-q']);
+    let sortie = '';
+    p.stdout.on('data', (d) => (sortie += d.toString('utf8')));
+    p.stderr.on('data', (d) => (sortie += d.toString('utf8')));
+    p.on('error', reject);
+    p.on('close', () => resolve(sortie));
+    p.stdin.end(script);
+  });
+}
+
+/** What PostgREST sets for a signed-in person, for the rest of the transaction. */
+function commeQui(uid: string): string {
+  return `select set_config('request.jwt.claims', json_build_object('sub', '${uid}', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+set local role authenticated;`;
+}
+
+/**
+ * One draft write as that person in its own transaction, its value or
+ * 'ERR:<sqlstate>:<message>' on an R: line. `pause` seconds pass before the commit.
+ */
+function ecritureBrouillon(uid: string, requete: string, pause = 0): string {
+  return `begin;
+create function pg_temp.f8(p_sql text) returns text language plpgsql as $f$
+declare v text;
+begin
+  begin execute p_sql into v; exception when others then v := 'ERR:' || sqlstate || ':' || sqlerrm; end;
+  return v;
+end $f$;
+-- Created by postgres: since 0716 a new function is executable by nobody until granted.
+grant execute on function pg_temp.f8(text) to authenticated;
+${commeQui(uid)}
+select 'R:' || coalesce(pg_temp.f8($q$${requete}$q$), '<aucune ligne>');
+${pause ? `select pg_sleep(${pause});` : ''}
+commit;`;
+}
+
+function valider(uid: string, cmd: string, pause = 0): string {
+  return `begin;
+${commeQui(uid)}
+select public.b3_valider_lignes('${cmd}');
+${pause ? `select pg_sleep(${pause});` : ''}
+commit;`;
+}
+
+function lignesR(sortie: string): string[] {
+  return sortie
+    .split('\n')
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith('R:'))
+    .map((s) => s.slice(2));
+}
+
+function f8Nettoyer(): void {
+  const cmds = F8_CMD.map((c) => `'${c}'`).join(',');
+  psql(`
+delete from public.notification where cmd_id in (${cmds});
+delete from public.tache where cmd_id in (${cmds});
+delete from public.journal where cmd_id in (${cmds});
+delete from public.action_log where scope_id in (${cmds});
+delete from public.ligne where cmd_id in (${cmds});
+delete from public.commande where id in (${cmds});`);
+}
+
+function f8Fixture(cmd: string): void {
+  psql(`
+insert into public.commande (id, date_creation, statut, fournisseur_id, mode, fournisseur_lu, fournisseur_valide)
+values ('${cmd}', '2026-09-13', 'Devis reçu', 'f1', 'Devis', 'Green Valley', true);
+insert into public.ligne (id, cmd_id, ref_fournisseur, quantite_kg, prix_achat_g, categorie, type_produit, nouveau)
+values ('${F8_LIGNE[cmd]}', '${cmd}', 'ZZ F8', 1, 0.5, 'Cher', 'Fleur', 'oui');`);
+}
+
+const attendre = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe('F8 (0735) : le brouillon B3 ne passe plus après Valider les lignes', () => {
+  beforeAll(() => {
+    f8Nettoyer();
+    for (const c of F8_CMD) f8Fixture(c);
+  }, 30_000);
+  afterAll(() => f8Nettoyer(), 30_000);
+
+  it("une modification lancée pendant la validation attend, puis est refusée au lieu d'atterrir", async () => {
+    const cmd = 'CMD-ZZ-F8-A';
+    const b3 = psqlEnFond(valider(COMPTE.Lukasz.uid, cmd, 2.5));
+    await attendre(800);
+    const debut = Date.now();
+    const karol = lignesR(
+      psql(ecritureBrouillon(COMPTE.Karol.uid, `update public.ligne set quantite_kg = 9 where id = '${F8_LIGNE[cmd]}' returning 'modifiée'`)),
+    );
+    const attente = Date.now() - debut;
+    await b3;
+    expect(karol).toEqual([`ERR:42501:${LIGNES_DEJA_VALIDEES}`]);
+    // It waited for the validation to commit rather than trusting the old draft state.
+    expect(attente).toBeGreaterThan(1000);
+    const etat = `select 'R:' || quantite_kg || '|' || (select lignes_validees from public.commande where id = '${cmd}')
+      from public.ligne where id = '${F8_LIGNE[cmd]}';`;
+    expect(lignesR(psql(etat))).toEqual(['1.000|true']);
+  }, 30_000);
+
+  it('dans l ordre inverse, la validation attend la modification et la compte', async () => {
+    const cmd = 'CMD-ZZ-F8-B';
+    const karol = psqlEnFond(
+      ecritureBrouillon(COMPTE.Karol.uid, `update public.ligne set quantite_kg = 5 where id = '${F8_LIGNE[cmd]}' returning 'modifiée'`, 2.5),
+    );
+    await attendre(800);
+    psql(valider(COMPTE.Lukasz.uid, cmd));
+    expect(lignesR(await karol)).toEqual(['modifiée']);
+    // Karol's "à vérifier" message lists the quantity that is stored, not the old one.
+    const message = `select 'R:' || array_to_string(lignes, '/') from public.notification where cmd_id = '${cmd}' and col = '7';`;
+    expect(lignesR(psql(message))[0]).toMatch(/^\s*ZZ F8 · 5(\.0+)? kg · /);
+  }, 30_000);
+
+  it('sans course : le brouillon marche encore, puis une fois validé la mise à jour touche 0 ligne et le client le dit', async () => {
+    const cmd = 'CMD-ZZ-F8-C';
+    const patch = (quantite: number) =>
+      fetch(`${API}/rest/v1/ligne?id=eq.${F8_LIGNE[cmd]}&select=id`, {
+        method: 'PATCH',
+        headers: { ...entetes(jeton('Karol')), 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify({ quantite_kg: quantite }),
+      });
+
+    const avant = await patch(2);
+    const lignesAvant = (await avant.json()) as unknown[];
+    expect(avant.ok).toBe(true);
+    expect(lignesAvant).toHaveLength(1);
+    expect(() => exigerLigneTouchee(lignesAvant)).not.toThrow();
+
+    psql(valider(COMPTE.Lukasz.uid, cmd));
+
+    const apres = await patch(3);
+    const lignesApres = (await apres.json()) as unknown[];
+    // PostgREST still answers 200 with nothing touched: the client has to check.
+    expect(apres.status).toBe(200);
+    expect(lignesApres).toEqual([]);
+    expect(() => exigerLigneTouchee(lignesApres)).toThrow(LIGNES_DEJA_VALIDEES);
+
+    // An RPC or service write on the validated order is not the draft and still goes through.
+    const direct = `update public.ligne set quantite_kg = 4 where id = '${F8_LIGNE[cmd]}';
+      select 'R:' || quantite_kg from public.ligne where id = '${F8_LIGNE[cmd]}';`;
+    expect(lignesR(psql(direct))[0]).toMatch(/^4(\.0+)?$/);
+  }, 30_000);
 });

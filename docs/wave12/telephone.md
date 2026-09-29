@@ -169,6 +169,11 @@ width, tabs and filters wrap): B, D, I, K, N, O, P, R, S, T. Notes:
   is wider than the screen and opens scrolled to the start, so "Journal" or "Accès" can be
   highlighted off screen. Fixing it needs a `scrollIntoView` in `Nav.tsx` (JS); left out on
   purpose. LUMECAV's 4 entries fit.
+  **Fixed in wave 14** (`docs/wave14/secu.md`, W12-tel): `Nav.tsx` sets only `#nav`'s own
+  `scrollLeft` from `positionMenu` (`src/lib/defilement.ts`), not `scrollIntoView`, which
+  can also scroll the page or `#main`. A current entry already fully visible does not move
+  the row; a row the person scrolled by hand is left alone until the current entry changes.
+  On a desktop the menu is a column that never overflows sideways, so nothing moves.
 - **Parcours progress dots stay 11 px.** They are a map; the 44 px arrows are the way to move
   step to step on a phone.
 - **`table.t { display: block }`** is the CSS-only way to make every table scroll. Some
@@ -186,6 +191,15 @@ width, tabs and filters wrap): B, D, I, K, N, O, P, R, S, T. Notes:
   lane: title-only is a deliberate choice (wave 4 finding X1, in `Btn.tsx`'s header, removed
   the visible `.why` line because the mockup has none), so showing it on a phone is a
   product decision. Open question for the next wave, see "Review fixes".
+  **Fixed in wave 14** (`docs/wave14/secu.md`, W12-tel), option (a) below: under 760 px a
+  grey `Btn` prints its reason as a `.raison-tel` line under it, and an upload zone
+  (`ChoixMedia`) prints it once for its group of source buttons. Above 760 px `.raison-tel`
+  is `display: none`, so the desktop stays the mockup's (wave 4 X1 holds). "Réservé à : ..."
+  lines carry the class `reserve`: option (b) is one CSS rule if Lukasz prefers it. The top
+  bar's refused "Retour" now says why too: `TopBar.tsx` prints `span#raison-retour.raison-tel`
+  (and `aria-describedby` on the button) for the refusal of a named action only, not for
+  "Rien à annuler" nor "Vérification en cours" (integration pass, secu snippet 1).
+  `tests/telephone.test.ts` renders the top bar for four `retour_etat()` answers: 24 of 24.
 - Label printing (P0-3) and everything else in `docs/gaps.md` are other lanes.
 
 ---

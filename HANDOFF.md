@@ -1,7 +1,7 @@
 # HANDOFF: LUMECAV CRM, resume here
 
-Last updated 2026-09-27 after wave 13, on branch `master` (pushed to the private repo
-SaadLab06/lumecav-crm, branch `main`).
+Last updated 2026-09-29 after wave 14 (built, full gates pending, not yet deployed), on
+branch `master` (pushed to the private repo SaadLab06/lumecav-crm, branch `main`).
 
 Read this first, then `PLAN.md`. This file is the live status; `PLAN.md` is the contract
 and does not change much. If the two disagree, this file is newer.
@@ -36,7 +36,7 @@ highest version number present. `docs/changelog.md` tracks what changed between 
 
 ---
 
-## Current state: wave 13 deployed and LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25)
+## Current state: wave 14 built, not yet deployed; wave 13 LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25, test data removed 2026-09-28)
 
 | Wave | What | Status |
 |---|---|---|
@@ -55,6 +55,205 @@ highest version number present. `docs/changelog.md` tracks what changed between 
 | 11 | Who-is-next block, real photo and video capture with review, 0722 f_video_fichier, 0723 access closed by default, Drive/WordPress/Slack research, gap list | done 2026-09-26, deployed |
 | 12 | Phone layout, simulation buttons closed on production (0724), next person named in the block, test-data cleanup script | done 2026-09-26, deployed |
 | 13 | Stock switched to the stock pipeline v10 (0725 to 0729): append-only ledger, v_stock / v_reachat, export, SAV, customer returns, J0 tool | done 2026-09-27, deployed (backup `/var/backups/lumecav/avant-migration-2026-09-27-115009.dump.gpg`); **J0 not run yet** |
+| 14 | The `docs/gaps.md` list (0730 to 0743): Slack drain, WooCommerce ID lookup and sales pull, honest page checks, labels and box plan printed, scan field, reminders and closure, passwords and mandatory TOTP, watchdog, restorable backups, OCR outage, dates hidden, phone details | built 2026-09-29; full gates pending; **not yet deployed** |
+
+### Wave 14, 2026-09-29: the gap list
+
+Plan `docs/wave14/scout.json`, one report per lane in `docs/wave14/` (`slack.md`, `woo.md`,
+`impression.md`, `scan.md`, `flow.md`, `comptes.md`, `ops.md`, `secu.md`), then
+`integration.md` (the snippets each lane could not apply itself) and `docs-pass.md`. Each lane
+was reviewed on two lenses and fixed, and every new guard was seen red. **Built and tested
+locally, not deployed.** Gates: the orchestrator's clean `supabase db reset` and full run are
+pending (the integration pass had `tsc` and `eslint` clean, pgTAP 15 files / 1699 PASS, and
+vitest failures only from rows an interrupted run left in the local database). Status per row
+in `docs/gaps.md`.
+
+What each gap id now does:
+
+- **P0-1 Slack drain: built, OFF until Lukasz's workspace and bot token.** Every minute n8n
+  (`slack-envoi.json`) reserves queued rows with `notif_reserver`, posts them, and records
+  Slack's answer with `notif_marquer`, as the NOLOGIN role `lumecav_notif` (0730). Channels and
+  mentions map in `app.slack_canal` / `app.slack_membre`, product threads (field 44) live in
+  `app.slack_fil`. `app.slack_activer(url)` goes live and skips the backlog; kill switch
+  `update app.slack_reglage set actif = false;`. The Journal (R) shows a grey, green or orange
+  Slack line. `deploy/slack-install.sh` installs it and never switches Slack on.
+- **P0-3 labels:** screen J prints Zebra 98 x 150 labels (EtiquetteZebra, in-page
+  window.print); new bags S-1401 upward, never below (0738, counter `_compteur` 'sachet'), QR =
+  ID. **P3-2:** box plan recorded on the v10 à ramener rule and printed on A4 with a reprint
+  (0739); col 107 list aligned and independent of the caller's role.
+- **P0-6 sales export and P1-1 WooCommerce ID lookup: built, OFF until the read-only key.**
+  Sales (LU-13): the n8n workflow `ventes-export` pulls WooCommerce orders marked exported and
+  writes them through `vente_export_lot` as the role `webhook_ventes` (0736). Installed at rest
+  (mode `arret`); needs the read-only WooCommerce key, the export marker, the grams attribute,
+  J0 and Lukasz's go (`docs/wave14/woo.md`, "Mise en service"). Step 84 never invents an ID
+  (`fiche_produit.id_woo_verifie`, only verified IDs match sales): without the key a link is
+  saved with the ID `à retrouver`, and "Retrouver l'ID produit WooCommerce" fixes each live
+  sheet once the key is in. `deploy/woo-install.sh` once after the deploy
+  (`--renouveler-jeton` rotates the sales token).
+- **P1-2 page checks: an honest `Non vérifié`, the real check built and OFF.** Steps 85 and
+  92 show `Non vérifié` until `verifier-fiche` and its workflow are switched on (0737); old
+  green OKs read `Non vérifié : vérification non faite`. Waits on the Mistral cost approval,
+  the carousel marker and LU-20. **P0-7** (simulation buttons) stays closed since 0724.
+- **P1-3 reminders.** 0732 `app.job_relances`: steps 24 (late parcel), 25 (missing invoice) and
+  93 (sheet status unchanged) open their task and queue their message the day after, then
+  every 2 days; triggers close them when the reason goes away. `jobs_quotidiens` isolates a
+  failing reminder run (Journal "Relances non faites") so the stock alerts still commit.
+- **P1-4 Mon poste refresh.** Tasks and the Nav badge poll every 30 s while the tab is
+  visible and refetch on focus. No Realtime (`PLAN.md` R9).
+- **P1-5 password change and Admin reset.** Top bar "Mot de passe". Accès, block Comptes
+  (Admin at aal2, never on its own account): "Réinitialiser le mot de passe" (provisional,
+  changed at next sign-in), "Retirer la 2FA (téléphone perdu)", "Demander un nouveau mot de
+  passe". Edge function `comptes` (0740). The sign-in form says a forgotten password goes to
+  Admin. Self-service reset by email stays deferred (real addresses and SMTP).
+- **P1-6 TOTP mandatory for Lukasz and Admin.** `app.mfa_obligatoire(role)` (S modifier, or B
+  and C modifier): enrolment, then the code at every sign-in, in panels that close only by
+  signing out. Enforced by the client; the server keeps its aal2 gates.
+- **P1-7 watchdog.** `deploy/veille/lumecav-veille.sh` every 10 minutes (minute 7, 17 ... 57),
+  14 checks (disk, the three backups, containers, site, certificate, daily jobs, OCR webhook,
+  2FA, drill, laptop pull, Slack drain, sales export), shown to Admin at aal2 in a band under
+  the top bar (0741 `veille_alertes()`), syslog on each transition. Its Slack incoming webhook
+  and dead-man ping are empty by default.
+- **P1-8 incremental backups and restore drill.** `deploy/backup/lumecav-backup.sh`: encrypted
+  per-file storage mirror that keeps content types (`stockage/`, new files only, nightly
+  manifest). `lumecav-exercice.sh` restores the dump into a throwaway container every Sunday at
+  05:15 UTC and compares every table and file (`exercice-*.txt`). The laptop pull fetches new
+  files only, in the background. Restore: `deploy/backup/restore.md`.
+- **P1-9 an OCR outage is no longer recorded as unreadable.** `lecture-document.json` answers
+  502 on a Mistral outage; the CRM says "Service de lecture indisponible (...). Réessayer plus
+  tard.", keeps the file and records nothing. Installed with `deploy/n8n/importer-workflow.sh`
+  (backup, checks, import, publish, restart, smoke test, rollback).
+- **P1-10 closure.** The spec's rule stays (a returned new product still needs its name). The
+  Clôturée step lists every reason the order cannot close and who acts, and "Vérifier la
+  clôture" runs step 80 at once. 0733 closes the order when a name is validated or a sheet goes
+  En ligne or Terminé (nothing did before) and refuses "Corriger le nom" on a Clôturée order.
+- **P1-11** the step 18 and 48 toasts say what the server really creates.
+- **P1-12 scanner field.** Screen M: one field for a keyboard-wedge scanner (burst detection,
+  AZERTY text corrected only toward a known bag or `S-NNNN`) and a camera button where the
+  browser reads QR codes itself (Chrome on Android). The Sac entamé field reads a scan the same
+  way. The hardware (P2-5) is Lukasz's.
+- **P3-3** (a) the comparisons freeze `dernier` and Débloquer recomputes them, (b) a scan
+  clears the reorder flags only for a bag of a lot printed since (both 0734), (c) screen K's
+  `qui` lists come from one table (`QUI_CLIC_FICHE`).
+- **P3-4.** F8 closed (0735 trigger, plus the client half). Dates hidden from Gauthier and Jay
+  (0742: label dates, expected delivery, the three insert timestamps; LUMECAV also loses two
+  creation timestamps), and the Parcours payload no longer carries the delivery date and
+  tracking off the parcel step. **L-4 (dependency bump) done 2026-09-29**: vite 6, vitest 4, react-router-dom 7, CLI still 1.226.4 (tar overridden), `npm audit` 0.
+- **P3-5 retention.** 0731, weekly: Slack rows sent or given up deleted after 90 days,
+  `action_log` after 6 months, Journal and tasks never.
+- **P3-7.** Step 93: 1 day, then every 2 days. Step 29: DPD, UPS, DHL and MONDIAL RELAY join
+  the three carriers. Step 35: "colis attendu depuis N jours", orange from day 15.
+- **Phone details (W12-tel).** Below 760 px a grey button says why under it, the top bar's
+  refused Retour too, and the menu row scrolls to the current entry. Desktop unchanged.
+- **Retour while Slack is off (0743).** Still refused for an action that queued a message, but
+  the reason says `attend l'envoi` or `était prévu, il ne partira pas` instead of claiming a
+  message left; step 63's Journal row says `thread Slack produit demandé`.
+- **J0 tooling ready, blocked on Lukasz.** `deploy/stock-j0.py` (S-1401 floor, box bags carry
+  `plan_id = 'J0'`, `--expect-bags` / `--expect-grams`, one file that rehearses and imports only
+  with `-v executer_j0=1`), runbook `deploy/stock-j0.md`, all 1393 Zebra labels with
+  `docs/etiquettes/generer.py --zebra-tous`.
+
+| Migration | Lane | What |
+|---|---|---|
+| 0730_slack_envoi | slack | outbox columns on `notification`; `app.slack_reglage`, `slack_canal`, `slack_membre`, `slack_fil`; role `lumecav_notif`; `notif_reserver`, `notif_marquer`, `app.slack_activer`, `slack_etat` |
+| 0731_retention_historique | slack | `app.purger_historique`; cron `lumecav_purge_historique`, Sunday 04:30 UTC |
+| 0732_relances | flow | `app.relance_due`, `app.job_relances`, two closing triggers; `jobs_quotidiens` and `jour_suivant_impl` call it; carrier check widened |
+| 0733_cloture_retour | flow | deferred trigger `fiche_cloture`; `k_corriger_fiche` refuses the name correction on a Clôturée order |
+| 0734_comparaisons_scan_local | flow | `app.calc_comparaisons`; `b3_valider_lignes`, `c_debloquer`, `m_scan_local` redefined |
+| 0735_brouillon_verrou | flow | F8: trigger `ligne_brouillon_verrou` |
+| 0736_ventes_woo | woo | `fiche_produit.id_woo_verifie`; `k_fiche_redigee`, `k_lien_modifier` with `p_id_verifie`; `k_id_woo_retrouve`; role `webhook_ventes`, `app.webhook_ventes_jeton`, `app.est_webhook`; `vente_export_lot`; `vente_export`, `app.refs_export` and the simulation guard redefined |
+| 0737_verif_ia | woo | `k_verif_ia`, `k_controle2` re-created (`verifie`, `raison`, `non_verifies`); `app.auteur_verification` |
+| 0738_sachet_numero | impression | counter `sachet`, `app.nouvel_id_sachet`; `j_imprimer` redefined |
+| 0739_plan_box_v10 | impression | `l_plan_box_impl`, `app.job_a_ramener` on the v10 rule |
+| 0740_comptes_2fa | comptes | `app.mfa_obligatoire`, `app.mdp_a_changer`; `mon_compte_etat`, `mot_de_passe_change`, `mfa_journal`, `s_compte_*`, `comptes_etat` |
+| 0741_veille | ops | `app.veille`, `app.veille_noter`, `public.veille_alertes` |
+| 0742_vues_lisibles_dates | secu | the three `*_lisible` views mask the remaining dates |
+| 0743_integration | integration | Retour's Slack wording (`app.retour_refus`, `public.retour`); step 63 Journal text |
+
+Also new: edge functions `comptes`, `woo-produit`, `verifier-fiche` (`remote-install.sh` now
+installs every folder under `supabase/functions/`); n8n workflows `slack-envoi`,
+`ventes-export`, `woo-produit`, `verification-fiche`, all imported inactive. Scheduled jobs
+after this wave: pg_cron `lumecav_jobs_quotidiens` 04:00 UTC daily (now with the reminders) and
+`lumecav_purge_historique` Sunday 04:30 UTC (0731); host cron backup 03:30 UTC, n8n backup
+03:40 UTC, drill Sunday 05:15 UTC, watchdog every 10 minutes at minute 7; laptop pull 06:00
+local and at logon.
+
+**Owner defaults applied** (reversible; how is in each report's "Defaults" section):
+
+- Slack: off until activated; the backlog queued before the first activation is skipped;
+  rows sent or given up kept 90 days, the Retour history 6 months, the Journal never pruned;
+  an unmapped channel waits a day, then its rows are given up; each message links to the CRM
+  once `url_crm` is set. Retour wording option A (refused, but honest).
+- Page checks: an honest `Non vérifié`; the real check off until the Mistral cost is approved.
+- Labels: new bags from S-1401; the J0 Zebra layout with n/N and no category line; the box
+  plan on A4 grouped by product, "Emplacement au box" blank until LU-06; the Monday and
+  Thursday "À ramener du box" list on the v10 rule.
+- Scan: the browser's own QR reader, no library; J0 box bags carry `plan_id = 'J0'`; a
+  US-layout scanner corrected only toward a known bag or the `S-NNNN` format.
+- Flow: one open reminder task per person (C5); step 93 the day after then every 2 days, to
+  the actor the spec lists; step 29 seven carriers; step 35 orange after 14 days, no message.
+- Accounts: TOTP mandatory for Lukasz and Admin; Admin resets a password or removes a lost
+  phone at aal2, never on its own account; a reset password is provisional.
+- Server alerts go to Admin in the CRM only; Slack only through the watchdog's own webhook.
+- Dates hidden from Gauthier and Jay (LUMECAV also loses `commande.created_at` and
+  `avoir.created_at`); phones show why a button is grey (option a); the top bar's Retour line
+  only for a refused named action.
+
+**Live facts recorded this wave.** On 2026-09-28 the test data (supplier `test`,
+CMD-2026-001, REC-2026-001: 121 rows, 7 files) was removed from production with
+`deploy/nettoyage-test.sh`, after the user's explicit yes. Backups
+`/var/backups/lumecav/avant-nettoyage-2026-09-28-082017*`. Counters were reset, so the next real
+order is CMD-2026-001. The same day no account on the VPS had a verified TOTP factor.
+
+**Deploying wave 14, in order** (VPS data changes still need the user's yes):
+
+1. Read-only first: who `app.mfa_obligatoire` will force (`docs/wave14/comptes.md`, VPS step
+   1) and what the first 06:00 run will remind (`docs/wave14/flow.md`, VPS step 3). Warn Lukasz
+   (authenticator app at his next page load) and Karol (reminders).
+2. `bash deploy/deploy.sh root@72.62.233.218`: encrypted pre-migration dump, 0730 to 0743,
+   every edge function, the backup, drill and watchdog scripts and crons, then a verbose
+   watchdog run. Everyone reloads the CRM.
+3. Check: `select jobname, schedule from cron.job` lists `lumecav_jobs_quotidiens | 0 4 * * *`
+   and `lumecav_purge_historique | 30 4 * * 0`;
+   `select valeur from public._compteur where cle = 'sachet';` gives 1400; the `comptes` curl
+   (`docs/wave14/comptes.md`, VPS step 5) answers exactly
+   `{"message":"Connexion requise"} HTTP401`.
+4. Admin signs in at once and enrols TOTP; Lukasz at his next sign-in. Accès, block Comptes
+   shows both "Active".
+5. First mirror, first drill and every watchdog check in one session (`docs/wave14/ops.md`,
+   VPS step 3). `rapatriement` and `deux_facteurs` alert until the laptop and the accounts
+   catch up.
+6. OCR workflow: `bash /opt/lumecav/release/deploy/n8n/importer-workflow.sh` (after step 2:
+   0732 widens the carrier check first).
+7. `bash /opt/lumecav/release/deploy/woo-install.sh` once (sales JWT, gateway, credential
+   `lumecav-crm-ventes`, three workflows imported inactive).
+8. Only when Lukasz provides them: Slack (`docs/wave14/slack.md`, "VPS": token file,
+   `slack-install.sh`, a dry run on a scratch channel, then channels, members and
+   `app.slack_activer`); the WooCommerce key (credential `woocommerce-lecture`, publish
+   `LumecavWooProd84`, deploy with `VITE_WP_DRIVER=serveur`, then "Retrouver l'ID produit
+   WooCommerce" per live sheet); the sales export after J0 (`docs/wave14/woo.md`, "Mise en
+   service" step 4); the page checks (`hotes`, then `ia: true` once the cost is approved).
+9. Production PC: the Zebra driver's default stock 98 x 150 mm, Chrome margins "Aucune" and
+   scale 100 %, then one test label with "Relancer l'impression" (writes nothing).
+10. Retire `/root/lumecav-comptes.txt`: Admin clicks "Demander un nouveau mot de passe" for
+    each account; ask the user before deleting the file.
+
+**Left after wave 14, and who it waits on.**
+
+- Orchestrator: done on 2026-09-29: the full gates on a clean reset, the L-4 dependency bump,
+  `src/lib/types.generated.ts` regenerated. Left: the deploy above, and this wave's row flipped
+  to deployed.
+- The user: Admin's TOTP; re-registering the laptop pull task (elevated `setup-laptop.ps1`);
+  optionally a dead-man ping account and the watchdog's Slack webhook. The owner: a
+  passphrase on the backup key and its offline copy.
+- Lukasz: his TOTP; the Slack workspace, four channels, bot token and member IDs; the
+  read-only WooCommerce key, how an exported order is marked, the grams attribute, the small
+  bud option on an order line, the non-stock products and the export days; the Mistral cost
+  and the carousel marker for the page checks; the J0 sheet and his go; the scanner model and
+  LUMECAV's phone. Plus each report's "Questions for Lukasz", notably Retour option B for a
+  queued Slack message, whether a returned new product still needs its name, new batch
+  numbers after 4492, the numbering of sac entamé labels, and a category line on labels.
+- Still deferred: LU-06, LU-17, LU-19, LU-20, and the external halves of LU-13 and LU-18
+  (table below).
 
 ### Wave 13, 2026-09-27: stock pipeline v10
 
@@ -90,7 +289,8 @@ Plan and every report in `docs/wave13/` (`plan.md` first, then `13.1-sql.md` sec
 "Sacs à part" sheet for weighed small bud, trim and remainders). Then follow
 `deploy/stock-j0.md`: dry run, the mandatory pre-J0 listing of unbagged validated lines
 (approved by Lukasz), then the import, which calls `app.j0_stock`. Until J0 the Stock screens
-say "Inventaire J0 pas encore écrit" and no stock alert fires.
+say "Inventaire J0 pas encore écrit" and no stock alert fires. Wave 14 rewrote the tool and
+its runbook (`docs/wave14/scan.md`): run it after 0738 and 0739 are deployed.
 
 ### Wave 12, 2026-09-26
 
@@ -100,13 +300,18 @@ Reports in `docs/wave12/`. Four lanes, each reviewed on two lenses and fixed.
   menu becomes a scrolling row under the top bar, the top bar wraps, tables scroll inside
   their block, inputs and upload zones take the full width, tap targets are 44 px. CSS only;
   desktop unchanged. Open: a disabled button's reason lives only in `title`, which phones
-  never show (product decision); the menu row does not scroll to the current item.
+  never show (product decision); the menu row does not scroll to the current item. Both
+  fixed in wave 14 (W12-tel).
 - **Simulation buttons closed on production** (`simulations.md`, 0724). `SimBtn` renders
   nothing on the real clock (and while the flag loads). `vente_webhook`, `l_vente_annuler` and
   `n_sav` refuse `authenticated` on the real clock ("Simulation désactivée en production");
-  service_role passes the new guard. Known: those RPCs already refused the service key
-  before 0724 (0501 reads the legacy `request.jwt.claim.role` GUC), so the future real
-  WooCommerce and SAV webhooks need their own exemption fix.
+  service_role passes the new guard. Sales (LU-13): since wave 14 the n8n workflow
+  `ventes-export` pulls WooCommerce orders marked exported and writes them through
+  `vente_export_lot` as the role `webhook_ventes` (0736). Installed at rest (mode `arret`);
+  needs the read-only WooCommerce key, the export marker, the grams attribute, J0 and
+  Lukasz's go (`docs/wave14/woo.md`, "Mise en service"). Step 84 never invents an ID
+  (`fiche_produit.id_woo_verifie`, only verified IDs match sales); steps 85 and 92 show
+  `Non vérifié` until `verifier-fiche` and its workflow are switched on.
 - **Next person named** (`noms-suivants.md`). User decision 2026-09-26: the "who is next"
   block names the expected actor ("par Lukasz") for every role, LUMECAV and Gauthier
   included. The redacted Parcours payload now keeps `qui2` of not-done steps only; who did a
@@ -188,7 +393,8 @@ pass, each reviewed on two lenses (correctness, security/ops) and fixed.
   Journal row. Refuses a second run.
 - **Known gap.** n8n turns a Mistral outage or bad API key into HTTP 200 `{ erreur }`, which
   the CRM still records as an unreadable invoice. Fix belongs in
-  `deploy/n8n/workflows/lecture-document.json` (answer non-200 on a Mistral failure).
+  `deploy/n8n/workflows/lecture-document.json` (answer non-200 on a Mistral failure). Fixed
+  in wave 14 (P1-9); the workflow is imported on the VPS with `importer-workflow.sh`.
 
 ### Wave 8, 2026-09-23
 
@@ -222,7 +428,8 @@ HTTPS step in the deploy README; F-5, F-6 accepted) and `docs/verification-wave8
 Small leftovers, none blocking: `dernier` in C's price table is derived client side rather
 than frozen by `b3_valider_lignes` (laneA item 2); `m_scan_local` clears
 `derniers_sachets_le` on any lot because the column stores no batch (laneD); the `Btn qui`
-lists in `FichesProduit.tsx` are still hand written (laneC).
+lists in `FichesProduit.tsx` are still hand written (laneC). All three closed in wave 14
+(P3-3).
 
 ### Wave 7, 2026-09-22: NEW-1, NEW-2, NEW-3, NEW-4, W6-9, W6-10
 
@@ -380,6 +587,13 @@ iterate with the stack up and `db reset`.
    supabase_kong_Lumecav` fixes it. The reset itself also ends with a harmless 502 line.
 6. **Check the migration number is free** before adding one, and do one clean `db reset`.
    Two files shared `0704` for a day because every apply had been incremental.
+7. **2FA in local dev (wave 14).** The seeded Lukasz and Admin must use 2FA, so a "Je suis"
+   switch to either asks for an authenticator code, and every `supabase db reset` wipes the
+   factors (enrol again once per reset). To skip it while developing, put
+   `VITE_MFA_DEV_OFF=1` in `.env.local` (dev build only; the server's aal2 gates stay).
+   `tests/comptes.test.ts` removes Admin's and Jay's factors while it runs and puts them
+   back afterwards, but GoTrue ends Admin's other sessions when the test verifies its own
+   factor: a browser signed in as Admin is signed out by a test run.
 
 ---
 
@@ -492,11 +706,13 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 
 | # | Work | Blocked on |
 |---|---|---|
-| 1 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `72-62-233-218.sslip.io`). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` | nothing |
-| 2 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real). Admin and Lukasz enrol TOTP on first sensitive action. Encrypted off-box backups live since 2026-09-25: GPG key `lumecav-backup@local` on the laptop (`~/.lumecav-backup`, private key exported to `lumecav-backup-sec.asc` there, no passphrase yet), public key at `/etc/lumecav/backup-pubkey.asc`, task `LumecavBackupPull` pulls `*.gpg` daily 06:00 and at logon into `~/LumecavBackups`. Restore with the VPS pg_restore (the dump is PG 17 format; the local stack is older). Still open: a real domain (later, owner decision), the n8n non-200 fix above | the user |
-| 3 | The small wave 8 leftovers listed above | nothing |
-| 4 | The six LU-xx deferred decisions | Lukasz |
-| 5 | Re-diff when Lukasz ships the next spec version | Lukasz |
+| 1 | **Finish wave 14**: full gates on a clean `db reset`, the L-4 dependency bump (`SECURITY_AUDIT.md` section 7, one commit per step), `src/lib/types.generated.ts` regenerated once, then the deploy and the VPS steps in "Deploying wave 14, in order" above | nothing (orchestrator) |
+| 2 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `72-62-233-218.sslip.io`). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens` and, from wave 14, `lumecav_purge_historique`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` (to retire, see wave 14 step 10) | nothing |
+| 3 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real); test data removed 2026-09-28. From wave 14 Admin and Lukasz must enrol TOTP at sign-in (none had a factor on 2026-09-28). Encrypted off-box backups live since 2026-09-25: GPG key `lumecav-backup@local` on the laptop (`~/.lumecav-backup`, private key exported to `lumecav-backup-sec.asc` there, no passphrase yet), public key at `/etc/lumecav/backup-pubkey.asc`, task `LumecavBackupPull` (disabled by hand; re-register with the wave 14 `setup-laptop.ps1`) pulls into `~/LumecavBackups`. Restore with the VPS pg_restore (the dump is PG 17 format; the local stack is older). Still open: a real domain (later, owner decision), the key passphrase and its offline copy | the user, the owner |
+| 4 | Switch on what wave 14 built and left off: Slack, the WooCommerce ID lookup, the sales export (after J0), the page checks (wave 14, deploy step 8) | Lukasz (accounts, key, answers) |
+| 5 | J0: the filled sheet and Lukasz's go, then `deploy/stock-j0.md` | Lukasz |
+| 6 | The six LU-xx deferred decisions, and the "Questions for Lukasz" of each wave 14 report | Lukasz |
+| 7 | Re-diff when Lukasz ships the next spec version | Lukasz |
 
 Every fix wave so far has been followed by two independent read-only lanes (code review
 and fidelity) before being called done. Keep doing that: it is what caught wave 5's
@@ -610,12 +826,12 @@ Each renders an `EnAttenteDeLukasz` panel where the decision would go.
 
 | Code | Missing | Where |
 |---|---|---|
-| LU-06 | Box map, "cartographie du box" | L, M (steps 97, 98, 111) |
-| LU-13 | Order export automation: the CRM entry point `vente_export` exists (wave 13); the n8n export that calls it with the service role is missing (see `table-export-etiquettes-lumecav-v1.html`) | L (107) |
+| LU-06 | Box map, "cartographie du box". Since wave 14 the box plan prints with a blank "Emplacement au box" column to fill by hand | L, M (steps 97, 98, 111) |
+| LU-13 | Order export automation. CRM side done: `vente_export` (wave 13), then `vente_export_lot`, the role `webhook_ventes` and the n8n workflow `ventes-export` (wave 14, at rest in mode `arret`). Missing from Lukasz: the read-only WooCommerce key, how an exported order is marked, the grams attribute, J0 and his go (see `table-export-etiquettes-lumecav-v1.html`) | L (107) |
 | LU-17 | Pricing logic, owner named "Pépé" | K (87) |
-| LU-18 | Product swap: covered in the CRM by the SAV type Échange (stock v10 column 11); the external "CRM SAV 2.0" and its n8n webhook are missing | N (101, 103, 104) |
+| LU-18 | Product swap. CRM side done: the SAV type Échange (stock v10 column 11). Missing: the external "CRM SAV 2.0" and its webhook, which would need a public HTTPS address for n8n (sales, by contrast, are pulled since wave 14) | N (101, 103, 104) |
 | LU-19 | Shrinkage gap thresholds | M, L (101, 102) |
-| LU-20 | Photo and Drive process | G, H, K (77, 78, 86) |
+| LU-20 | Photo and Drive process. Until Lukasz decides Drive, every file stays in Supabase Storage on the VPS (bucket `fichiers`, in the encrypted nightly mirror since wave 14); point 3 of step 92 reports "origine Drive" as not checked | G, H, K (77, 78, 86) |
 
 ---
 
@@ -636,12 +852,18 @@ docs/fix-client-wave5.md    what the client fix lane changed, plus U6 estimate
 docs/review-wave6.md        NEW-1 to NEW-10, and the 16 wave 4 findings re-checked
 docs/verification-wave6.md  W6-1 to W6-15 ranked, the wave 8 working list
 docs/*-wave8*.md            wave 8: the two wave 7 reviews, four lane reports, two approvals
-deploy/                     VPS kit: README, deploy.sh, remote-install.sh, Caddyfile
+docs/wave14/                wave 14: scout plan, eight lane reports, integration, docs pass
+docs/gaps.md                the gap list, with a wave 14 status on every row
+deploy/                     VPS kit: README, deploy.sh, remote-install.sh, Caddyfile;
+                            wave 14 adds slack-install.sh, woo-install.sh, veille/,
+                            backup/lumecav-backup.sh and lumecav-exercice.sh,
+                            n8n/importer-workflow.sh and four n8n workflows
 src/domain/                 pure, dependency-free: parcours, verdict, stock, prix, constants
 src/screens/                commandes/ reception/ produits/ stock/ transverse/
 supabase/migrations/        0001-0010 schema, 02xx-06xx RPCs by slice, 07xx fix waves
                             0705 wave 7 (closure gate, redacting views), 0706-0708 wave 8,
-                            0709-0710 the storage bucket and its redaction
+                            0709-0710 the storage bucket and its redaction,
+                            0725-0729 wave 13 stock v10, 0730-0743 wave 14
 tests/                      10 files, 319 tests
 ```
 
