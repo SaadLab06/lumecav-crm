@@ -1,6 +1,6 @@
 # HANDOFF: LUMECAV CRM, resume here
 
-Last updated 2026-09-29 after wave 14 (built, full gates pending, not yet deployed), on
+Last updated 2026-09-29 after wave 14 (deployed and LIVE, post-deploy VPS steps done), on
 branch `master` (pushed to the private repo SaadLab06/lumecav-crm, branch `main`).
 
 Read this first, then `PLAN.md`. This file is the live status; `PLAN.md` is the contract
@@ -36,7 +36,7 @@ highest version number present. `docs/changelog.md` tracks what changed between 
 
 ---
 
-## Current state: wave 14 built, not yet deployed; wave 13 LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25, test data removed 2026-09-28)
+## Current state: wave 14 deployed and LIVE at https://72-62-233-218.sslip.io (real date, demo data purged 2026-09-25, test data removed 2026-09-28)
 
 | Wave | What | Status |
 |---|---|---|
@@ -55,18 +55,25 @@ highest version number present. `docs/changelog.md` tracks what changed between 
 | 11 | Who-is-next block, real photo and video capture with review, 0722 f_video_fichier, 0723 access closed by default, Drive/WordPress/Slack research, gap list | done 2026-09-26, deployed |
 | 12 | Phone layout, simulation buttons closed on production (0724), next person named in the block, test-data cleanup script | done 2026-09-26, deployed |
 | 13 | Stock switched to the stock pipeline v10 (0725 to 0729): append-only ledger, v_stock / v_reachat, export, SAV, customer returns, J0 tool | done 2026-09-27, deployed (backup `/var/backups/lumecav/avant-migration-2026-09-27-115009.dump.gpg`); **J0 not run yet** |
-| 14 | The `docs/gaps.md` list (0730 to 0743): Slack drain, WooCommerce ID lookup and sales pull, honest page checks, labels and box plan printed, scan field, reminders and closure, passwords and mandatory TOTP, watchdog, restorable backups, OCR outage, dates hidden, phone details | built 2026-09-29; full gates pending; **not yet deployed** |
+| 14 | The `docs/gaps.md` list (0730 to 0743): Slack drain, WooCommerce ID lookup and sales pull, honest page checks, labels and box plan printed, scan field, reminders and closure, passwords and mandatory TOTP, watchdog, restorable backups, OCR outage, dates hidden, phone details | done 2026-09-29, deployed (commits f35261f, 9a86d42 for L-4); VPS steps 2, 3, 5, 6, 7 done |
 
 ### Wave 14, 2026-09-29: the gap list
 
 Plan `docs/wave14/scout.json`, one report per lane in `docs/wave14/` (`slack.md`, `woo.md`,
 `impression.md`, `scan.md`, `flow.md`, `comptes.md`, `ops.md`, `secu.md`), then
 `integration.md` (the snippets each lane could not apply itself) and `docs-pass.md`. Each lane
-was reviewed on two lenses and fixed, and every new guard was seen red. **Built and tested
-locally, not deployed.** Gates: the orchestrator's clean `supabase db reset` and full run are
-pending (the integration pass had `tsc` and `eslint` clean, pgTAP 15 files / 1699 PASS, and
-vitest failures only from rows an interrupted run left in the local database). Status per row
-in `docs/gaps.md`.
+was reviewed on two lenses and fixed, and every new guard was seen red. **Deployed
+2026-09-29.** Gates on a clean `supabase db reset` (58 migrations in order): pgTAP 15 files /
+1697 PASS, vitest 44 files / 1179 passed with every edge function served
+(`LUMECAV_FUNCTIONS` set; 4 skips need pg_cron), scenario 54, `tsc`, `eslint`, build, docs
+`verify.py` OK. L-4 done after the gates (vite 6, vitest 4, react-router-dom 7, gates re-run).
+On the VPS after the deploy: cron jobs `lumecav_jobs_quotidiens` and `lumecav_purge_historique`
+present, 58 migrations, sachet counter 1400, `comptes` answers 401 "Connexion requise"; first
+storage mirror; restore drill PASS (73 tables, 432 rows identical); OCR workflow re-imported
+(live copy saved as `LumecavLectureOC-avant-2026-09-29-102806.json`); `woo-install.sh` run
+(JWT, gateway `supabase-envoy`, credential, three workflows imported inactive). Watchdog: all
+ok except `deux_facteurs` (Admin, Lukasz) and `rapatriement` (laptop task disabled), both
+waiting on people. Status per row in `docs/gaps.md`.
 
 What each gap id now does:
 
@@ -239,9 +246,8 @@ order is CMD-2026-001. The same day no account on the VPS had a verified TOTP fa
 
 **Left after wave 14, and who it waits on.**
 
-- Orchestrator: done on 2026-09-29: the full gates on a clean reset, the L-4 dependency bump,
-  `src/lib/types.generated.ts` regenerated. Left: the deploy above, and this wave's row flipped
-  to deployed.
+- Orchestrator: done on 2026-09-29: full gates, L-4, types, deploy, VPS steps 2, 3, 5, 6 and 7.
+  Left for later: steps 8 to 10 as their inputs arrive.
 - The user: Admin's TOTP; re-registering the laptop pull task (elevated `setup-laptop.ps1`);
   optionally a dead-man ping account and the watchdog's Slack webhook. The owner: a
   passphrase on the backup key and its offline copy.
@@ -706,7 +712,7 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 
 | # | Work | Blocked on |
 |---|---|---|
-| 1 | **Finish wave 14**: full gates on a clean `db reset`, the L-4 dependency bump (`SECURITY_AUDIT.md` section 7, one commit per step), `src/lib/types.generated.ts` regenerated once, then the deploy and the VPS steps in "Deploying wave 14, in order" above | nothing (orchestrator) |
+| 1 | **Wave 14 switch-ons**: steps 4 and 8 to 10 of "Deploying wave 14, in order" above (TOTP enrolments, Slack, WooCommerce key, page checks, Zebra settings, retiring `/root/lumecav-comptes.txt`) | Admin and Lukasz (TOTP), Lukasz (accounts, decisions), the user (laptop task) |
 | 2 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `72-62-233-218.sslip.io`). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens` and, from wave 14, `lumecav_purge_historique`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` (to retire, see wave 14 step 10) | nothing |
 | 3 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real); test data removed 2026-09-28. From wave 14 Admin and Lukasz must enrol TOTP at sign-in (none had a factor on 2026-09-28). Encrypted off-box backups live since 2026-09-25: GPG key `lumecav-backup@local` on the laptop (`~/.lumecav-backup`, private key exported to `lumecav-backup-sec.asc` there, no passphrase yet), public key at `/etc/lumecav/backup-pubkey.asc`, task `LumecavBackupPull` (disabled by hand; re-register with the wave 14 `setup-laptop.ps1`) pulls into `~/LumecavBackups`. Restore with the VPS pg_restore (the dump is PG 17 format; the local stack is older). Still open: a real domain (later, owner decision), the key passphrase and its offline copy | the user, the owner |
 | 4 | Switch on what wave 14 built and left off: Slack, the WooCommerce ID lookup, the sales export (after J0), the page checks (wave 14, deploy step 8) | Lukasz (accounts, key, answers) |
