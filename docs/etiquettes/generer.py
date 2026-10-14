@@ -69,8 +69,10 @@ Z_MARGE = 7 * mm
 # Module sizes that are whole dots on a 203 dpi Zebra (8 dots/mm): 20, 18, 16, 14, 12
 # dots. The largest that fits under the name, with its 4-module quiet zone, is used.
 Z_MODULES = (2.5 * mm, 2.25 * mm, 2.0 * mm, 1.75 * mm, 1.5 * mm)
-Z_NOM, Z_CAT, Z_ID, Z_BATCH, Z_POIDS = 72, 13, 16, 44, 26  # font sizes, points (Z_NOM is a ceiling)
-Z_RANG = 16  # "n/N", 3 mm after the weight, as the CRM's label (src/lib/etiquette.ts TAILLES.rang)
+Z_NOM, Z_CAT, Z_ID, Z_BATCH, Z_POIDS = 72, 13, 24, 44, 26  # font sizes, points (Z_NOM is a ceiling)
+Z_RANG = 22  # "n/N", 3 mm after the weight, as the CRM's label (src/lib/etiquette.ts TAILLES.rang)
+# Lukasz, 2026-10-14: "bottom info bigger". ID and n/N went from 16 to 24 and 22 pt. The weight
+# sets the bottom row's height, so it stays at 26 and no name or QR shrinks.
 
 
 def boite(taille):
@@ -213,6 +215,10 @@ def disposition_zebra(s):
     rang_base = P_H - Z_MARGE - boite(Z_POIDS)[1]
     rang_haut = rang_base - boite(Z_POIDS)[0]
     cat_l = stringWidth(s["categorie"].upper(), "Helvetica", Z_CAT)
+    poids_l = stringWidth(poids_txt(s), "Helvetica-Bold", Z_POIDS)
+    rang_l = stringWidth(s["rang"], "Helvetica-Bold", Z_RANG)
+    rang_x = Z_MARGE + (poids_l + 3 * mm if poids_l else 0)
+    id_l = stringWidth(s["id"], "Helvetica-Bold", Z_ID)
 
     for plafond in range(Z_NOM, 20, -2):
         # The larger of one line and two lines under this ceiling. Caps sit about 0.72 em
@@ -248,21 +254,16 @@ def disposition_zebra(s):
             qr_haut = P_H - retrait - cote
             zone_gauche = P_L - retrait - cote - zone
             dessus = max(bas for bas, droite_bloc in blocs if droite_bloc > zone_gauche)
-            if qr_haut - zone >= dessus:
+            qr_gauche = P_L - retrait - cote
+            droite = qr_gauche - zone - 2 * mm  # the bottom row ends here
+            # A smaller QR when the bottom row does not fit beside it (dispositionZebra does the same).
+            if qr_haut - zone >= dessus and rang_x + rang_l + 4 * mm + id_l <= droite:
                 break
         else:
             continue
         break
     else:
-        raise AssertionError(f"{s['id']}: pas la place pour le QR")
-    qr_gauche = P_L - retrait - cote
-    droite = qr_gauche - zone - 2 * mm  # the bottom row ends here
-
-    poids_l = stringWidth(poids_txt(s), "Helvetica-Bold", Z_POIDS)
-    rang_l = stringWidth(s["rang"], "Helvetica-Bold", Z_RANG)
-    rang_x = Z_MARGE + (poids_l + 3 * mm if poids_l else 0)
-    id_l = stringWidth(s["id"], "Helvetica-Bold", Z_ID)
-    assert rang_x + rang_l + 4 * mm + id_l <= droite, f"{s['id']}: rang du bas trop large"
+        raise AssertionError(f"{s['id']}: pas la place pour le QR et le rang du bas")
     return {
         "nom": lignes_nom, "taille_nom": t, "cat_base": cat_base, "batch_base": batch_base,
         "qr": (qr_gauche, qr_haut, cote, module),
@@ -408,9 +409,14 @@ if __name__ == "__main__":
     liste = lire_sachets()
     seulement_verifier = "--verifier" in sys.argv
     sortie_choisie = option("--sortie")
-    if "--zebra-tous" in sys.argv:
-        # Every bag, in ID order: page N is S-N (lire_sachets checks the IDs have no gap).
-        sortie = Path(sortie_choisie) if sortie_choisie else ICI / "etiquettes-zebra-tous.pdf"
+    if "--zebra-tous" in sys.argv or option("--premiers") or option("--depuis"):
+        # Every bag in ID order, or a slice: --depuis S-0101 starts there, --premiers N keeps
+        # N labels (lire_sachets checks the IDs have no gap).
+        debut = [s["id"] for s in liste].index(option("--depuis")) if option("--depuis") else 0
+        liste = liste[debut:debut + int(option("--premiers") or len(liste))]
+        tranche = option("--premiers") or option("--depuis")
+        nom = f"{liste[0]['id']}-a-{liste[-1]['id']}".lower() if tranche else "tous"
+        sortie = Path(sortie_choisie) if sortie_choisie else ICI / f"etiquettes-zebra-{nom}.pdf"
         if not seulement_verifier:
             construire_zebra(liste, sortie)
             print(f"{sortie.name}: {len(liste)} étiquettes, {liste[0]['id']} à {liste[-1]['id']}")

@@ -14,13 +14,13 @@
  * as Arial Bold, which is what the browser draws with), so the fitting is identical to the
  * script and does not depend on the browser. Two additions for labels the CRM prints:
  *  - `rang`, the "n/N" v2-58 column 50 asks for, after the weight on the bottom row (the J0
- *    labels have none). The QR module is chosen so that row still fits; without `rang` the
- *    choice is exactly the script's.
+ *    labels from list v3 print it too). The QR module is chosen so that row still fits, as
+ *    the script now does.
  *  - the QR may be larger than version 1 (a special bag's ID, "<Réf. CBDOO>-SM", is longer
  *    than "S-1401"): `modulesQr` is its side without the quiet zone. Such an ID can also be
- *    too long for the bottom row at 16 pt next to the larger QR: it then shrinks half a point
- *    at a time, never below 8 pt. An S- ID always fits at 16 pt, so its label is the
- *    script's.
+ *    too long for the bottom row at 24 pt next to the larger QR: it then takes a smaller QR,
+ *    and only next to the smallest one shrinks half a point at a time, never below 8 pt. An
+ *    S- ID always fits at 24 pt, so its label is the script's.
  * The small category line is measured with the bold widths although it is drawn regular:
  * bold is never narrower, so the QR clearance can only be more generous than the script's.
  */
@@ -39,8 +39,10 @@ export const MARGE = 7 * MM;
 /** Module sizes that are whole dots on a 203 dpi Zebra (8 dots/mm): 20, 18, 16, 14, 12. */
 export const MODULES_QR = [2.5 * MM, 2.25 * MM, 2.0 * MM, 1.75 * MM, 1.5 * MM] as const;
 
-/** Font sizes in points; `nom` and `id` are ceilings, shrunk until they fit. */
-export const TAILLES = { nom: 72, categorie: 13, id: 16, poids: 26, rang: 16 } as const;
+/** Font sizes in points; `nom` and `id` are ceilings, shrunk until they fit. `id` and `rang`
+ * went from 16 to 24 and 22 (Lukasz, 2026-10-14, "bottom info bigger"); `poids` sets the
+ * bottom row's height, so it stays at 26 and the name keeps its size. */
+export const TAILLES = { nom: 72, categorie: 13, id: 24, poids: 26, rang: 22 } as const;
 /** The smallest the bag ID may get on the bottom row (a long special-bag ID). */
 export const TAILLE_ID_MIN = 8;
 
@@ -234,7 +236,9 @@ export function dispositionZebra(c: ContenuEtiquette, modulesQr = 21): Dispositi
         tient: true,
       };
       dernier = { ...disposition, tient: false };
-      if (qrHaut - zone >= dessus && tailleId !== null) return disposition;
+      // A smaller QR before a smaller ID: the ID shrinks only next to the smallest QR.
+      const pleineTaille = tailleId === TAILLES.id || module === MODULES_QR[MODULES_QR.length - 1];
+      if (qrHaut - zone >= dessus && tailleId !== null && pleineTaille) return disposition;
     }
   }
   // Nothing fits (no real label gets here): the smallest attempt, flagged.

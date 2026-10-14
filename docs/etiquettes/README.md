@@ -33,7 +33,13 @@ python docs/etiquettes/generer.py                        # A4, every bag, then v
 python docs/etiquettes/generer.py --zebra "WHITE WIDOW"  # Zebra, the matching products
 python docs/etiquettes/generer.py --zebra "AMNESIA" --un # Zebra, one label for a test print
 python docs/etiquettes/generer.py --zebra-tous           # Zebra, every bag in ID order
+python docs/etiquettes/generer.py --premiers 100         # Zebra, S-0001 to S-0100
+python docs/etiquettes/generer.py --depuis S-0101        # Zebra, S-0101 to the last bag
 ```
+
+Batch files (`etiquettes-zebra-s-0001-a-s-0100.pdf`, ...) are not kept either: rebuild them.
+The bottom row is weight 26 pt, n/N 22 pt, ID 24 pt (Lukasz, 2026-10-14: "bottom info
+bigger"); `src/lib/etiquette.ts` uses the same sizes, so CRM labels match.
 
 Add `--verifier` to check an existing PDF without rebuilding it, and `--sortie <file.pdf>` to
 write it elsewhere. Every run ends with the verification: each page is rendered, each QR is
