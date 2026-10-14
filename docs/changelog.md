@@ -1,3 +1,15 @@
+# Changelog: label list v2-3 to v3
+
+Received 2026-10-14: `B2-stock-etiquettes-v3.xlsx` in `docs/reference/sources/`.
+
+- 889 bags (S-0001 to S-0889) instead of 1393: the bags already brought back to the local are
+  left out. From S-0085 on, an ID points to a different bag than in v2-3, so the v2-3 PDFs in
+  `docs/etiquettes/` must not be printed.
+- New columns n/N, Box, Emplacement; no Catégorie. Names in title case (Harlequin, not HARLEQUIN).
+- The Zebra label (98 x 150 mm) now prints n/N after the weight, as the CRM's own label does.
+- Second sheet "Par produit" replaces "Retour collage", with a different layout:
+  `deploy/stock-j0.py` still reads v2-3 and needs adapting before J0.
+
 # Changelog: stock pipeline v10 and stock mockup 06 against v58
 
 Received 2026-09-26, compared on 2026-09-27. Files: `pipeline-stock-v1-10.html` (22

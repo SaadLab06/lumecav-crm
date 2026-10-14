@@ -1,8 +1,8 @@
 # Bag labels (étiquettes sachets)
 
 QR labels for the stock bags that existed before the CRM, and the tool that makes them.
-Source: `docs/reference/sources/etiquettes_liste_v2-3.xlsx` (Karol's list, sheet
-"Étiquettes", one row per bag). The QR holds the bag ID and nothing else (`S-0001`), which is
+Source: `docs/reference/sources/B2-stock-etiquettes-v3.xlsx` (Lukasz, 2026-10-14, sheet
+"Étiquettes", one row per bag; it replaces `etiquettes_liste_v2-3.xlsx`). The QR holds the bag ID and nothing else (`S-0001`), which is
 what `sachet.id` and `sachet.qr` hold once the J0 import has run (`deploy/stock-j0.md`), so
 screen M (Scan) finds the bag.
 
@@ -10,8 +10,8 @@ screen M (Scan) finds the bag.
 
 | Range | What |
 |---|---|
-| S-0001 to S-1393 | Pre-printed labels of the existing stock, in the workbook's order (product by product). Inserted by the J0 import, only the stuck ones. |
-| S-1394 to S-1400 | Unused. |
+| S-0001 to S-0889 | Pre-printed labels of the existing stock (v3), in the workbook's order (product by product). Inserted by the J0 import, only the stuck ones. |
+| S-0890 to S-1400 | Unused. |
 | S-1401 upward | Bags the CRM numbers itself when it prints a line's labels (0738, counter `public._compteur` row `sachet`). `deploy/stock-j0.py` refuses any pre-printed ID in this range. |
 | `137C-4`, `AMNESIA HAZE-SM`, ... | Bags created before wave 14 and special (small bud, trim) bags keep their IDs. |
 
@@ -20,9 +20,8 @@ screen M (Scan) finds the bag.
 | File | What |
 |---|---|
 | `generer.py` | Builds and verifies the PDFs below. |
-| `etiquettes-sachets-v2-3.pdf` | A4 sheets, 3 x 8 labels of 70 x 37 mm, all 1393 bags. |
-| `etiquettes-zebra-white-widow-v3.pdf` | Zebra 98 x 150 mm, WHITE WIDOW V3 only (S-0089 to S-0176). |
-| `etiquettes-zebra-white-widow-v3-essai-s-0089.pdf` | One Zebra label, for a test print. |
+| `etiquettes-zebra-harlequin-essai-s-0001.pdf` | One Zebra label from the v3 list (S-0001, Harlequin), for a test print. |
+| `etiquettes-sachets-v2-3.pdf`, `etiquettes-zebra-white-widow-v3*.pdf` | Old v2-3 numbering (1393 bags). Do not print. |
 
 The Zebra file for every bag is not kept here: it is rebuilt on demand (see below), about 12
 minutes on the laptop including its verification, 1.9 MB.
@@ -43,8 +42,8 @@ Zebra format no text may enter the QR's quiet zone or come closer than 3 mm to t
 must print `OK`.
 
 `--zebra-tous` writes `etiquettes-zebra-tous.pdf`: one label per page, page N is S-N, so the
-print dialog's page range picks a batch (pages 1 to 88 are HARLEQUIN, see "Premier ID" and
-"Dernier ID" in "Retour collage"). ID order is the sticking order: each product's labels go
+print dialog's page range picks a batch (pages 1 to 84 are Harlequin, see "Premier ID" and
+"Dernier ID" in "Par produit"). ID order is the sticking order: each product's labels go
 on its box bags first, then on its local bags, without skipping one (the J0 import derives each
 bag's ID from the counts, `deploy/stock-j0.md`).
 

@@ -1,12 +1,13 @@
 """QR labels for the existing stock bags (sachets), from Karol's label list.
 
-Source: docs/reference/sources/etiquettes_liste_v2-3.xlsx, sheet "Étiquettes", one row per
-bag. Column A is "ID sachet (contenu du QR)", so the QR holds the bag ID and nothing else
+Source: docs/reference/sources/B2-stock-etiquettes-v3.xlsx (Lukasz, 2026-10-14, replaces
+etiquettes_liste_v2-3.xlsx), sheet "Étiquettes", one row per bag, columns read by header.
+Column A is the bag ID, so the QR holds the bag ID and nothing else
 (e.g. "S-0001"). That is also what the CRM's `sachet.qr` column will store once these bags
 are imported, so a scan can mark a bag empty (`sachet.vide_le`).
 
 Two formats:
-  * A4 sheets (default): etiquettes-sachets-v2-3.pdf, 3 x 8 labels of 70 x 37 mm
+  * A4 sheets (default): etiquettes-sachets-v3.pdf, 3 x 8 labels of 70 x 37 mm
     (standard 24-per-sheet adhesive sheets, no borders), every bag in the sheet's order.
   * Zebra (--zebra "<product>"): etiquettes-zebra-<product>.pdf, one 98 x 150 mm label per
     page with the design drawn a quarter turn (landscape, 150 x 98), laid out like the
@@ -22,7 +23,7 @@ Two formats:
 
   * Zebra, every bag (--zebra-tous): etiquettes-zebra-tous.pdf, S-0001 to the last ID, one
     label per page in ID order, so page N is S-N and a print dialog's page range picks a
-    batch of labels (pages 1-88 are HARLEQUIN). ID order is the sticking order: each product's
+    batch of labels (pages 1-84 are Harlequin). ID order is the sticking order: each product's
     labels go on its box bags first, then its local ones (deploy/stock-j0.md).
 
 The verification renders every page, crops every label, decodes its QR with ZXing and
@@ -42,8 +43,8 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 
 ICI = Path(__file__).resolve().parent
-SOURCE = ICI.parent / "reference" / "sources" / "etiquettes_liste_v2-3.xlsx"
-SORTIE_A4 = ICI / "etiquettes-sachets-v2-3.pdf"
+SOURCE = ICI.parent / "reference" / "sources" / "B2-stock-etiquettes-v3.xlsx"
+SORTIE_A4 = ICI / "etiquettes-sachets-v3.pdf"
 
 # ---------------------------------------------------------------- A4, 24 labels per sheet
 PAGE_L, PAGE_H = 210 * mm, 297 * mm
@@ -69,6 +70,7 @@ Z_MARGE = 7 * mm
 # dots. The largest that fits under the name, with its 4-module quiet zone, is used.
 Z_MODULES = (2.5 * mm, 2.25 * mm, 2.0 * mm, 1.75 * mm, 1.5 * mm)
 Z_NOM, Z_CAT, Z_ID, Z_BATCH, Z_POIDS = 72, 13, 16, 44, 26  # font sizes, points (Z_NOM is a ceiling)
+Z_RANG = 16  # "n/N", 3 mm after the weight, as the CRM's label (src/lib/etiquette.ts TAILLES.rang)
 
 
 def boite(taille):
@@ -79,13 +81,19 @@ def boite(taille):
 def lire_sachets():
     wb = openpyxl.load_workbook(SOURCE, read_only=True, data_only=True)
     ws = wb.worksheets[0]
-    lignes = list(ws.iter_rows(min_row=2, values_only=True))
-    # 40 bags have no batch and/or no weight in v2-3 (SMALL BUD OG "non en vente", the TRIM
-    # family, FLEURS FRAGMENTEES). The sheet's own label text leaves those parts out; so do we.
+    entete, *lignes = ws.iter_rows(values_only=True)
+    col = {str(h).split()[0].lower(): i for i, h in enumerate(entete) if h}
+    # v2-3 had a "Catégorie" column, v3 does not. Some bags have no batch and/or no weight
+    # (v3: Trim CTF Heaven, weight written by hand); the label leaves those parts out.
+    def cellule(r, nom):
+        v = r[col[nom]] if nom in col else None
+        return None if v in (None, "") else v
     sachets = [
-        {"id": str(r[0]).strip(), "produit": str(r[1]).strip(), "categorie": str(r[2] or "").strip(),
-         "batch": str(r[3]).strip() if r[3] not in (None, "") else None,
-         "grammage": int(r[4]) if r[4] not in (None, "") else None}
+        {"id": str(r[0]).strip(), "produit": str(cellule(r, "produit")).strip(),
+         "categorie": str(cellule(r, "catégorie") or "").strip(),
+         "batch": str(cellule(r, "batch")).strip() if cellule(r, "batch") else None,
+         "grammage": int(cellule(r, "grammage")) if cellule(r, "grammage") else None,
+         "rang": str(cellule(r, "n/n") or "").strip()}
         for r in lignes if r and r[0]
     ]
     ids = [s["id"] for s in sachets]
@@ -198,7 +206,7 @@ def disposition_zebra(s):
     found in the box, and the batch goes right under the category at the same size as the
     name ("name and batch, the 2 most important info"). So, centred: the name
     across the full width on one or two lines at the largest size that still fits, the
-    category, the batch. The bottom row holds weight and bag ID on the left and the QR on
+    category, the batch. The bottom row holds weight, "n/N" and bag ID on the left and the QR on
     the right, its 4-module quiet zone clear of every text block it lines up with and at
     least the margin from the label edges."""
     largeur = P_L - 2 * Z_MARGE
@@ -251,12 +259,14 @@ def disposition_zebra(s):
     droite = qr_gauche - zone - 2 * mm  # the bottom row ends here
 
     poids_l = stringWidth(poids_txt(s), "Helvetica-Bold", Z_POIDS)
+    rang_l = stringWidth(s["rang"], "Helvetica-Bold", Z_RANG)
+    rang_x = Z_MARGE + (poids_l + 3 * mm if poids_l else 0)
     id_l = stringWidth(s["id"], "Helvetica-Bold", Z_ID)
-    assert Z_MARGE + poids_l + 4 * mm + id_l <= droite, f"{s['id']}: rang du bas trop large"
+    assert rang_x + rang_l + 4 * mm + id_l <= droite, f"{s['id']}: rang du bas trop large"
     return {
         "nom": lignes_nom, "taille_nom": t, "cat_base": cat_base, "batch_base": batch_base,
         "qr": (qr_gauche, qr_haut, cote, module),
-        "rang_base": rang_base, "droite": droite,
+        "rang_base": rang_base, "droite": droite, "rang_x": rang_x,
     }
 
 
@@ -290,6 +300,9 @@ def construire_zebra(sachets, sortie):
         if s["grammage"]:
             c.setFont("Helvetica-Bold", Z_POIDS)
             c.drawString(Z_MARGE, base, poids_txt(s))
+        if s["rang"]:
+            c.setFont("Helvetica-Bold", Z_RANG)
+            c.drawString(d["rang_x"], base, s["rang"])
         c.setFont("Helvetica-Bold", Z_ID)
         c.drawRightString(d["droite"], base, s["id"])
         c.restoreState()
@@ -371,7 +384,7 @@ def verifier(sachets, sortie, case, par_page, zebra=False):
         # overhang the label edge while its ink stays inside the margin).
         texte = " ".join(w[4] for w in mots
                          if x0 <= (w[0] + w[2]) / 2 < x0 + larg and haut <= (w[1] + w[3]) / 2 < haut + h)
-        for attendu in (s["id"], s["batch"], s["grammage"] and str(s["grammage"]), s["produit"].split()[0]):
+        for attendu in (s["id"], s["batch"], s["grammage"] and str(s["grammage"]), s["rang"], s["produit"].split()[0]):
             if attendu and attendu not in texte:
                 erreurs.append(f"{ou}: texte sans {attendu!r}")
     if erreurs:
