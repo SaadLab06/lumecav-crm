@@ -137,8 +137,8 @@ The user chose not to wait for Lukasz and took these defaults for the first J0:
 
 - Trim CTF Heaven, 4 labelled bags at Box 1, zone 3, niveau 1: weigh each, confirm the product
   name and the batch, then add them.
-- The 47 unlabelled bags at the local (18 products, about 16,250 g): label from S-1401, weigh,
-  add with an Inventaire row each.
+- The 47 unlabelled bags at the local (18 products, 16,250 g): taken as full bags, file and labels
+  ready on 2026-10-16 (section "After J0: the bags Ramenés au local").
 - Carton 4438 (Box 2 n°4) and the resins: no label yet; same path once labelled.
 
 ### The J0 file of 2026-10-16
@@ -326,14 +326,66 @@ cross-checks (Box counts, Box 1 + Box 2 = Nb étiquettes, range size, Box 1 or 2
 its box, Contenu QR, a label outside every range, an ID on two rows, batch per row, an empty
 Emplacement kept as its box, the bags at the local reported and never inserted), a product
 named Total, and `--sans` (the row and its labels left out, an unknown name refused, the notice
-in the dry run, the SQL header and the run's output). Each v3 check was mutated once to prove
-its test goes red.
+in the dry run, the SQL header and the run's output), and `--ramenes-local` (numbering from
+S-1401 in row order with n/N per row, a first number below S-1401 and a row without Grammage
+refused, the guards, the bag shape, one Inventaire row per variety as J0 writes them, the counter
+on the last ID, the Journal row, COMMIT only with `executer_local`). Each check was mutated once
+to prove its test goes red.
 
 Local rehearsal, before the VPS: with the local stack up (`supabase start`), generate the SQL
 from a copy of the workbook (placeholder weights are fine) and run
 `docker exec -i supabase_db_Lumecav psql -U postgres -P pager=off < deploy/stock-j0.sql`. It
 must print the four listings and end with "Rehearsal only". Not run for v3: on 2026-10-16
 Docker could not start (CPU virtualization off, see `docs/changelog.md`).
+
+## After J0: the bags "Ramenés au local" (S-1401 to S-1447)
+
+**Decided by Saad 2026-10-16.** After J0 the CRM sees the local as empty, so every variety is
+"À ramener" (`v_stock.a_ramener`: `nb_local <= 1 and nb_box > 0`, 0739) and Lukasz's Monday job
+`app.job_a_ramener` would list them all. The 47 bags "Ramenés au local, hors liste" go in as:
+
+- one bag each, **full**, at its Par produit row's Grammage, Produit and Batch, En stock local,
+  shaped like a bag at the local (`l_sac_entame`, 0726: the variety's local `emplacement`, no
+  `plan_id`; `n` and `total` null as for the J0 bags);
+- numbered by the CRM's own counter, **S-1401 to S-1447**, in Par produit row order then one ID
+  per bag; the counter `public._compteur` row `sachet` goes from 1400 to 1447, so the next label
+  print gives S-1448;
+- one **Inventaire** row per variety for its grams, written through `app.ecrire_mouvement` the
+  way `app.j0_stock` writes its rows: date 2026-10-16, reference "J0 16/10/2026", author Lukasz,
+  forme from the name, comment "stock de départ, sachets ramenés au local étiquetés après J0 :
+  S-xxxx à S-yyyy". `app.j0_stock` is not run again. `l_sac_entame` (column 22) is not used: it
+  needs a signed-in Stock user, writes one row per bag as "sachets entamés" and ends the J0
+  start of the variety, which fits an opened bag, not full bags J0 missed;
+- a Journal row "J0 : sachets ramenés au local". No schema change.
+
+Labels: `python docs/etiquettes/generer.py --ramenes` builds
+`docs/etiquettes/etiquettes-zebra-ramenes-s-1401-a-s-1447.pdf` (not committed, like the other v3
+PDFs): the same 98 x 150 mm Zebra layout, 47 labels, each QR read back by ZXing and Aruco and equal
+to its ID. n/N is the bag's place among its product row's local bags (White Widow 1/4 to 4/4).
+The list comes from `sachets_ramenes` in `stock-j0.py`, so labels and SQL cannot disagree. Stick
+each label on a full bag of its product at the local.
+
+The file: `python deploy/stock-j0.py --ramenes-local --date 2026-10-16 --expect-bags 47
+--expect-grams 16250` writes `deploy/stock-j0-local.sql` (gitignored), sha256
+`b7ba9e3f23f6b71a413be6881c949047c0045ee6dd37521f6aeb8a1ce8c9a2d4`. Its own switch is
+`-v executer_local=1`; without it (or with `executer_j0`) it only rehearses. Guards, before any
+write: the counter is exactly 1400 (row-locked, so no label print slips in), J0 is written, none of
+S-1401 to S-1447 exists, every name is an existing Réf. CBDOO, and none differs from one only by
+case or spacing.
+
+Expected output, if nothing moved since J0 (the counter guard proves no bag was printed):
+
+- 0, before: `compteur_avant` 1400, `a_ramener_avant` 46 (every J0 variety);
+- 1: 18 rows, from White Widow (4 bags, 1,000 g, S-1401 to S-1404) to Trim USA (3 bags,
+  1,500 g, S-1445 to S-1447), all En stock local;
+- 2: 47 bags, 16,250 g; `lignes_inventaire` 18;
+- 3: 18 Inventaire rows, reference "J0 16/10/2026", author Lukasz;
+- 4, after: `compteur_apres` 1447, `a_ramener_apres` 31 (the 15 varieties with 2 bags or more at
+  the local leave the list; Strawberry, Gorilla Glue and Green Bomb, with one, stay);
+- then ROLLBACK and "Rehearsal only" (rehearsal), or COMMIT and "Bags added and committed" (run).
+
+Fewer than 46 before means bags were scanned to the local since J0: the bags are still right,
+only the "after" count moves with it. Any `ERROR`: nothing was written.
 
 ## Rehearsals and runs on record
 

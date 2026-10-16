@@ -18,6 +18,7 @@ Two formats:
     python docs/etiquettes/generer.py                        # A4, all bags, then verify
     python docs/etiquettes/generer.py --zebra "WHITE WIDOW"  # Zebra, matching products only
     python docs/etiquettes/generer.py --zebra-tous           # Zebra, every bag in ID order
+    python docs/etiquettes/generer.py --ramenes              # Zebra, the bags at the local (below)
     add --verifier to verify an existing PDF without rebuilding it,
     and --sortie <file.pdf> to write the PDF elsewhere (the Zebra file for every bag is large)
 
@@ -25,6 +26,11 @@ Two formats:
     label per page in ID order, so page N is S-N and a print dialog's page range picks a
     batch of labels (pages 1-84 are Harlequin). ID order is the sticking order: each product's
     labels go on its box bags first, then its local ones (deploy/stock-j0.md).
+
+  * Zebra, the bags at the local (--ramenes): the "Ramenés au local, hors liste" bags of
+    "Par produit", which have no label in the sheet. Numbered from S-1401 by the CRM's counter,
+    exactly as `deploy/stock-j0.py --ramenes-local` numbers them (the list comes from its
+    sachets_ramenes); n/N is the bag's place among its product row's local bags.
 
 The verification renders every page, crops every label, decodes its QR with ZXing and
 OpenCV, checks it equals the expected ID and checks the label text; for the Zebra format
@@ -103,6 +109,18 @@ def lire_sachets():
     attendus = [f"S-{i:04d}" for i in range(1, len(ids) + 1)]
     assert ids == attendus, "Les ID ne vont pas de S-0001 a S-%04d sans trou" % len(ids)
     return sachets
+
+
+def lire_ramenes():
+    """The bags at the local, numbered by deploy/stock-j0.py itself: one list for both."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("stock_j0", ICI.parent.parent / "deploy" / "stock-j0.py")
+    j0 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(j0)
+    _, produits, _, problemes = j0.load_workbook_data(SOURCE)
+    assert not problemes and not j0.ramenes_errors(produits, j0.CRM_FLOOR), problemes
+    return [{"id": b["id"], "produit": b["produit"], "categorie": "", "batch": b["batch"],
+             "grammage": b["grammage"], "rang": b["rang"]} for b in j0.sachets_ramenes(produits)]
 
 
 def couper(texte, police, taille, largeur, max_lignes):
@@ -409,7 +427,15 @@ if __name__ == "__main__":
     liste = lire_sachets()
     seulement_verifier = "--verifier" in sys.argv
     sortie_choisie = option("--sortie")
-    if "--zebra-tous" in sys.argv or option("--premiers") or option("--depuis"):
+    if "--ramenes" in sys.argv:
+        liste = lire_ramenes()
+        nom = f"ramenes-{liste[0]['id']}-a-{liste[-1]['id']}".lower()
+        sortie = Path(sortie_choisie) if sortie_choisie else ICI / f"etiquettes-zebra-{nom}.pdf"
+        if not seulement_verifier:
+            construire_zebra(liste, sortie)
+            print(f"{sortie.name}: {len(liste)} étiquettes, {liste[0]['id']} à {liste[-1]['id']}")
+        verifier(liste, sortie, case_zebra, 1, zebra=True)
+    elif "--zebra-tous" in sys.argv or option("--premiers") or option("--depuis"):
         # Every bag in ID order, or a slice: --depuis S-0101 starts there, --premiers N keeps
         # N labels (lire_sachets checks the IDs have no gap).
         debut = [s["id"] for s in liste].index(option("--depuis")) if option("--depuis") else 0

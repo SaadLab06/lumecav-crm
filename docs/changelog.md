@@ -36,6 +36,11 @@ Received 2026-10-14: `B2-stock-etiquettes-v3.xlsx` in `docs/reference/sources/`.
   2026-10-16 without Trim CTF Heaven (new option `--sans`), so 885 bags and 265,000 g; the 47
   unlabelled local bags, carton 4438 and the resins become follow-ups. **Imported on the VPS the
   same day** by the user (file sha256 `bf87df4f...9da7d8b`): 885 bags, 46 Inventaire rows, COMMIT.
+- The 47 bags "Ramenés au local, hors liste" (Saad, 2026-10-16): full bags at their row's weight,
+  En stock local, S-1401 to S-1447 from the CRM's counter (1400 to 1447), one Inventaire row per
+  variety as J0 writes them. New `stock-j0.py --ramenes-local` (file `deploy/stock-j0-local.sql`,
+  switch `executer_local`) and `generer.py --ramenes` (47 Zebra labels). Without them every
+  variety stayed "À ramener" after J0.
 
 # Changelog: stock pipeline v10 and stock mockup 06 against v58
 

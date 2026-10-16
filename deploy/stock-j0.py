@@ -57,6 +57,7 @@ DEFAULT_XLSX = (
     / "docs" / "reference" / "sources" / "B2-stock-etiquettes-v3.xlsx"
 )
 DEFAULT_SQL = Path(__file__).parent / "stock-j0.sql"
+DEFAULT_SQL_LOCAL = Path(__file__).parent / "stock-j0-local.sql"
 
 # First bag number the CRM hands out (0738_sachet_numero.sql: public._compteur 'sachet'
 # starts at 1400, so the first new bag is S-1401). Pre-printed labels must stay below it.
@@ -151,7 +152,7 @@ def _sheet(wb, name):
 # must hold, as whole words once accents and case are dropped}
 ET_COLS = {"id": ("id",), "qr": ("qr",), "produit": ("produit",), "batch": ("batch",),
            "grammage": ("grammage",), "box": ("box",), "emplacement": ("emplacement",)}
-PP_COLS = {"produit": ("produit",), "batch": ("batch",), "nb": ("nb", "etiquettes"),
+PP_COLS = {"produit": ("produit",), "batch": ("batch",), "grammage": ("grammage",), "nb": ("nb", "etiquettes"),
            "premier_id": ("premier", "id"), "dernier_id": ("dernier", "id"),
            "box1": ("coller", "box", "1"), "box2": ("coller", "box", "2"),
            "local": ("ramenes", "local")}
@@ -238,7 +239,7 @@ def load_workbook_data(xlsx_path: Path):
         if not name:
             continue
         values = {}
-        for key, header in (("nb", "Nb étiquettes"), ("box1", "À coller Box 1"),
+        for key, header in (("grammage", "Grammage (g)"), ("nb", "Nb étiquettes"), ("box1", "À coller Box 1"),
                             ("box2", "À coller Box 2"), ("local", "Ramenés au local, hors liste")):
             v, err = to_int(r[key])
             if err:
@@ -860,6 +861,219 @@ def build_sql(produits, etiquettes, sacs_a_part, j0_date: date, taux=None,
 
 
 # ---------------------------------------------------------------------------
+# --ramenes-local: the "Ramenés au local, hors liste" bags, after J0
+# ---------------------------------------------------------------------------
+# Saad, 2026-10-16: each one is a full bag at its Par produit row's Grammage, name and batch,
+# En stock local, numbered by the CRM's own counter from S-1401 in row order. Their grams go
+# into the ledger the way app.j0_stock writes its rows (one Inventaire row per variety, the
+# J0 date, reference and author): they are starting stock that J0 missed.
+
+def sachets_ramenes(produits, premier=CRM_FLOOR):
+    """One bag per "Ramenés au local, hors liste" count, in row order, from S-<premier>.
+    rang (n/N, printed on the label) is the bag's place among its row's local bags."""
+    bags, n = [], premier
+    for p in produits:
+        for k in range(1, max(p["local"] or 0, 0) + 1):
+            bags.append({"id": int_to_id(n), "row": p["row"], "produit": p["produit"], "batch": p["batch"],
+                         "grammage": p["grammage"], "rang": f"{k}/{p['local']}"})
+            n += 1
+    return bags
+
+
+def ramenes_errors(produits, premier):
+    errors = []
+    if premier < CRM_FLOOR:
+        errors.append(f"  --premier {premier}: the CRM numbers its bags from {int_to_id(CRM_FLOOR)}")
+    for p in produits:
+        if not p["local"]:
+            continue
+        where = f"{p['produit']} (row {p['row']})"
+        if p["local"] < 0:
+            errors.append(f"  {where}: Ramenés au local, hors liste cannot be negative")
+        if CONTROLE_RE.search(p["produit"]) or (p["batch"] and CONTROLE_RE.search(p["batch"])):
+            errors.append(f"  {where}: a line break or a control character in the name or the batch")
+        if not p["grammage"] or p["grammage"] <= 0:
+            errors.append(f"  {where}: {p['local']} bag(s) at the local but no Grammage on the row")
+    return errors
+
+
+def par_ref(bags):
+    """{name: [its bags]} in first-ID order (one Inventaire row per variety)."""
+    out = {}
+    for b in bags:
+        out.setdefault(b["produit"], []).append(b)
+    return out
+
+
+def plages(ids):
+    """'S-1401 à S-1404, S-1410' for IDs in increasing order."""
+    nums, out = [id_to_int(i) for i in ids], []
+    debut = prec = nums[0]
+    for n in nums[1:] + [None]:
+        if n is None or n != prec + 1:
+            out.append(int_to_id(debut) if debut == prec else f"{int_to_id(debut)} à {int_to_id(prec)}")
+            debut = n
+        prec = n
+    return ", ".join(out)
+
+
+def dry_run_ramenes(bags, j0_date, sql_path):
+    refs = par_ref(bags)
+    total = sum(b["grammage"] for b in bags)
+    print(f"DRY RUN --ramenes-local: date {j0_date.isoformat()}, {len(bags)} bag(s), {len(refs)} variety(ies)")
+    for name, mine in refs.items():
+        print(f"  {name}: {len(mine)} bag(s) {plages([b['id'] for b in mine])},"
+              f" {sum(b['grammage'] for b in mine)} g (batch {mine[0]['batch'] or 'none'})")
+    print()
+    print(f"Bags: {len(bags)} En stock local, {bags[0]['id']} to {bags[-1]['id']}, {total} g")
+    print(f"Counter public._compteur 'sachet': {id_to_int(bags[0]['id']) - 1} before,"
+          f" {id_to_int(bags[-1]['id'])} after")
+    quittent = [n for n, mine in refs.items() if len(mine) >= 2]
+    print(f"Leave 'À ramener' (2 bags or more at the local): {len(quittent)}: {', '.join(quittent)}")
+    print(f"SQL would be written to: {sql_path}")
+    print(f"To generate it with these totals checked: --expect-bags {len(bags)} --expect-grams {total}")
+
+
+def build_sql_ramenes(bags, j0_date: date, source=None) -> str:
+    """Same shape as build_sql: guards, the writes, listings, ROLLBACK unless
+    `-v executer_local=1` (its own switch: a J0 command run by habit only rehearses)."""
+    date_str = j0_date.isoformat()
+    ref_j0 = "J0 " + j0_date.strftime("%d/%m/%Y")
+    premier, dernier = id_to_int(bags[0]["id"]), id_to_int(bags[-1]["id"])
+    refs = par_ref(bags)
+    total = sum(b["grammage"] for b in bags)
+    journal = (f"{len(bags)} sachet(s) {bags[0]['id']} à {bags[-1]['id']} · {total} g · {ref_j0}"
+               f" · décision Saad")
+    out = [
+        "-- The bags 'Ramenés au local, hors liste', after J0 (deploy/stock-j0.py --ramenes-local)",
+        f"-- Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+    ]
+    if source:
+        out.append(f"-- Workbook: {commentaire(source[0])}  sha256 {source[1]}")
+    out += [
+        f"-- Date {date_str}. {len(bags)} bag(s) En stock local, {bags[0]['id']} to {bags[-1]['id']},"
+        f" {total} g, {len(refs)} variety(ies). Counter 'sachet' {premier - 1} -> {dernier}.",
+        "--",
+        "-- On the VPS (deploy/stock-j0.md), the same file twice: without variables it rehearses",
+        "-- and ends in ROLLBACK; with -v executer_local=1 it commits.",
+        "",
+        "\\set ON_ERROR_STOP on",
+        "begin;",
+        "",
+        "create temp table local_ids (id text primary key) on commit drop;",
+        "insert into local_ids (id) values\n  " + ",\n  ".join(f"({sql_lit(b['id'])})" for b in bags) + ";",
+        "create temp table local_refs (ordre integer, ref_cbdoo text primary key, sachets integer,"
+        " grammes integer, ids text) on commit drop;",
+        "insert into local_refs (ordre, ref_cbdoo, sachets, grammes, ids) values\n  " + ",\n  ".join(
+            f"({k}, {sql_lit(name)}, {len(mine)}, {sum(b['grammage'] for b in mine)},"
+            f" {sql_lit(plages([b['id'] for b in mine]))})"
+            for k, (name, mine) in enumerate(refs.items(), start=1)) + ";",
+        "",
+        "\\echo '0. Before: the bag counter and the varieties À ramener (v_stock.a_ramener, 0739):'",
+        "select (select valeur from public._compteur where cle = 'sachet') as compteur_avant,",
+        "       (select count(*) from public.v_stock where a_ramener) as a_ramener_avant,",
+        "       (select string_agg(ref_cbdoo, ' | ' order by ref_cbdoo) from public.v_stock where a_ramener)"
+        " as liste_avant;",
+        "",
+        "-- Guards: nothing is written unless all of them pass.",
+        "do $$",
+        "declare",
+        "  v integer;",
+        "  n integer;",
+        "  t text;",
+        "begin",
+        "  -- The counter's row lock also holds a label print (j_imprimer) until COMMIT or ROLLBACK.",
+        "  select valeur into v from public._compteur where cle = 'sachet' for update;",
+        f"  if v is distinct from {premier - 1} then",
+        f"    raise exception 'Refused: the bag counter is %, expected {premier - 1}. The CRM numbered bags "
+        f"since: regenerate with --premier <counter + 1> and print the labels again.', v;",
+        "  end if;",
+        "  if not exists (select 1 from public.mouvement where reference like 'J0 %') then",
+        "    raise exception 'Refused: J0 is not written; these bags complete it.';",
+        "  end if;",
+        "  select count(*), min(s.id) into n, t from public.sachet s",
+        "   where s.id in (select id from local_ids) or s.qr in (select id from local_ids);",
+        "  if n > 0 then",
+        "    raise exception 'Refused: % of these bag IDs already exist (first: %). Did this file run already?', n, t;",
+        "  end if;",
+        "  select string_agg(l.ref_cbdoo, ' | ') into t from local_refs l",
+        "   where not exists (select 1 from public.reference r where r.ref_cbdoo = l.ref_cbdoo);",
+        "  if t is not null then",
+        "    raise exception 'Refused: no such Réf. CBDOO in the CRM (J0 created them): %', t;",
+        "  end if;",
+        "  select string_agg(r.ref_cbdoo || ' / ' || l.ref_cbdoo, ' | ') into t",
+        "    from public.reference r join local_refs l",
+        "      on lower(regexp_replace(btrim(r.ref_cbdoo), '\\s+', ' ', 'g'))",
+        "       = lower(regexp_replace(btrim(l.ref_cbdoo), '\\s+', ' ', 'g'))",
+        "   where r.ref_cbdoo <> l.ref_cbdoo;",
+        "  if t is not null then",
+        "    raise exception 'Refused: names that differ only by case or spacing in the CRM: %', t;",
+        "  end if;",
+        "end $$;",
+        "",
+        "-- The bags, shaped like a bag at the local (l_sac_entame, 0726): En stock local, the",
+        "-- variety's local slot, no plan_id. n and total stay null, as for the J0 bags.",
+    ]
+    for name, mine in refs.items():
+        out.append(f"-- {commentaire(name)}: {len(mine)} bag(s) {plages([b['id'] for b in mine])}")
+        for b in mine:
+            out.append(
+                "insert into public.sachet (id, qr, ref_cbdoo, batch, poids_g, imprime_le, lieu, emplacement) values"
+                f" ({sql_lit(b['id'])}, {sql_lit(b['id'])}, {sql_lit(name)}, {sql_lit(b['batch'])}, {b['grammage']},"
+                f" {sql_lit(date_str)}::date, 'En stock local',"
+                f" (select emplacement from public.reference where ref_cbdoo = {sql_lit(name)}));"
+            )
+    out += [
+        "",
+        "-- One Inventaire row per variety, as app.j0_stock writes its rows (0729): its date,",
+        "-- reference and author, the forme from the name, through the ledger's one writer.",
+        f"select count(app.ecrire_mouvement({sql_lit(date_str)}::date, l.ref_cbdoo, app.forme_produit(l.ref_cbdoo),",
+        f"         l.grammes, 'Inventaire', 'Inventaire', {sql_lit(ref_j0)}, 'Lukasz'::public.acteur,",
+        "         'stock de départ, sachets ramenés au local étiquetés après J0 : ' || l.ids)) as lignes_inventaire",
+        "  from (select * from local_refs order by ordre) l;",
+        "",
+        "-- The counter ends on the last ID, so the next label print gives the next number.",
+        f"update public._compteur set valeur = {dernier} where cle = 'sachet';",
+        "insert into public.journal (qui, quand, heure, objet, quoi, ancienne, nouvelle, col)",
+        f"values ('Lukasz', {sql_lit(date_str)}::date, (clock_timestamp())::time, 'Stock',",
+        f"        'J0 : sachets ramenés au local', '', {sql_lit(journal)}, '104');",
+        "",
+        "\\echo '1. Bags added, per variety:'",
+        "select s.ref_cbdoo, s.batch, s.lieu, count(*) as sachets, sum(s.poids_g) as grammes,",
+        "       min(s.id) as premier, max(s.id) as dernier",
+        "  from public.sachet s where s.id in (select id from local_ids)",
+        " group by 1, 2, 3 order by min(s.id);",
+        "",
+        "\\echo '2. Total of the bags added:'",
+        "select count(*) as sachets, sum(poids_g) as grammes from public.sachet where id in (select id from local_ids);",
+        "",
+        "\\echo '3. Inventaire rows written:'",
+        "select m.n, m.ref_cbdoo, m.forme, m.quantite_g, m.reference, m.auteur from public.mouvement m",
+        " where m.commentaire like 'stock de départ, sachets ramenés au local%' order by m.n;",
+        "",
+        "\\echo '4. After: the bag counter and the varieties À ramener:'",
+        "select (select valeur from public._compteur where cle = 'sachet') as compteur_apres,",
+        "       (select count(*) from public.v_stock where a_ramener) as a_ramener_apres,",
+        "       (select string_agg(ref_cbdoo, ' | ' order by ref_cbdoo) from public.v_stock where a_ramener)"
+        " as liste_apres;",
+        "",
+        "\\if :{?executer_local}",
+        "\\else",
+        "\\set executer_local off",
+        "\\endif",
+        "\\if :executer_local",
+        "commit;",
+        "\\echo 'Bags added and committed. Compare listings 0 to 4 with the rehearsal.'",
+        "\\else",
+        "rollback;",
+        "\\echo 'Rehearsal only: everything was rolled back. Run again with -v executer_local=1 to add them.'",
+        "\\endif",
+        "",
+    ]
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
 # Self-test
 # ---------------------------------------------------------------------------
 
@@ -1257,6 +1471,46 @@ def run_selftest():
               and "'S-0003'" not in sql19 and "'Trim CTF Heaven'" not in sql19, sql19[:500])
         check("19.7 an echo doubles its quotes", psql_echo("a 'b' c") == "\\echo 'a ''b'' c'", psql_echo("a 'b' c"))
 
+        # Case 20: --ramenes-local, the bags at the local without a label
+        pp20 = [_pp("White Widow", "4399", 1, 2, 2, 0, local=2), _pp("Gelato", "4426", 3, 3, 1, 0),
+                _pp("Small bud OG", "4450", 4, 4, 1, 0, local=1)]
+        pp20[2][2] = 500
+        et20 = _et("White Widow", "4399", 250, 1, 2) + _et("Gelato", "4426", 250, 3, 3) + _et("Small bud OG", "4450", 500, 4, 4)
+        _, prod20, _, prob20 = load("t20", et20, pp20)
+        b20 = sachets_ramenes(prod20)
+        check("20.0 the Grammage of Par produit is read",
+              prob20 == [] and [p["grammage"] for p in prod20] == [250, 250, 500], str(prob20))
+        check("20.1 numbered from S-1401 in row order, n/N within the row",
+              [(b["id"], b["produit"], b["batch"], b["grammage"], b["rang"]) for b in b20]
+              == [("S-1401", "White Widow", "4399", 250, "1/2"), ("S-1402", "White Widow", "4399", 250, "2/2"),
+                  ("S-1403", "Small bud OG", "4450", 500, "1/1")], str(b20))
+        check("20.2 a first number below S-1401 refused", any("--premier 1400" in e for e in ramenes_errors(prod20, 1400)), "")
+        prod20b = [dict(p, grammage=None) if p["produit"] == "Small bud OG" else p for p in prod20]
+        check("20.3 a local bag without a Grammage refused",
+              any("Small bud OG" in e and "no Grammage" in e for e in ramenes_errors(prod20b, 1401)), "")
+        check("20.4 ID ranges", plages(["S-1401", "S-1402", "S-1403", "S-1407"]) == "S-1401 à S-1403, S-1407",
+              plages(["S-1401", "S-1402", "S-1403", "S-1407"]))
+        sql20 = build_sql_ramenes(b20, j0, ("x.xlsx", "cd" * 32))
+        head20, _, tail20 = sql20.partition("\\if :executer_local\n")
+        run20, _, reh20 = tail20.partition("\\else")
+        check("20.5 guards: counter, J0 written, IDs, references, case",
+              all(s in head20 for s in ("if v is distinct from 1400 then", "where reference like 'J0 %'",
+                                        "already exist", "no such Réf. CBDOO", "differ only by case")), "")
+        check("20.6 a bag En stock local with its variety's slot",
+              "values ('S-1403', 'S-1403', 'Small bud OG', '4450', 500, '2026-10-20'::date, 'En stock local',"
+              " (select emplacement from public.reference where ref_cbdoo = 'Small bud OG'));" in head20, "")
+        check("20.7 one Inventaire row per variety, as app.j0_stock writes them",
+              "(1, 'White Widow', 2, 500, 'S-1401 à S-1402')" in head20 and "(2, 'Small bud OG', 1, 500, 'S-1403')" in head20
+              and "'Inventaire', 'Inventaire', 'J0 20/10/2026', 'Lukasz'::public.acteur" in head20, "")
+        check("20.8 the counter ends on the last ID",
+              "update public._compteur set valeur = 1403 where cle = 'sachet';" in head20, "")
+        check("20.9 COMMIT only with executer_local, ROLLBACK otherwise",
+              "commit;" in run20 and "commit;" not in head20 + reh20 and "rollback;" in reh20
+              and "\\if :{?executer_local}\n\\else\n\\set executer_local off\n\\endif\n" in sql20, "")
+        check("20.10 listings 0 to 4 printed by both runs", all(f"\\echo '{k}." in head20 for k in range(5)), "")
+        check("20.11 the J0 switch does not run it", "executer_j0" not in sql20, "")
+        check("20.12 a Journal row", "'J0 : sachets ramenés au local', '', '3 sachet(s) S-1401 à S-1403 · 1000 g" in head20, "")
+
     except Exception as exc:
         failures.append(f"  EXCEPTION: {exc}")
         traceback.print_exc()
@@ -1274,6 +1528,36 @@ def run_selftest():
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
+
+def run_ramenes(args, produits, problems, j0_date, source):
+    bags = sachets_ramenes(produits, args.premier)
+    errors = problems + ramenes_errors(produits, args.premier)
+    if not bags and not problems:
+        errors.append("  No bag in 'Ramenés au local, hors liste'.")
+    if errors:
+        print("ERROR: Validation failed. Fix the following before running:", file=sys.stderr)
+        for e in errors:
+            print(e, file=sys.stderr)
+        sys.exit(2)
+    out_path = Path(DEFAULT_SQL_LOCAL if args.output == str(DEFAULT_SQL) else args.output)
+    if args.dry_run:
+        dry_run_ramenes(bags, j0_date, out_path)
+        return
+    t = {"bags": len(bags), "grams": sum(b["grammage"] for b in bags)}
+    missed = expectation_errors(t, args.expect_bags, args.expect_grams)
+    if missed:
+        print("ERROR: the workbook does not match the expected count:", file=sys.stderr)
+        for e in missed:
+            print(e, file=sys.stderr)
+        sys.exit(3)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(build_sql_ramenes(bags, j0_date, source), encoding="utf-8", newline="\n")
+    print(f"SQL written: {out_path}")
+    print(f"sha256: {sha256_of(out_path)}")
+    print(f"Bags: {t['bags']} En stock local, {bags[0]['id']} to {bags[-1]['id']}, {t['grams']} g,"
+          f" {len(par_ref(bags))} variety(ies)")
+    print("Rehearsal, then the run with -v executer_local=1 (deploy/stock-j0.md).")
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -1303,6 +1587,15 @@ def main():
     parser.add_argument(
         "--expect-grams", metavar="G", type=int,
         help="Refuse unless the bags weigh exactly G grams in total"
+    )
+    parser.add_argument(
+        "--ramenes-local", action="store_true",
+        help="After J0: the 'Ramenés au local, hors liste' bags, numbered from --premier"
+             f" (default output {DEFAULT_SQL_LOCAL.name}, switch -v executer_local=1)"
+    )
+    parser.add_argument(
+        "--premier", metavar="N", type=int, default=CRM_FLOOR,
+        help=f"--ramenes-local: the first bag number (default {CRM_FLOOR}; the counter must be N-1)"
     )
     parser.add_argument(
         "--sans", metavar="PRODUIT", action="append", default=[],
@@ -1340,6 +1633,10 @@ def main():
     print(f"Workbook: {xlsx_path} (sha256 {source[1]})", flush=True)
 
     etiquettes, produits, sacs_a_part, problems = load_workbook_data(xlsx_path)
+
+    if args.ramenes_local:
+        run_ramenes(args, produits, problems, j0_date, source)
+        return
 
     taux = None
     if args.taux:

@@ -53,6 +53,11 @@ print dialog's page range picks a batch (pages 1 to 84 are Harlequin, see "Premi
 says (Box, Emplacement): the J0 import reads every row as one bag at that place, so a label not
 stuck must be reported by ID before J0 (`deploy/stock-j0.md`, question 1).
 
+`--ramenes` writes `etiquettes-zebra-ramenes-s-1401-a-s-1447.pdf`: the 47 bags "Ramenés au local,
+hors liste", which have no label in the sheet, numbered S-1401 to S-1447 by the CRM's counter in
+"Par produit" row order (the list comes from `deploy/stock-j0.py`, which writes them to the CRM).
+n/N is the bag's place among its product row's local bags.
+
 Dependencies: `python -m pip install openpyxl segno reportlab pymupdf opencv-python zxing-cpp numpy`.
 
 ## Printing
