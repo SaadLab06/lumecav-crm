@@ -32,6 +32,9 @@ Received 2026-10-14: `B2-stock-etiquettes-v3.xlsx` in `docs/reference/sources/`.
   the same day, by the user, and rolled back: 889 bags, Box 1 366 / 106,455 g, Box 2 523 /
   160,500 g, listings 2 to 4 empty, no error (runbook, "Rehearsals on record").
 - Open questions for Lukasz (Q1 to Q7): `deploy/stock-j0.md`, "Questions for Lukasz before J0".
+  The same day Saad decided them in his place (runbook, "Decided by Saad 2026-10-16"): J0 dated
+  2026-10-16 without Trim CTF Heaven (new option `--sans`), so 885 bags and 265,000 g; the 47
+  unlabelled local bags, carton 4438 and the resins become follow-ups.
 
 # Changelog: stock pipeline v10 and stock mockup 06 against v58
 

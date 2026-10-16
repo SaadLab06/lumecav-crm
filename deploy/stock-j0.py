@@ -535,6 +535,38 @@ def duplicate_name_warnings(produits):
     return warnings
 
 
+def leave_out(produits, etiquettes, sacs_a_part, names):
+    """
+    --sans: whole Par produit rows left out of this J0, with their labels (Trim CTF Heaven on
+    2026-10-16: no weight, and no invented weight goes into the ledger). Explicit by name, so a
+    weight missing anywhere else is still refused.
+    Returns (kept rows, kept etiquettes, kept sacs_a_part, rows left out, errors).
+    """
+    names = set(names or ())
+    errors = [f"  --sans {n!r}: no Par produit row has this Produit"
+              for n in sorted(names - {p["produit"] for p in produits})]
+    out, ids = [p for p in produits if p["produit"] in names], set()
+    for p in out:
+        try:
+            ids |= {int_to_id(n) for n in range(id_to_int(p["premier_id"]), id_to_int(p["dernier_id"]) + 1)}
+        except ValueError as exc:
+            errors.append(f"  --sans {p['produit']!r} (row {p['row']}): {exc}")
+    return ([p for p in produits if p["produit"] not in names],
+            {k: v for k, v in etiquettes.items() if k not in ids},
+            {k: v for k, v in sacs_a_part.items() if k not in ids}, out, errors)
+
+
+def left_out_lines(out):
+    return [f"Left out of this J0 (--sans): {p['produit']} (row {p['row']})"
+            f" {p['premier_id']}..{p['dernier_id']}, {p['nb']} label(s). Follow-up: add them after J0."
+            for p in out]
+
+
+def psql_echo(line):
+    """A psql \\echo of workbook text: one line, quotes doubled."""
+    return "\\echo '" + commentaire(line).replace("'", "''") + "'"
+
+
 def hors_liste(produits):
     """[(product row, count)] of the "Ramenés au local, hors liste" bags: no label, not imported."""
     return [(p, p["local"]) for p in produits if p["local"]]
@@ -614,9 +646,11 @@ def hors_liste_lines(produits):
 # ---------------------------------------------------------------------------
 
 def dry_run_summary(produits, etiquettes, sacs_a_part, j0_date: date,
-                    sql_path: str, taux=None):
+                    sql_path: str, taux=None, left_out=()):
     bags = planned_bags(produits, etiquettes, sacs_a_part)
     print(f"DRY RUN: J0 date {j0_date.isoformat()}, {len(produits)} product row(s)")
+    for line in left_out_lines(left_out):
+        print(f"  {line}")
     for w in case_spacing_warnings(produits) + duplicate_name_warnings(produits):
         print(w)
     print()
@@ -642,7 +676,7 @@ def dry_run_summary(produits, etiquettes, sacs_a_part, j0_date: date,
 
     t = totals(bags)
     print()
-    for line in hors_liste_lines(produits):
+    for line in left_out_lines(left_out) + hors_liste_lines(produits):
         print(line)
     print(totals_line(t))
     if taux:
@@ -656,7 +690,7 @@ def dry_run_summary(produits, etiquettes, sacs_a_part, j0_date: date,
 # ---------------------------------------------------------------------------
 
 def build_sql(produits, etiquettes, sacs_a_part, j0_date: date, taux=None,
-              source=None, crm_floor=CRM_FLOOR) -> str:
+              source=None, crm_floor=CRM_FLOOR, left_out=()) -> str:
     """
     One file, two runs. Without psql variables it is a rehearsal that ends in ROLLBACK;
     with `-v executer_j0=1` it calls app.j0_stock and commits. A misspelt variable, or
@@ -673,7 +707,8 @@ def build_sql(produits, etiquettes, sacs_a_part, j0_date: date, taux=None,
         out.append(f"-- Workbook: {commentaire(source[0])}  sha256 {source[1]}")
     out.append(f"-- J0 date: {date_str}")
     out.append(f"-- {totals_line(t)}")
-    for line in hors_liste_lines(produits):
+    not_imported = left_out_lines(left_out) + hors_liste_lines(produits)
+    for line in not_imported:
         out.append(f"-- {commentaire(line)}")
     out.append("--")
     out.append("-- On the VPS (deploy/stock-j0.md), the same file twice:")
@@ -763,6 +798,8 @@ def build_sql(produits, etiquettes, sacs_a_part, j0_date: date, taux=None,
 
     # The listings are printed by both runs, so the import's output records exactly what
     # app.j0_stock counted, to compare with what Lukasz approved at the rehearsal.
+    for line in not_imported:
+        out.append(psql_echo(line))
     out.append("-- 1. What this import holds, per place: must equal the dry run's totals.")
     out.append("\\echo '1. Bags of this import, per place (must equal the dry run):'")
     out.append("select s.lieu, coalesce(split_part(s.emplacement, ',', 1), '') as box,")
@@ -897,10 +934,10 @@ def run_selftest():
         return {ln.split("values (", 1)[1].split(",", 1)[0].strip("'"): ln
                 for ln in sql.splitlines() if ln.startswith("insert into public.sachet")}
 
-    def dry(*args):
+    def dry(*args, **kw):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            dry_run_summary(*args, j0, "x.sql")
+            dry_run_summary(*args, j0, "x.sql", **kw)
         return buf.getvalue()
 
     try:
@@ -1196,6 +1233,30 @@ def run_selftest():
         _, prod18b, _, _ = load("t18b", et6, [_pp("Harlequin", "4446", 1, 2, 2, 0, local=-1), pp18[1]])
         check("18.4 a negative count refused", any("cannot be negative" in e for e in validate(prod18b, etiq18, sap18)), "")
 
+        # Case 19: --sans leaves a whole product out of J0, loudly, and only that one
+        et19 = _et("Harlequin", "4446", 250, 1, 2) + _et("Trim CTF Heaven", None, None, 3, 4)
+        pp19 = [_pp("Harlequin", "4446", 1, 2, 2, 0), _pp("Trim CTF Heaven", None, 3, 4, 2, 0)]
+        etiq19, prod19, sap19, _ = load("t19", et19, pp19, [["S-0004", "reste", 480]])
+        check("19.0 without --sans the missing weight is refused",
+              any("S-0003" in e and "no Grammage" in e for e in validate(prod19, etiq19, sap19)), "")
+        k_prod, k_etiq, k_sap, out19, e19 = leave_out(prod19, etiq19, sap19, ["Trim CTF Heaven"])
+        check("19.1 left out: the rest validates", e19 == [] and validate(k_prod, k_etiq, k_sap) == [],
+              str(e19 + validate(k_prod, k_etiq, k_sap)))
+        check("19.2 its labels and Sacs a part rows go with it",
+              [p["produit"] for p in out19] == ["Trim CTF Heaven"] and "S-0003" not in k_etiq and k_sap == {}, "")
+        check("19.3 totals hold the rest only", totals(planned_bags(k_prod, k_etiq, k_sap))["bags"] == 2, "")
+        check("19.4 an unknown name refused",
+              any("'Nope': no Par produit row" in e for e in leave_out(prod19, etiq19, sap19, ["Nope"])[4]), "")
+        out19d = dry(k_prod, k_etiq, k_sap, left_out=out19)
+        check("19.5 the dry run says so",
+              "Left out of this J0 (--sans): Trim CTF Heaven (row 3) S-0003..S-0004, 2 label(s)." in out19d, out19d)
+        sql19 = build_sql(k_prod, k_etiq, k_sap, j0, left_out=out19)
+        check("19.6 the SQL says so, in its header and in the run's output",
+              "-- Left out of this J0 (--sans): Trim CTF Heaven" in sql19
+              and "\\echo 'Left out of this J0 (--sans): Trim CTF Heaven" in sql19
+              and "'S-0003'" not in sql19 and "'Trim CTF Heaven'" not in sql19, sql19[:500])
+        check("19.7 an echo doubles its quotes", psql_echo("a 'b' c") == "\\echo 'a ''b'' c'", psql_echo("a 'b' c"))
+
     except Exception as exc:
         failures.append(f"  EXCEPTION: {exc}")
         traceback.print_exc()
@@ -1244,6 +1305,10 @@ def main():
         help="Refuse unless the bags weigh exactly G grams in total"
     )
     parser.add_argument(
+        "--sans", metavar="PRODUIT", action="append", default=[],
+        help="Leave this Par produit name (all its rows and labels) out of this J0; repeatable"
+    )
+    parser.add_argument(
         "--crm-floor", metavar="N", type=int, default=CRM_FLOOR,
         help=f"First bag number the CRM prints (default {CRM_FLOOR}, the 0738 counter);"
              " labels from there up are refused"
@@ -1284,7 +1349,9 @@ def main():
             sys.exit(1)
         taux = load_taux_csv(taux_path)
 
-    errors = problems + validate(produits, etiquettes, sacs_a_part, taux, args.crm_floor)
+    produits, etiquettes, sacs_a_part, left_out, sans_errors = leave_out(
+        produits, etiquettes, sacs_a_part, args.sans)
+    errors = problems + sans_errors + validate(produits, etiquettes, sacs_a_part, taux, args.crm_floor)
     if not produits and not problems:
         errors.append("  No products found in Par produit.")
     if errors:
@@ -1295,7 +1362,7 @@ def main():
         sys.exit(2)
 
     if args.dry_run:
-        dry_run_summary(produits, etiquettes, sacs_a_part, j0_date, args.output, taux)
+        dry_run_summary(produits, etiquettes, sacs_a_part, j0_date, args.output, taux, left_out)
         return
 
     t = totals(planned_bags(produits, etiquettes, sacs_a_part))
@@ -1307,13 +1374,13 @@ def main():
         sys.exit(3)
     for w in case_spacing_warnings(produits) + duplicate_name_warnings(produits):
         print(w)
-    for line in hors_liste_lines(produits):
+    for line in left_out_lines(left_out) + hors_liste_lines(produits):
         print(line)
     if args.expect_bags is None or args.expect_grams is None:
         print("NOTE: --expect-bags and --expect-grams were not both given: the totals were not"
               " checked against the paper count.")
 
-    sql = build_sql(produits, etiquettes, sacs_a_part, j0_date, taux, source, args.crm_floor)
+    sql = build_sql(produits, etiquettes, sacs_a_part, j0_date, taux, source, args.crm_floor, left_out)
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(sql, encoding="utf-8", newline="\n")

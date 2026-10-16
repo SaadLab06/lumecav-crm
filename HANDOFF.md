@@ -166,9 +166,14 @@ What each gap id now does:
   `sachet.emplacement`), selftest green. **Rehearsed on the VPS 2026-10-16, rolled back** (run by
   the user; file sha256 `4f00029b...81acfa`, placeholder Trim CTF Heaven weights): VPS empty of
   stock before (0 bags, 0 references, 0 mouvements, counter 1400); 889 bags, Box 1 366 /
-  106,455 g, Box 2 523 / 160,500 g; listings 2 to 4 empty. Nothing imported: J0 waits on
-  Lukasz's answers to Q1 to Q7 in the runbook and a file regenerated without placeholders. The
-  local stack is down (CPU virtualization off).
+  106,455 g, Box 2 523 / 160,500 g; listings 2 to 4 empty. The local stack is down (CPU
+  virtualization off). **Same day, decided by Saad in place of Lukasz's answers** (runbook,
+  "Decided by Saad 2026-10-16"): J0 dated 2026-10-16, Trim CTF Heaven left out (`--sans`, no
+  invented weight), the 47 unlabelled local bags and carton 4438 / resins left out as
+  follow-ups, Emplacement verbatim and not LU-06. Final file `deploy/stock-j0.sql` (gitignored,
+  sha256 `bf87df4f...9da7d8b`): 885 bags, 265,000 g, Box 1 362 / 104,500 g, Box 2 523 /
+  160,500 g, 46 references. The user runs backup, rehearsal and import from Git Bash (commands
+  and expected output in the runbook, "The J0 file of 2026-10-16").
 
 | Migration | Lane | What |
 |---|---|---|
@@ -303,12 +308,11 @@ Plan and every report in `docs/wave13/` (`plan.md` first, then `13.1-sql.md` sec
 
 **Next, and only with the user's go (real data): J0.** Since 2026-10-16 the source is the label
 list v3 (`B2-stock-etiquettes-v3.xlsx`): one row per stuck bag with its Box and Emplacement, no
-"Retour collage" to fill. Lukasz answers the seven questions of `deploy/stock-j0.md` ("Questions
-for Lukasz before J0": every label stuck, the Trim CTF Heaven weights in a "Sacs à part" sheet,
-the 47 unlabelled bags at the local and carton 4438, one variety per name, the Emplacement as
-the box map, the J0 date and paper count). Then follow the runbook: dry run, the mandatory
-rehearsal whose listings he approves (unbagged validated lines, names that differ only by case
-from the CRM), then the import, which calls `app.j0_stock`. Until J0 the Stock screens say
+"Retour collage" to fill. Saad decided the seven questions of `deploy/stock-j0.md` himself on
+2026-10-16 (runbook, "Decided by Saad 2026-10-16"), and the final file is generated: the user
+runs the backup, the rehearsal (listing 1 must read Box 1 362 / 104500 and Box 2 523 / 160500,
+listings 2 to 4 empty) and the import, in that order, from Git Bash (runbook, "The J0 file of
+2026-10-16"). The import calls `app.j0_stock`. Until J0 the Stock screens say
 "Inventaire J0 pas encore écrit", no stock alert fires, and every Scan answers "Étiquette
 inconnue". Run it after 0738 and 0739 are deployed (they are, wave 14).
 
@@ -730,7 +734,7 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 | 2 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `lume33.cloud` since 2026-09-29). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens` and, from wave 14, `lumecav_purge_historique`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` (to retire, see wave 14 step 10) | nothing |
 | 3 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real); test data removed 2026-09-28. From wave 14 Admin and Lukasz must enrol TOTP at sign-in (none had a factor on 2026-09-28). Encrypted off-box backups live since 2026-09-25: GPG key `lumecav-backup@local` on the laptop (`~/.lumecav-backup`, private key exported to `lumecav-backup-sec.asc` there, no passphrase yet), public key at `/etc/lumecav/backup-pubkey.asc`, task `LumecavBackupPull` (disabled by hand; re-register with the wave 14 `setup-laptop.ps1`) pulls into `~/LumecavBackups`. Restore with the VPS pg_restore (the dump is PG 17 format; the local stack is older). Still open: a real domain (later, owner decision), the key passphrase and its offline copy | the user, the owner |
 | 4 | Switch on what wave 14 built and left off: Slack, the WooCommerce ID lookup, the sales export (after J0), the page checks (wave 14, deploy step 8) | Lukasz (accounts, key, answers) |
-| 5 | J0: Lukasz's answers to Q1 to Q7 of `deploy/stock-j0.md` (label list v3), his returned workbook and his go, then the runbook | Lukasz |
+| 5 | J0 (label list v3, decided by Saad 2026-10-16): the user runs the backup, the rehearsal and the import of `deploy/stock-j0.sql` (sha256 `bf87df4f...`) from Git Bash, runbook "The J0 file of 2026-10-16". Then the follow-ups: Trim CTF Heaven (weigh, name, batch), the 47 unlabelled local bags (from S-1401), carton 4438 and the resins | the user, then Lukasz |
 | 6 | The six LU-xx deferred decisions, and the "Questions for Lukasz" of each wave 14 report | Lukasz |
 | 7 | Re-diff when Lukasz ships the next spec version | Lukasz |
 

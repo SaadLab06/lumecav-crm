@@ -110,6 +110,65 @@ Only IDs of the workbook may appear there, and **every row needs its weighed wei
 
 Lukasz returns the workbook with the answers (a "Sacs à part" sheet at least), saved in Excel.
 
+### Decided by Saad 2026-10-16 in place of Lukasz's answers
+
+The user chose not to wait for Lukasz and took these defaults for the first J0:
+
+1. Labels: all 889 are taken as stuck where their row says. No exclusion list.
+2. Trim CTF Heaven (S-0853 to S-0856): **not imported** in this J0. No invented weight goes into
+   the append-only ledger. Left out with `--sans "Trim CTF Heaven"` (whole row and its labels,
+   printed by the dry run, the generation and the run's own output). Follow-up below.
+3. The 47 bags "Ramenés au local, hors liste": left out of J0, as Lukasz's own note says
+   ("seconde étape"). Follow-up: the CRM numbers them from S-1401 with an Inventaire row
+   (option c).
+4. Carton 4438 (Box 2 n°4) and the resins: left out ("à reprendre plus tard"). Follow-up.
+5. Fruity Jack and Lifter USA: one product each, both rows, each bag keeping its own batch
+   (the tool's behaviour).
+6. Emplacement: stored verbatim in `sachet.emplacement`. It is **not** the LU-06 box map, which
+   stays deferred. "niveau 4 ou 3" stays as written.
+7. J0 date 2026-10-16. Paper count: the workbook's own figures without Trim CTF Heaven,
+   `--expect-bags 885 --expect-grams 265000` (265,000 g is the sum of every printed Grammage;
+   the 4 Trim CTF Heaven labels have none, so leaving them out changes the bags, not the grams).
+
+**Follow-ups after J0** (each one an Inventaire row with its bags, never an edit of J0):
+
+- Trim CTF Heaven, 4 labelled bags at Box 1, zone 3, niveau 1: weigh each, confirm the product
+  name and the batch, then add them.
+- The 47 unlabelled bags at the local (18 products, about 16,250 g): label from S-1401, weigh,
+  add with an Inventaire row each.
+- Carton 4438 (Box 2 n°4) and the resins: no label yet; same path once labelled.
+
+### The J0 file of 2026-10-16
+
+Generated on the laptop from the v3 file in `docs/reference/sources/` (sha256 `9fc81c5c...e94a`):
+
+```
+python deploy/stock-j0.py --date 2026-10-16 --sans "Trim CTF Heaven" --expect-bags 885 --expect-grams 265000
+```
+
+`deploy/stock-j0.sql` (gitignored), sha256
+`bf87df4fe657ad3c3fde9d2d85d8ca34b83a45c4aa9757bb511ff24db9da7d8b`: 46 references, 885 bags Au
+box with `plan_id 'J0'`, Box 1 362 bags 104,500 g, Box 2 523 bags 160,500 g, 265,000 g. Do not
+regenerate it: the timestamp line would change the sha256. The user runs the three commands
+below from Git Bash in `E:\Saad\Lumecav` (the session's permission classifier blocks production
+access), streaming the file over ssh, so nothing is copied to the VPS:
+
+1. Backup (Step 4's first command):
+   `ssh -i ~/.ssh/lumecav_vps root@72.62.233.218 "/opt/lumecav/bin/lumecav-backup.sh && ls -lh /var/backups/lumecav/ | tail -3"`.
+   No error, and the newest files carry today's date and time.
+2. Rehearsal: `sha256sum deploy/stock-j0.sql` (must be `bf87df4f...`), then
+   `ssh -i ~/.ssh/lumecav_vps root@72.62.233.218 "docker exec -i supabase-db psql -U postgres -P pager=off" < deploy/stock-j0.sql > deploy/stock-j0-repetition.out 2>&1`.
+   The output must hold no `ERROR`, the two "Left out" / "Not imported" lines, listing 1 with
+   exactly `Au box | Box 1 | 362 | 104500` and `Au box | Box 2 | 523 | 160500`, listings 2, 3 and
+   4 at `(0 rows)`, then `ROLLBACK` and "Rehearsal only". Anything else: stop.
+3. Import, once, only if 2 matched:
+   `ssh -i ~/.ssh/lumecav_vps root@72.62.233.218 "docker exec -i supabase-db psql -U postgres -P pager=off -v executer_j0=1" < deploy/stock-j0.sql > deploy/stock-j0-import.out 2>&1`.
+   The same listings, then `lignes_j0` = 46 (one Inventaire row per reference), `COMMIT` and
+   "J0 imported and committed". An `ERROR` means the whole transaction rolled back and nothing
+   was written.
+
+Then Step 5: scanning S-0001 answers Harlequin, Box 1, zone 4, niveau 2.
+
 ## Pre-flight checklist
 
 - [ ] The returned workbook is copied, unchanged, next to v3:
@@ -262,8 +321,10 @@ warning, columns read by header (moved, missing, doubled) and text numbers, `--e
 Grammage of 0 or less, overlapping ranges, line breaks in names and batches, and the v3
 cross-checks (Box counts, Box 1 + Box 2 = Nb étiquettes, range size, Box 1 or 2, Emplacement at
 its box, Contenu QR, a label outside every range, an ID on two rows, batch per row, an empty
-Emplacement kept as its box, the bags at the local reported and never inserted). Each v3 check
-was mutated once to prove its test goes red.
+Emplacement kept as its box, the bags at the local reported and never inserted), a product
+named Total, and `--sans` (the row and its labels left out, an unknown name refused, the notice
+in the dry run, the SQL header and the run's output). Each v3 check was mutated once to prove
+its test goes red.
 
 Local rehearsal, before the VPS: with the local stack up (`supabase start`), generate the SQL
 from a copy of the workbook (placeholder weights are fine) and run

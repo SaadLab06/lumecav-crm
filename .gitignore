@@ -6,3 +6,4 @@ dist/
 *.log
 dist/
 deploy/stock-j0.sql
+deploy/stock-j0-*.out
