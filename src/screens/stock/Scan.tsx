@@ -20,6 +20,7 @@ import {
 } from '@/hooks/stock';
 import type { FinEcrite, SachetRow } from '@/hooks/stock';
 import { Bandeau } from './Stock';
+import { DerniersRetours } from './RetoursBox';
 import { g, sg } from './format';
 
 /**
@@ -474,6 +475,9 @@ export default function Scan({ embedded }: ScreenProps) {
           ) : null}
         </div>
       ) : null}
+
+      {/* Lukasz, 2026-10-16: the last bags brought back, under the field and its result. */}
+      {mode === 'local' ? <DerniersRetours /> : null}
     </>
   );
 }

@@ -27,6 +27,7 @@ import { useHorlogeReelle, useSimulationsOuvertes } from '@/hooks/horloge';
 import { MAX_LOCAL } from '@/domain/constants';
 import type { Categorie } from '@/domain/constants';
 import {
+  alertesTableau,
   compositionDuJour,
   lirePlanBox,
   lireSachetsPlan,
@@ -64,6 +65,7 @@ import type { PlanBoxRow, SachetRow, StockVariete, VenteExporteeRow } from '@/ho
 import { toast } from '@/components/toastStore';
 import BoxProduits from './BoxProduits';
 import { MouvementsPagines } from './Mouvements';
+import { OngletRetoursBox } from './RetoursBox';
 import { fmtDate, g, sg } from './format';
 import FeuillePlanBox from './FeuillePlanBox';
 import { feuillePlanBox } from '@/domain/planBox';
@@ -79,7 +81,7 @@ import { normaliserCode } from '@/lib/scan';
  * recomputes stock.
  */
 
-type Onglet = 'stock' | 'ventes' | 'smallbud' | 'box' | 'reachat' | 'derniers' | 'plan';
+type Onglet = 'stock' | 'ventes' | 'smallbud' | 'box' | 'reachat' | 'retours' | 'derniers' | 'plan';
 
 const ONGLETS_GAUCHE: readonly (readonly [Onglet, string])[] = [
   ['stock', 'Stock'],
@@ -87,6 +89,7 @@ const ONGLETS_GAUCHE: readonly (readonly [Onglet, string])[] = [
   ['smallbud', 'Small bud'],
   ['box', 'Box produit'],
   ['reachat', 'Réachat'],
+  ['retours', 'Retours du box'],
 ];
 
 const MUET = <span className="muted">·</span>;
@@ -154,6 +157,8 @@ export default function Stock({ embedded }: ScreenProps) {
         <BoxProduits embedded />
       ) : onglet === 'reachat' ? (
         <OngletReachat />
+      ) : onglet === 'retours' ? (
+        <OngletRetoursBox />
       ) : onglet === 'plan' ? (
         <OngletPlan />
       ) : (
@@ -185,8 +190,7 @@ export function Bandeau({ avecDerniers }: { avecDerniers: boolean }) {
   );
 }
 
-function Marqueurs({ v }: { v: StockVariete }) {
-  const m = marqueursStock(v);
+function Marqueurs({ m }: { m: readonly string[] }) {
   if (!m.length) return null;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
@@ -218,7 +222,7 @@ type CleTri = 'ref' | 'batch' | 'alertes' | 'th' | 'ph' | 've' | 'ec' | 'loc' | 
 const CLES_TRI: Record<CleTri, (v: StockVariete) => string | number> = {
   ref: (v) => v.ref,
   batch: (v) => v.batches.join(','),
-  alertes: (v) => (marqueursStock(v).length ? marqueursStock(v).join(',') : 'zz'),
+  alertes: (v) => (alertesTableau(v).length ? alertesTableau(v).join(',') : 'zz'),
   th: (v) => v.theoriqueG,
   ph: (v) => v.physiqueG,
   ve: (v) => v.vendablesG,
@@ -309,7 +313,7 @@ function OngletStock({ onOuvrirRef, onOuvrirBatch }: { onOuvrirRef: (ref: string
                     ))
                   : MUET}
               </td>
-              <td>{marqueursStock(v).length ? <Marqueurs v={v} /> : MUET}</td>
+              <td>{alertesTableau(v).length ? <Marqueurs m={alertesTableau(v)} /> : MUET}</td>
               <td>
                 <b>{g(v.theoriqueG)}</b>
               </td>
@@ -1168,7 +1172,7 @@ function VueReference({ refCbdoo: ref, onRetour }: { refCbdoo: string; onRetour:
             )}
           </KvLigne>
         </Kv>
-        <Marqueurs v={v} />
+        <Marqueurs m={marqueursStock(v)} />
         {peutModifier('L') && v.ruptureLe && !reference?.coupee_le ? (
           <Actions>
             <Btn col={115} qui={['Karol', 'Lukasz']} onClick={() => void couperVariete.mutateAsync(ref).catch((e: unknown) => erreur(e, 'Impossible'))}>

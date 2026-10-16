@@ -2630,6 +2630,13 @@ export type Database = {
         }
         Returns: undefined
       }
+      m_annuler_retour: {
+        Args: {
+          p_code: string
+          p_sachet_id: string
+        }
+        Returns: undefined
+      }
       m_corriger_dernier_oui: {
         Args: {
           p_sachet_id: string
@@ -2669,6 +2676,22 @@ export type Database = {
           p_trim: number
         }
         Returns: undefined
+      }
+      m_retours_box: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: number
+          le: string
+          heure: string
+          qui: string
+          sachet_id: string
+          ref_cbdoo: string
+          batch: string
+          emplacement_box: string
+          lieu: string
+          annule_le: string
+          annule_qui: string
+        }[]
       }
       m_scan_local: {
         Args: {

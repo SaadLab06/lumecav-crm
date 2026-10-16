@@ -6,6 +6,7 @@ import type { Categorie } from '@/domain/constants';
 import { GRAMMAGE } from '@/domain/constants';
 import { compositionActive, repartitionProposee } from '@/domain/stock';
 import type { CompositionDatee } from '@/domain/stock';
+import type { RetourBox } from '@/domain/retoursBox';
 import { CLE_AUJOURDHUI, useAujourdhui } from './horloge';
 
 /**
@@ -81,6 +82,7 @@ export const CLE_PLANS_BOX = ['stock', 'plans-box'] as const;
 export const CLE_VENTES_EXPORTEES = ['stock', 'ventes-exportees'] as const;
 export const CLE_EXPEDITION = ['stock', 'expedition'] as const;
 export const CLE_RETOURS_ATTENDUS = ['stock', 'retours-attendus'] as const;
+export const CLE_RETOURS_BOX = ['stock', 'retours-box'] as const;
 
 /* ---------- v_stock: one row per Réf. CBDOO ---------- */
 
@@ -172,6 +174,13 @@ export function marqueursStock(v: StockVariete): string[] {
   if (v.aRamener) m.push('à ramener du box');
   if (v.aRecommander) m.push('à recommander');
   return m;
+}
+
+/** The Stock table's Alertes column: every marker but "à ramener du box", which Lukasz had
+ * taken out of the table on 2026-10-16. The variety page, the À ramener lists and the Plan
+ * keep it. */
+export function alertesTableau(v: StockVariete): string[] {
+  return marqueursStock(v).filter((m) => m !== 'à ramener du box');
 }
 
 /* ---------- v_reachat, column 17 ---------- */
@@ -836,6 +845,47 @@ export function useAnnulerDernierScan() {
   const invalider = useInvalidateStock();
   return useMutation({
     mutationFn: (sachetId: string) => appeler('m_annuler_dernier', { p_sachet_id: sachetId }),
+    onSuccess: invalider,
+  });
+}
+
+/**
+ * The bags brought back from the box, newest first (migration 0745, m_retours_box), one
+ * variety or all (''), paged like the ledger: `plus` says whether older rows exist.
+ */
+export function useRetoursBox(ref = '', limite = LIGNES_PAR_PAGE) {
+  return useQuery({
+    queryKey: [...CLE_RETOURS_BOX, ref, limite],
+    queryFn: async (): Promise<{ lignes: RetourBox[]; plus: boolean }> => {
+      const rangees = await lirePages((de, a) => {
+        let requete = supabase.rpc('m_retours_box');
+        if (ref) requete = requete.eq('ref_cbdoo', ref);
+        return requete.order('id', { ascending: false }).range(de, a);
+      }, limite + 1);
+      const lignes = rangees.slice(0, limite).map((r) => ({
+        id: r.id,
+        le: r.le,
+        heure: r.heure,
+        qui: r.qui,
+        sachetId: r.sachet_id,
+        ref: r.ref_cbdoo,
+        batch: r.batch,
+        emplacementBox: r.emplacement_box,
+        lieu: r.lieu,
+        annuleLe: r.annule_le,
+        annuleQui: r.annule_qui,
+      }));
+      return { lignes, plus: rangees.length > limite };
+    },
+  });
+}
+
+/** "Annuler" on a row of that history, behind the code the server checks (0745). */
+export function useAnnulerRetour() {
+  const invalider = useInvalidateStock();
+  return useMutation({
+    mutationFn: ({ sachetId, code }: { sachetId: string; code: string }) =>
+      appeler('m_annuler_retour', { p_sachet_id: sachetId, p_code: code }),
     onSuccess: invalider,
   });
 }
