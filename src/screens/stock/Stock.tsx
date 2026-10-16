@@ -31,7 +31,6 @@ import {
   compositionDuJour,
   lirePlanBox,
   lireSachetsPlan,
-  marqueursStock,
   repartitionProposeePourBatch,
   useADeposer,
   useAujourdhui,
@@ -1172,7 +1171,7 @@ function VueReference({ refCbdoo: ref, onRetour }: { refCbdoo: string; onRetour:
             )}
           </KvLigne>
         </Kv>
-        <Marqueurs m={marqueursStock(v)} />
+        <Marqueurs m={alertesTableau(v)} />
         {peutModifier('L') && v.ruptureLe && !reference?.coupee_le ? (
           <Actions>
             <Btn col={115} qui={['Karol', 'Lukasz']} onClick={() => void couperVariete.mutateAsync(ref).catch((e: unknown) => erreur(e, 'Impossible'))}>

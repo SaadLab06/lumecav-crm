@@ -93,15 +93,16 @@ describe('Alertes du tableau Stock', () => {
     expect(alertesTableau({ ...VARIETE, derniersSachets: true })).toEqual(['derniers sachets']);
   });
 
-  it('la fiche variété garde tous les marqueurs', () => {
+  it('marqueursStock garde « à ramener du box » pour les listes À ramener', () => {
     expect(marqueursStock(VARIETE)).toEqual(['à ramener du box']);
   });
 
-  it('le tableau, son tri et la fiche variété lisent chacun la bonne liste', () => {
+  it('le tableau, son tri et la fiche variété lisent tous la liste sans « à ramener du box »', () => {
     const stock = source('src/screens/stock/Stock.tsx');
     expect(stock).toContain("alertes: (v) => (alertesTableau(v).length ? alertesTableau(v).join(',') : 'zz'),");
     expect(stock).toContain('<td>{alertesTableau(v).length ? <Marqueurs m={alertesTableau(v)} /> : MUET}</td>');
-    expect(stock).toContain('<Marqueurs m={marqueursStock(v)} />');
+    expect(stock).toContain('<Marqueurs m={alertesTableau(v)} />');
+    expect(stock).not.toContain('marqueursStock(v)');
     // The À ramener lists stay: the Stock tab's block and the Plan.
     expect(stock).toContain('<Block ro titre="À ramener du box"');
     expect(source('src/screens/stock/Scan.tsx')).toContain('<Block ro titre="À ramener">');
