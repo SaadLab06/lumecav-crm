@@ -2,17 +2,24 @@
 """
 J0 stock import tool for LUMECAV CRM.
 
-Reads the label workbook (etiquettes_liste_v2-3.xlsx, or the filled copy Lukasz returns)
-and generates ONE SQL file that, in a single transaction:
+Reads Lukasz's label workbook (B2-stock-etiquettes-v3.xlsx, or the copy he returns) and
+generates ONE SQL file that, in a single transaction:
   1. refuses if J0 already ran or if any of its label IDs already exists;
   2. upserts public.reference for each product;
-  3. inserts public.sachet rows for stuck labels only (box first, then local); bags at
-     the box carry plan_id 'J0', so the first box plan never lists them as "à déposer";
-  4. prints three listings: what it inserted, per place (to compare with the dry run); the
+  3. inserts one public.sachet row per label of the "Étiquettes" sheet, Au box, with its
+     Emplacement (which names Box 1 or Box 2) and plan_id 'J0', so the first box plan never
+     lists them as "à déposer";
+  4. prints four listings: what it inserted, per place (to compare with the dry run); the
      bags already in the CRM that J0 counts too; the validated lines J0 counts without bags;
+     the names that differ only by case or spacing from a Réf. CBDOO already in the CRM;
   5. then EITHER (rehearsal, the default) rolls everything back, OR (psql -v executer_j0=1)
      calls app.j0_stock(<date>, 'Lukasz') and commits. Both runs print the same listings,
      so the import's output records what J0 counted.
+
+The "Par produit" sheet is the cross-check: per product row, its Premier ID..Dernier ID range,
+its count and how many bags sit at Box 1 and Box 2 must match the "Étiquettes" rows. Its
+"Ramenés au local, hors liste" bags carry no label: J0 cannot count them (stock pipeline v10,
+column 20: J0 is the sum of the labelled bags), so they are reported and nothing is written.
 
 Optionally reads a 'Sacs à part' sheet for separately weighed bags (small bud, trim, or
 remainder bags, and the labels printed without a weight).
@@ -21,11 +28,11 @@ Label IDs from S-1401 up belong to the CRM (supabase/migrations/0738_sachet_nume
 counter public._compteur 'sachet'): a workbook that reaches them is refused.
 
 Usage (deploy/stock-j0.md is the runbook):
-  python deploy/stock-j0.py [WORKBOOK] --date 2026-10-06 --dry-run
-  python deploy/stock-j0.py [WORKBOOK] --date 2026-10-06 --expect-bags 1150 --expect-grams 301250
-  python deploy/stock-j0.py [WORKBOOK] --date 2026-10-06 --taux taux.csv
+  python deploy/stock-j0.py [WORKBOOK] --date 2026-10-20 --dry-run
+  python deploy/stock-j0.py [WORKBOOK] --date 2026-10-20 --expect-bags 889 --expect-grams 265000
+  python deploy/stock-j0.py [WORKBOOK] --date 2026-10-20 --taux taux.csv
   python deploy/stock-j0.py --selftest
-WORKBOOK defaults to docs/reference/sources/etiquettes_liste_v2-3.xlsx.
+WORKBOOK defaults to docs/reference/sources/B2-stock-etiquettes-v3.xlsx.
 """
 
 import argparse
@@ -47,7 +54,7 @@ except ImportError:
 
 DEFAULT_XLSX = (
     Path(__file__).parent.parent
-    / "docs" / "reference" / "sources" / "etiquettes_liste_v2-3.xlsx"
+    / "docs" / "reference" / "sources" / "B2-stock-etiquettes-v3.xlsx"
 )
 DEFAULT_SQL = Path(__file__).parent / "stock-j0.sql"
 
@@ -63,6 +70,7 @@ CONTROLE_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 VALID_SAP_TYPES = {"small bud", "trim", "reste"}
 # sachet.special column values
 SPECIAL_COL = {"small bud": "smallbud", "trim": "trim"}
+BOXES = (1, 2)
 
 
 # ---------------------------------------------------------------------------
@@ -98,6 +106,14 @@ def norm(texte) -> str:
     return " ".join(t.lower().replace("_", " ").replace("-", " ").split())
 
 
+def texte(v):
+    """A cell as trimmed text, None when empty. 4446.0 typed as a number reads '4446'."""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    s = str(v).strip() if v is not None else ""
+    return s or None
+
+
 def to_int(v):
     """(value, problem). None and '' are empty (value None, no problem); '12' is 12."""
     if v is None or (isinstance(v, str) and not v.strip()):
@@ -125,129 +141,129 @@ def sha256_of(path: Path) -> str:
 # Data loading
 # ---------------------------------------------------------------------------
 
-def _sheet(wb, *names):
-    for n in names:
-        if n in wb.sheetnames:
-            return wb[n]
-    raise KeyError(f"Sheet not found: {names}")
+def _sheet(wb, name):
+    """The sheet whose name reads `name` once accents and case are dropped, or None."""
+    return next((wb[n] for n in wb.sheetnames if norm(n) == name), None)
 
 
-def _cells(row, n):
-    row = tuple(row or ())
-    return row[:n] + (None,) * (n - len(row[:n]))
+# Columns are found by their header, so a column moved or inserted by hand is still read
+# right. A header missing, or matched by two columns, is refused. {key: words the header
+# must hold, as whole words once accents and case are dropped}
+ET_COLS = {"id": ("id",), "qr": ("qr",), "produit": ("produit",), "batch": ("batch",),
+           "grammage": ("grammage",), "box": ("box",), "emplacement": ("emplacement",)}
+PP_COLS = {"produit": ("produit",), "batch": ("batch",), "nb": ("nb", "etiquettes"),
+           "premier_id": ("premier", "id"), "dernier_id": ("dernier", "id"),
+           "box1": ("coller", "box", "1"), "box2": ("coller", "box", "2"),
+           "local": ("ramenes", "local")}
+SAP_COLS = {"id": ("id",), "type": ("type",), "poids": ("poids",)}
 
 
-# Retour collage: (column index, words its header must contain), so a column inserted or
-# moved by hand is refused instead of read as the wrong number.
-RC_HEADERS = [
-    (0, ("produit",)), (2, ("batch",)), (5, ("imprim",)), (6, ("premier",)),
-    (7, ("dernier",)), (8, ("coll", "box")), (9, ("coll", "local")),
-]
-ET_HEADERS = [(0, ("id",)), (1, ("produit",)), (3, ("batch",)), (4, ("grammage",))]
-SAP_HEADERS = [(0, ("id",)), (1, ("type",)), (2, ("poids",))]
+def find_columns(sheet_name, header, wanted):
+    """({key: column index}, problems) for the header row of a sheet."""
+    tokens = [set(re.findall(r"[a-z0-9]+", norm(h))) for h in (header or ())]
+    cols, problems = {}, []
+    for key, words in wanted.items():
+        hits = [i for i, t in enumerate(tokens) if set(words) <= t]
+        if len(hits) == 1:
+            cols[key] = hits[0]
+            continue
+        problems.append(
+            f"  {sheet_name}: {'no column header' if not hits else 'more than one column header'}"
+            f" with {' and '.join(repr(w) for w in words)}"
+            + (f" (columns {', '.join(chr(65 + i) for i in hits)})" if hits else "")
+        )
+    return cols, problems
 
 
-def check_headers(sheet_name, header, expected):
-    problems = []
-    cells = _cells(header, max(i for i, _ in expected) + 1)
-    for i, words in expected:
-        h = norm(cells[i])
-        if not all(w in h for w in words):
-            problems.append(
-                f"  {sheet_name}: column {chr(65 + i)} is {cells[i]!r},"
-                f" expected a header with {' and '.join(repr(w) for w in words)}"
-                f" (a column was added or moved?)"
-            )
-    return problems
+def _rows(ws, wanted):
+    """(rows as {key: value} with their sheet row number, header problems)."""
+    rows = list(ws.iter_rows(values_only=True))
+    cols, problems = find_columns(ws.title, rows[0] if rows else (), wanted)
+    out = []
+    for numero, row in enumerate(rows[1:], start=2):
+        row = tuple(row or ())
+        out.append((numero, {k: (row[i] if i < len(row) else None) for k, i in cols.items()}))
+    return out, problems
 
 
 def load_workbook_data(xlsx_path: Path):
     """
-    Returns (etiquettes, retour_collage, sacs_a_part, problems).
+    Returns (etiquettes, produits, sacs_a_part, problems).
 
-    etiquettes:     {id -> {id, produit, categorie, batch, grammage}}
-    retour_collage: list of product dicts (one per row, in sheet order)
-    sacs_a_part:    {id -> {type, poids, poids_err}}  from the optional 'Sacs à part' sheet
-    problems:       header and cell errors found while reading
+    etiquettes:  {id -> {id, row, qr, produit, batch, grammage, box, emplacement}}
+    produits:    the "Par produit" rows above its Total row, in sheet order
+    sacs_a_part: {id -> {type, poids, poids_err}}  from the optional 'Sacs à part' sheet
+    problems:    header and cell errors found while reading. A header problem stops the
+                 reading there: nothing is returned but the problems.
     """
     wb = openpyxl.load_workbook(str(xlsx_path), read_only=True, data_only=True)
-    problems = []
+    try:
+        sheets = {}
+        for name, wanted in (("etiquettes", ET_COLS), ("par produit", PP_COLS), ("sacs a part", SAP_COLS)):
+            ws = _sheet(wb, name)
+            if ws is None and name != "sacs a part":
+                return {}, [], {}, [f"  Sheet {name!r} not found (sheets: {', '.join(wb.sheetnames)})"]
+            sheets[name] = _rows(ws, wanted) if ws is not None else ([], [])
+    finally:
+        wb.close()
+    header_problems = [p for _, probs in sheets.values() for p in probs]
+    if header_problems:
+        return {}, [], {}, header_problems
 
-    # --- Etiquettes ---
-    ws_et = _sheet(wb, "Etiquettes", "Étiquettes")
-    rows_et = list(ws_et.iter_rows(values_only=True))
-    problems += check_headers(ws_et.title, rows_et[0] if rows_et else (), ET_HEADERS)
+    problems = []
     etiquettes = {}
-    for row in rows_et[1:]:
-        sachet_id, produit, categorie, batch, grammage, _texte = _cells(row, 6)
-        if not sachet_id:
+    for numero, r in sheets["etiquettes"][0]:
+        sid = texte(r["id"])
+        if not sid:
             continue
-        sid = str(sachet_id).strip()
-        g, err = to_int(grammage)
+        g, err = to_int(r["grammage"])
         if err:
-            problems.append(f"  Etiquettes: {sid} Grammage {err}")
+            problems.append(f"  Étiquettes: {sid} Grammage {err}")
+        box, err = to_int(r["box"])
+        if err:
+            problems.append(f"  Étiquettes: {sid} Box {err}")
+        if sid in etiquettes:
+            problems.append(f"  Étiquettes: {sid} is on rows {etiquettes[sid]['row']} and {numero}")
         etiquettes[sid] = {
-            "id": sid,
-            "produit": str(produit).strip() if produit else None,
-            "categorie": str(categorie).strip() if categorie else None,
-            "batch": str(batch).strip() if batch is not None and str(batch).strip() else None,
-            "grammage": g,
+            "id": sid, "row": numero, "qr": texte(r["qr"]), "produit": texte(r["produit"]),
+            "batch": texte(r["batch"]), "grammage": g, "box": box,
+            "emplacement": texte(r["emplacement"]),
         }
 
-    # --- Retour collage ---
-    ws_rc = _sheet(wb, "Retour collage")
-    rows_rc = list(ws_rc.iter_rows(values_only=True))
-    problems += check_headers(ws_rc.title, rows_rc[0] if rows_rc else (), RC_HEADERS)
-    retour = []
-    for numero, row in enumerate(rows_rc[1:], start=2):
-        (produit, categorie, batch, grammage, comptage, imprimes,
-         premier_id, dernier_id, colles_box, colles_local, _restantes) = _cells(row, 11)
-        if not produit or str(produit).strip().upper() == "TOTAL":
+    produits = []
+    for numero, r in sheets["par produit"][0]:
+        name = texte(r["produit"])
+        if name and name.upper() == "TOTAL" and not texte(r["premier_id"]):
+            break  # Lukasz's notes follow the Total row (a product named Total has IDs)
+        if not name:
             continue
-        name = str(produit).strip()
         values = {}
-        for key, raw in (("grammage", grammage), ("comptage", comptage), ("imprimes", imprimes),
-                         ("colles_box", colles_box), ("colles_local", colles_local)):
-            v, err = to_int(raw)
+        for key, header in (("nb", "Nb étiquettes"), ("box1", "À coller Box 1"),
+                            ("box2", "À coller Box 2"), ("local", "Ramenés au local, hors liste")):
+            v, err = to_int(r[key])
             if err:
-                problems.append(f"  {name} (row {numero}): {key} {err}")
+                problems.append(f"  {name} (row {numero}): {header} {err}")
             values[key] = v
-        retour.append({
-            "row": numero,
-            "produit": name,
-            "categorie": categorie,
-            "batch": str(batch).strip() if batch is not None and str(batch).strip() else None,
-            "grammage": values["grammage"],
-            "comptage": values["comptage"],
-            "imprimes": values["imprimes"],
-            "premier_id": str(premier_id).strip() if premier_id else None,
-            "dernier_id": str(dernier_id).strip() if dernier_id else None,
-            "colles_box": values["colles_box"],
-            "colles_local": values["colles_local"],
+        produits.append({
+            "row": numero, "produit": name, "batch": texte(r["batch"]),
+            "premier_id": texte(r["premier_id"]), "dernier_id": texte(r["dernier_id"]),
+            **values,
         })
 
-    # --- Optional "Sacs à part" sheet ---
     sacs_a_part = {}
-    sap_sheet_name = next((n for n in wb.sheetnames if norm(n) == "sacs a part"), None)
-    if sap_sheet_name:
-        ws_sa = wb[sap_sheet_name]
-        rows_sa = list(ws_sa.iter_rows(values_only=True))
-        problems += check_headers(sap_sheet_name, rows_sa[0] if rows_sa else (), SAP_HEADERS)
-        for row in rows_sa[1:]:
-            sid_raw, typ_raw, poids_raw = _cells(row, 3)
-            if not sid_raw:
-                continue
-            sid = str(sid_raw).strip()
-            typ = norm(typ_raw) if typ_raw is not None else None
-            if typ == "smallbud":
-                typ = "small bud"
-            poids, err = to_int(poids_raw)
-            if sid in sacs_a_part:
-                problems.append(f"  Sacs a part: {sid} is listed twice")
-            sacs_a_part[sid] = {"type": typ, "poids": poids, "poids_err": err}
+    for _, r in sheets["sacs a part"][0]:
+        sid = texte(r["id"])
+        if not sid:
+            continue
+        typ = norm(r["type"]) if r["type"] is not None else None
+        if typ == "smallbud":
+            typ = "small bud"
+        poids, err = to_int(r["poids"])
+        if sid in sacs_a_part:
+            problems.append(f"  Sacs a part: {sid} is listed twice")
+        sacs_a_part[sid] = {"type": typ, "poids": poids, "poids_err": err}
 
-    wb.close()
-    return etiquettes, retour, sacs_a_part, problems
+    return etiquettes, produits, sacs_a_part, problems
 
 
 def load_taux_csv(taux_path: Path) -> dict:
@@ -276,10 +292,10 @@ def load_taux_csv(taux_path: Path) -> dict:
 # Validation
 # ---------------------------------------------------------------------------
 
-def range_overlap_errors(retour):
+def range_overlap_errors(produits):
     """Two rows whose Premier ID..Dernier ID ranges share a label ID (any names)."""
     spans = []
-    for p in retour:
+    for p in produits:
         try:
             start, end = id_to_int(p["premier_id"]), id_to_int(p["dernier_id"])
         except (TypeError, ValueError):
@@ -298,18 +314,19 @@ def range_overlap_errors(retour):
     return errors
 
 
-def validate(retour, etiquettes, sacs_a_part, taux=None, crm_floor=CRM_FLOOR):
+def validate(produits, etiquettes, sacs_a_part, taux=None, crm_floor=CRM_FLOOR):
     """
     Returns a list of error strings.
-    All products in retour are in scope (all-or-nothing, no filter).
+    Every row of Par produit and of Étiquettes is in scope (all-or-nothing, no filter).
     """
     errors = []
-    known_products = {p["produit"] for p in retour}
-    all_stuck_ids = set()
-    errors += range_overlap_errors(retour)
+    known_products = {p["produit"] for p in produits}
+    counted = set()
+    errors += range_overlap_errors(produits)
 
-    for p in retour:
+    for p in produits:
         name = p["produit"]
+        where = f"{name} (row {p['row']})"
 
         # The name becomes a Réf. CBDOO: an Alt+Enter line break in the cell is refused.
         if CONTROLE_RE.search(name):
@@ -319,113 +336,110 @@ def validate(retour, etiquettes, sacs_a_part, taux=None, crm_floor=CRM_FLOOR):
             )
             continue
 
-        # Collees must be filled; None = not filled at all, 0 = valid (no bags)
-        if p["colles_box"] is None or p["colles_local"] is None:
+        # None = not filled, 0 = valid (no bag there)
+        if p["nb"] is None or p["box1"] is None or p["box2"] is None:
+            # In v3 these three are COUNTIFS formulas over Étiquettes: a copy saved by a
+            # program that does not recalculate keeps no value for them.
             errors.append(
-                f"  {name}: Collees au box or Collees au local is empty"
-                f" (fill the Retour collage sheet before running; 0 is a valid value)"
+                f"  {where}: Nb étiquettes, À coller Box 1 or À coller Box 2 is empty"
+                f" (0 is a valid value; a formula with no saved value reads empty: open the"
+                f" file in Excel and save it again)"
             )
             continue
-        if p["colles_box"] < 0 or p["colles_local"] < 0:
-            errors.append(f"  {name}: Collees au box and Collees au local cannot be negative")
+        if min(p["nb"], p["box1"], p["box2"], p["local"] or 0) < 0:
+            errors.append(f"  {where}: a count cannot be negative")
             continue
-
-        if p["imprimes"] is None:
-            errors.append(f"  {name}: Etiquettes imprimees is empty")
-            continue
-
-        total_colles = p["colles_box"] + p["colles_local"]
-        if total_colles > p["imprimes"]:
+        if p["box1"] + p["box2"] != p["nb"]:
             errors.append(
-                f"  {name}: Collees au box ({p['colles_box']})"
-                f" + Collees au local ({p['colles_local']})"
-                f" = {total_colles} exceeds Etiquettes imprimees ({p['imprimes']})"
+                f"  {where}: À coller Box 1 ({p['box1']}) + À coller Box 2 ({p['box2']})"
+                f" = {p['box1'] + p['box2']}, not Nb étiquettes ({p['nb']})"
             )
 
         if not p["premier_id"] or not p["dernier_id"]:
-            errors.append(f"  {name}: Premier ID or Dernier ID is empty")
+            errors.append(f"  {where}: Premier ID or Dernier ID is empty")
             continue
         try:
             start = id_to_int(p["premier_id"])
             end = id_to_int(p["dernier_id"])
         except ValueError as exc:
-            errors.append(f"  {name}: {exc} (Premier ID and Dernier ID look like S-0001)")
+            errors.append(f"  {where}: {exc} (Premier ID and Dernier ID look like S-0001)")
             continue
 
         # S-1401 upward is the CRM's own numbering (0738): a pre-printed label there would
         # clash with a bag the CRM prints.
         if end >= crm_floor or start >= crm_floor:
             errors.append(
-                f"  {name}: range {p['premier_id']}..{p['dernier_id']} reaches"
+                f"  {where}: range {p['premier_id']}..{p['dernier_id']} reaches"
                 f" {int_to_id(crm_floor)}, the first ID the CRM prints itself"
                 f" (label IDs from {int_to_id(crm_floor)} up are reserved)"
             )
             continue
 
-        range_size = end - start + 1
-        if range_size != p["imprimes"]:
+        if end - start + 1 != p["nb"]:
             errors.append(
-                f"  {name}: ID range {p['premier_id']}..{p['dernier_id']}"
-                f" = {range_size} IDs, expected {p['imprimes']}"
-                f" (Etiquettes imprimees)"
+                f"  {where}: ID range {p['premier_id']}..{p['dernier_id']}"
+                f" = {end - start + 1} IDs, expected {p['nb']} (Nb étiquettes)"
             )
 
-        stuck_count = p["colles_box"] + p["colles_local"]
+        par_box = dict.fromkeys(BOXES, 0)
         special_counts = {"small bud": 0, "trim": 0}
 
-        for offset in range(stuck_count):
-            sid = int_to_id(start + offset)
-            # One label, one bag: a label counted by two rows would be two bags in the dry run.
-            if sid in all_stuck_ids:
-                errors.append(
-                    f"  {name} (row {p['row']}): sachet {sid} is already counted by another row"
-                    f" (their Premier ID..Dernier ID ranges overlap)"
-                )
+        for n in range(start, end + 1):
+            sid = int_to_id(n)
+            # One label, one bag: a label counted by two rows would be two bags.
+            if sid in counted:
+                errors.append(f"  {where}: sachet {sid} is already counted by another row")
                 continue
-            all_stuck_ids.add(sid)
+            counted.add(sid)
 
-            # M4: ID must lie inside Premier ID..Dernier ID
-            sid_n = id_to_int(sid)
-            if sid_n < start or sid_n > end:
-                errors.append(
-                    f"  {name}: sachet {sid} is outside range"
-                    f" {p['premier_id']}..{p['dernier_id']}"
-                )
+            et = etiquettes.get(sid)
+            if et is None:
+                errors.append(f"  {where}: sachet {sid} is not in the Étiquettes sheet")
                 continue
 
-            if sid not in etiquettes:
-                errors.append(f"  {name}: sachet {sid} not found in Etiquettes sheet")
-                continue
-
-            # M4: product name match (trimmed, case-sensitive)
-            et_produit = etiquettes[sid].get("produit")
-            if et_produit != name:
+            if et["produit"] != name:
                 errors.append(
-                    f"  {name}: sachet {sid} is listed under {et_produit!r}"
-                    f" in Etiquettes sheet (expected {name!r})"
+                    f"  {where}: sachet {sid} is listed under {et['produit']!r}"
+                    f" in Étiquettes (expected {name!r})"
                 )
-
-            batch = etiquettes[sid].get("batch")
-            if batch and CONTROLE_RE.search(batch):
+            # Two rows with one name differ by batch (Fruity Jack 4479 and 4398).
+            if et["batch"] != p["batch"]:
                 errors.append(
-                    f"  {name}: sachet {sid} has a line break or a control character"
-                    f" in its Batch {batch!r} (Etiquettes)"
+                    f"  {where}: sachet {sid} has Batch {et['batch']!r} in Étiquettes,"
+                    f" {p['batch']!r} in Par produit"
                 )
+            if et["batch"] and CONTROLE_RE.search(et["batch"]):
+                errors.append(
+                    f"  {where}: sachet {sid} has a line break or a control character"
+                    f" in its Batch {et['batch']!r} (Étiquettes)"
+                )
+            # The QR holds the ID alone (v10 column 19): the scan finds the bag by it.
+            if et["qr"] != sid:
+                errors.append(f"  {where}: sachet {sid} has Contenu QR {et['qr']!r}, not its ID")
 
-            # Weight: must come from Etiquettes or Sacs a part
-            grammage = etiquettes[sid]["grammage"]
-            has_weight = grammage is not None
+            if et["box"] in BOXES:
+                par_box[et["box"]] += 1
+                empl = et["emplacement"]
+                if empl and not re.match(rf"box {et['box']}\b", norm(empl)):
+                    errors.append(
+                        f"  {where}: sachet {sid} is at Box {et['box']} but its Emplacement"
+                        f" reads {empl!r}"
+                    )
+            else:
+                errors.append(f"  {where}: sachet {sid} has Box {et['box']!r} (must be 1 or 2)")
+
+            # Weight: from Étiquettes, or weighed in Sacs a part
+            grammage = et["grammage"]
             sap = sacs_a_part.get(sid)
-
-            if has_weight and grammage <= 0:
+            if grammage is not None and grammage <= 0:
                 errors.append(
-                    f"  {name}: sachet {sid} has Grammage {grammage} in Etiquettes"
+                    f"  {where}: sachet {sid} has Grammage {grammage} in Étiquettes"
                     f" (must be more than 0; if unknown, leave it empty and weigh the bag"
                     f" in 'Sacs a part')"
                 )
-            if not has_weight and sap is None:
+            if grammage is None and sap is None:
                 errors.append(
-                    f"  {name}: sachet {sid} has no Grammage in Etiquettes"
+                    f"  {where}: sachet {sid} has no Grammage in Étiquettes"
                     f" and no entry in 'Sacs a part'"
                     f" (weigh it and list it there, type reste)"
                 )
@@ -435,42 +449,46 @@ def validate(retour, etiquettes, sacs_a_part, taux=None, crm_floor=CRM_FLOOR):
             if sap is not None:
                 typ = sap.get("type")
                 if sap.get("poids_err"):
-                    errors.append(f"  {name}: sachet {sid} in 'Sacs a part': Poids pese {sap['poids_err']}")
+                    errors.append(f"  {where}: sachet {sid} in 'Sacs a part': Poids pese {sap['poids_err']}")
                 elif sap.get("poids") is None:
                     errors.append(
-                        f"  {name}: sachet {sid} is in 'Sacs a part' but Poids pese is empty"
+                        f"  {where}: sachet {sid} is in 'Sacs a part' but Poids pese is empty"
                         f" (weigh the bag: the printed Grammage is not used for a bag listed there)"
                     )
                 elif sap["poids"] <= 0:
-                    errors.append(f"  {name}: sachet {sid} in 'Sacs a part': Poids pese must be more than 0")
+                    errors.append(f"  {where}: sachet {sid} in 'Sacs a part': Poids pese must be more than 0")
                 if typ not in VALID_SAP_TYPES:
                     errors.append(
-                        f"  {name}: sachet {sid} in 'Sacs a part' has type {typ!r}"
+                        f"  {where}: sachet {sid} in 'Sacs a part' has type {typ!r}"
                         f"; must be one of: {', '.join(sorted(VALID_SAP_TYPES))}"
                     )
-                elif typ in ("small bud", "trim"):
+                elif typ in special_counts:
                     special_counts[typ] += 1
                     if special_counts[typ] > 1:
                         errors.append(
-                            f"  {name}: more than one '{typ}' bag in 'Sacs a part'"
+                            f"  {where}: more than one '{typ}' bag in 'Sacs a part'"
                             f" (at most one per variety and kind)"
                         )
 
-    # Sacs a part entries outside every product's stuck range
-    for sid in sacs_a_part:
-        if sid not in all_stuck_ids:
+        if (par_box[1], par_box[2]) != (p["box1"], p["box2"]):
             errors.append(
-                f"  Sacs a part: sachet {sid} is not a stuck label"
-                f" (not within any product's Collees range)"
+                f"  {where}: Étiquettes puts {par_box[1]} bag(s) at Box 1 and {par_box[2]} at Box 2,"
+                f" Par produit says {p['box1']} and {p['box2']}"
             )
 
-    # Taux: unknown products
+    # A label outside every range would silently stay out of the stock.
+    for sid in etiquettes:
+        if sid not in counted:
+            errors.append(f"  Étiquettes: {sid} is in no Par produit range (Premier ID..Dernier ID)")
+
+    for sid in sacs_a_part:
+        if sid not in counted:
+            errors.append(f"  Sacs a part: sachet {sid} is not a label of any Par produit range")
+
     if taux:
         for produit in taux:
             if produit not in known_products:
-                errors.append(
-                    f"  --taux: product {produit!r} not found in Retour collage"
-                )
+                errors.append(f"  --taux: product {produit!r} not found in Par produit")
 
     return errors
 
@@ -479,11 +497,11 @@ def validate(retour, etiquettes, sacs_a_part, taux=None, crm_floor=CRM_FLOOR):
 # Warnings (dry run and generation): nothing refused, everything shown
 # ---------------------------------------------------------------------------
 
-def case_spacing_warnings(retour):
+def case_spacing_warnings(produits):
     """Return warning lines for names that differ only by case or whitespace."""
     normalized = {}
     warnings = []
-    for p in retour:
+    for p in produits:
         name = p["produit"]
         n = " ".join(name.lower().split())
         if n in normalized and normalized[n] != name:
@@ -496,16 +514,10 @@ def case_spacing_warnings(retour):
     return warnings
 
 
-def _stuck(p):
-    if p["colles_box"] is None or p["colles_local"] is None:
-        return "not filled"
-    return f"{p['colles_box']} box + {p['colles_local']} local"
-
-
-def duplicate_name_warnings(retour):
+def duplicate_name_warnings(produits):
     """The same product name on two rows: both become one variety (one Réf. CBDOO)."""
     by_name = {}
-    for p in retour:
+    for p in produits:
         by_name.setdefault(p["produit"], []).append(p)
     warnings = []
     for name, rows in by_name.items():
@@ -513,76 +525,64 @@ def duplicate_name_warnings(retour):
             continue
         parts = [
             f"row {p['row']} {p['premier_id']}..{p['dernier_id']}"
-            f" (batch {p['batch'] or 'none'}, {p['categorie'] or 'no category'},"
-            f" stuck {_stuck(p)})"
+            f" (batch {p['batch'] or 'none'}, Box 1 {p['box1']} + Box 2 {p['box2']})"
             for p in rows
         ]
         warnings.append(
             f"  WARNING: {name!r} is on {len(rows)} rows: {'; '.join(parts)}."
-            f" Their bags merge into one variety. To leave one row out of the stock,"
-            f" write 0 in both of its Collees columns."
+            f" Their bags merge into one variety."
         )
     return warnings
 
 
-def box_count_notes(retour):
-    """Collees au box against Karol's box count (Comptage Karol (box)), for the paper check."""
-    notes = []
-    for p in retour:
-        if p.get("comptage") is None or p["colles_box"] is None:
-            continue
-        if p["colles_box"] != p["comptage"]:
-            notes.append(
-                f"  NOTE: {p['produit']} (row {p['row']}): Collees au box {p['colles_box']},"
-                f" Comptage Karol (box) {p['comptage']}"
-            )
-    return notes
+def hors_liste(produits):
+    """[(product row, count)] of the "Ramenés au local, hors liste" bags: no label, not imported."""
+    return [(p, p["local"]) for p in produits if p["local"]]
 
 
 # ---------------------------------------------------------------------------
 # What will be inserted
 # ---------------------------------------------------------------------------
 
-def planned_bags(retour, etiquettes, sacs_a_part):
-    """One dict per bag to insert, in sheet order: id, produit, batch, poids, lieu, special, plan_id."""
+def planned_bags(produits, etiquettes, sacs_a_part):
+    """One dict per bag to insert, in sheet order."""
     bags = []
-    for p in retour:
-        start = id_to_int(p["premier_id"])
-        box_n = p["colles_box"]
-        for offset in range(box_n + p["colles_local"]):
-            sid = int_to_id(start + offset)
+    for p in produits:
+        for n in range(id_to_int(p["premier_id"]), id_to_int(p["dernier_id"]) + 1):
+            sid = int_to_id(n)
             sap = sacs_a_part.get(sid)
             et = etiquettes.get(sid, {})
             poids = (
                 sap["poids"] if sap and sap.get("poids") is not None
                 else et.get("grammage") or 0
             )
-            sap_type = sap.get("type") if sap else None
-            if sap_type in SPECIAL_COL:
-                lieu, special = "En stock local", SPECIAL_COL[sap_type]
-            else:
-                lieu, special = ("Au box" if offset < box_n else "En stock local"), None
+            special = SPECIAL_COL.get(sap.get("type")) if sap else None
+            au_box = special is None
+            box = et.get("box") if au_box else None
             bags.append({
                 "id": sid,
+                "row": p["row"],
                 "produit": p["produit"],
                 "batch": et.get("batch"),
                 "poids": poids,
-                "lieu": lieu,
+                "lieu": "Au box" if au_box else "En stock local",
+                "box": box,
+                # The bag's slot. An empty Emplacement still keeps the box, which has no
+                # column of its own.
+                "emplacement": (et.get("emplacement") or f"Box {box}") if au_box else None,
                 "special": special,
-                "plan_id": PLAN_J0 if lieu == "Au box" and special is None else None,
+                "plan_id": PLAN_J0 if au_box else None,
             })
     return bags
 
 
 def totals(bags):
-    t = {"bags": len(bags), "grams": sum(b["poids"] for b in bags), "box": 0, "local": 0, "special": 0}
+    t = {"bags": len(bags), "grams": sum(b["poids"] for b in bags), "box1": 0, "box2": 0, "special": 0}
     for b in bags:
         if b["special"]:
             t["special"] += 1
-        elif b["lieu"] == "Au box":
-            t["box"] += 1
         else:
-            t["local"] += 1
+            t[f"box{b['box']}"] += 1
     return t
 
 
@@ -595,51 +595,56 @@ def expectation_errors(t, expect_bags=None, expect_grams=None):
     return errors
 
 
+def totals_line(t):
+    return (f"Bags: {t['bags']} (Box 1 {t['box1']}, Box 2 {t['box2']}, special {t['special']}),"
+            f" {t['grams']} g ({t['grams'] / 1000:.3f} kg)")
+
+
+def hors_liste_lines(produits):
+    rows = hors_liste(produits)
+    if not rows:
+        return []
+    detail = ", ".join(f"{p['produit']} {n}" for p, n in rows)
+    return [f"Not imported, no label: {sum(n for _, n in rows)} bag(s) 'Ramenés au local, hors liste'"
+            f" ({detail}). J0 counts labelled bags only: see deploy/stock-j0.md, questions for Lukasz."]
+
+
 # ---------------------------------------------------------------------------
 # Dry-run summary
 # ---------------------------------------------------------------------------
 
-def dry_run_summary(retour, etiquettes, sacs_a_part, j0_date: date,
+def dry_run_summary(produits, etiquettes, sacs_a_part, j0_date: date,
                     sql_path: str, taux=None):
-    bags = planned_bags(retour, etiquettes, sacs_a_part)
-    print(f"DRY RUN: J0 date {j0_date.isoformat()}, {len(retour)} product row(s)")
-    warnings = case_spacing_warnings(retour) + duplicate_name_warnings(retour)
-    for w in warnings:
+    bags = planned_bags(produits, etiquettes, sacs_a_part)
+    print(f"DRY RUN: J0 date {j0_date.isoformat()}, {len(produits)} product row(s)")
+    for w in case_spacing_warnings(produits) + duplicate_name_warnings(produits):
         print(w)
     print()
 
     rows_per_name = {}
-    for p in retour:
+    for p in produits:
         rows_per_name[p["produit"]] = rows_per_name.get(p["produit"], 0) + 1
-    for p in retour:
-        mine = [b for b in bags if b["produit"] == p["produit"]
-                and id_to_int(p["premier_id"]) <= id_to_int(b["id"]) <= id_to_int(p["dernier_id"])]
-        box = [b for b in mine if b["lieu"] == "Au box"]
-        local = [b for b in mine if b["lieu"] == "En stock local" and not b["special"]]
+    for p in produits:
+        mine = [b for b in bags if b["row"] == p["row"]]
+        boxed = [b for b in mine if not b["special"]]
         specials = [f"{b['special']} {b['id']} {b['poids']} g" for b in mine if b["special"]]
-        box_g, local_g = sum(b["poids"] for b in box), sum(b["poids"] for b in local)
-        skip_n = p["imprimes"] - p["colles_box"] - p["colles_local"]
         label = p["produit"] + (f" (row {p['row']})" if rows_per_name[p["produit"]] > 1 else "")
         line = (
-            f"  {label}: box {len(box)} bags ({box_g} g)"
-            f" | local {len(local)} bags ({local_g} g)"
-            f" | skipped {skip_n} | subtotal {sum(b['poids'] for b in mine)} g"
+            f"  {label}: Box 1 {sum(1 for b in boxed if b['box'] == 1)} bags"
+            f" | Box 2 {sum(1 for b in boxed if b['box'] == 2)} bags"
+            f" | {sum(b['poids'] for b in mine)} g"
         )
         if specials:
             line += f" | special: {', '.join(specials)}"
+        if p["local"]:
+            line += f" | not imported: {p['local']} at the local without a label"
         print(line)
-
-    notes = box_count_notes(retour)
-    if notes:
-        print()
-        print("Collees au box differs from Karol's box count on these rows (check before running):")
-        for n in notes:
-            print(n)
 
     t = totals(bags)
     print()
-    print(f"Bags: {t['bags']} (box {t['box']}, local {t['local']}, special {t['special']})")
-    print(f"Total: {t['grams']} g ({t['grams'] / 1000:.3f} kg)")
+    for line in hors_liste_lines(produits):
+        print(line)
+    print(totals_line(t))
     if taux:
         print(f"Taux rates: {len(taux)} product(s)")
     print(f"SQL would be written to: {sql_path}")
@@ -650,7 +655,7 @@ def dry_run_summary(retour, etiquettes, sacs_a_part, j0_date: date,
 # SQL generation
 # ---------------------------------------------------------------------------
 
-def build_sql(retour, etiquettes, sacs_a_part, j0_date: date, taux=None,
+def build_sql(produits, etiquettes, sacs_a_part, j0_date: date, taux=None,
               source=None, crm_floor=CRM_FLOOR) -> str:
     """
     One file, two runs. Without psql variables it is a rehearsal that ends in ROLLBACK;
@@ -658,7 +663,7 @@ def build_sql(retour, etiquettes, sacs_a_part, j0_date: date, taux=None,
     executer_j0=0, therefore rehearses: it never imports.
     """
     date_str = j0_date.isoformat()
-    bags = planned_bags(retour, etiquettes, sacs_a_part)
+    bags = planned_bags(produits, etiquettes, sacs_a_part)
     t = totals(bags)
     out = []
 
@@ -667,8 +672,9 @@ def build_sql(retour, etiquettes, sacs_a_part, j0_date: date, taux=None,
     if source:
         out.append(f"-- Workbook: {commentaire(source[0])}  sha256 {source[1]}")
     out.append(f"-- J0 date: {date_str}")
-    out.append(f"-- Bags: {t['bags']} (box {t['box']}, local {t['local']}, special {t['special']}),"
-               f" {t['grams']} g")
+    out.append(f"-- {totals_line(t)}")
+    for line in hors_liste_lines(produits):
+        out.append(f"-- {commentaire(line)}")
     out.append("--")
     out.append("-- On the VPS (deploy/stock-j0.md), the same file twice:")
     out.append("--   1. rehearsal, writes nothing, ends in ROLLBACK (Lukasz approves its listing):")
@@ -711,9 +717,9 @@ def build_sql(retour, etiquettes, sacs_a_part, j0_date: date, taux=None,
     out.append("end $$;")
     out.append("")
 
-    # Upsert reference rows (a name on two rows is upserted twice, harmlessly).
+    # Upsert reference rows (a name on two rows is upserted once).
     out.append("-- One reference row per product")
-    for name in dict.fromkeys(p["produit"] for p in retour):
+    for name in dict.fromkeys(p["produit"] for p in produits):
         out.append(
             f"insert into public.reference (ref_cbdoo)"
             f" values ({sql_lit(name)})"
@@ -721,25 +727,26 @@ def build_sql(retour, etiquettes, sacs_a_part, j0_date: date, taux=None,
         )
     out.append("")
 
-    out.append("-- Bags for stuck labels only. Columns n and total stay null. Special bags (Sacs a part")
-    out.append(f"-- small bud / trim) are En stock local. Bags at the box carry plan_id '{PLAN_J0}': they are")
-    out.append("-- already in place, so the first box plan does not list them as to drop.")
-    for p in retour:
-        mine = [b for b in bags if b["produit"] == p["produit"]
-                and id_to_int(p["premier_id"]) <= id_to_int(b["id"]) <= id_to_int(p["dernier_id"])]
+    out.append("-- One bag per label. Columns n and total stay null. Bags Au box carry plan_id")
+    out.append(f"-- '{PLAN_J0}' (already in place, the first box plan does not list them as to drop) and")
+    out.append("-- their Emplacement, which names Box 1 or Box 2. Special bags (Sacs a part small bud /")
+    out.append("-- trim) are En stock local, without either.")
+    for p in produits:
+        note = f", {p['local']} at the local without a label (not imported)" if p["local"] else ""
         out.append(
-            f"-- {commentaire(p['produit'])} (row {p['row']}): {p['colles_box']} Au box,"
-            f" {p['colles_local']} En stock local,"
-            f" {p['imprimes'] - p['colles_box'] - p['colles_local']} skipped"
+            f"-- {commentaire(p['produit'])} (row {p['row']}): {p['box1']} at Box 1,"
+            f" {p['box2']} at Box 2{note}"
         )
-        for b in mine:
+        for b in bags:
+            if b["row"] != p["row"]:
+                continue
             out.append(
                 "insert into public.sachet"
-                " (id, qr, ref_cbdoo, batch, poids_g, imprime_le, lieu, special, plan_id)"
+                " (id, qr, ref_cbdoo, batch, poids_g, imprime_le, lieu, emplacement, special, plan_id)"
                 " values"
                 f" ({sql_lit(b['id'])}, {sql_lit(b['id'])}, {sql_lit(b['produit'])},"
                 f" {sql_lit(b['batch'])}, {b['poids']},"
-                f" {sql_lit(date_str)}::date, {sql_lit(b['lieu'])},"
+                f" {sql_lit(date_str)}::date, {sql_lit(b['lieu'])}, {sql_lit(b['emplacement'])},"
                 f" {sql_lit(b['special'])}, {sql_lit(b['plan_id'])});"
             )
         out.append("")
@@ -754,13 +761,14 @@ def build_sql(retour, etiquettes, sacs_a_part, j0_date: date, taux=None,
             )
         out.append("")
 
-    # The three listings are printed by both runs, so the import's output records exactly
-    # what app.j0_stock counted, to compare with what Lukasz approved at the rehearsal.
+    # The listings are printed by both runs, so the import's output records exactly what
+    # app.j0_stock counted, to compare with what Lukasz approved at the rehearsal.
     out.append("-- 1. What this import holds, per place: must equal the dry run's totals.")
     out.append("\\echo '1. Bags of this import, per place (must equal the dry run):'")
-    out.append("select s.lieu, coalesce(s.special, '') as special, count(*) as sachets, sum(s.poids_g) as grammes")
+    out.append("select s.lieu, coalesce(split_part(s.emplacement, ',', 1), '') as box,")
+    out.append("       coalesce(s.special, '') as special, count(*) as sachets, sum(s.poids_g) as grammes")
     out.append("  from public.sachet s where s.id in (select id from j0_ids)")
-    out.append(" group by 1, 2 order by 1, 2;")
+    out.append(" group by 1, 2, 3 order by 1, 2, 3;")
     out.append("")
     out.append("-- 2. The bags already in the CRM that J0 counts too: the sacs rule of app.j0_stock (0729),")
     out.append("--    every bag with a Réf. CBDOO that is not Vide, a special bag only when labelled on J0.")
@@ -781,6 +789,18 @@ def build_sql(retour, etiquettes, sacs_a_part, j0_date: date, taux=None,
     out.append("       quantite_recue_kg as kg, grammes, reception_ecrite")
     out.append("  from app.lignes_sans_sac();")
     out.append("")
+    out.append("-- 4. A name of this import that differs only by case or spacing from a Réf. CBDOO the")
+    out.append("--    CRM already holds would split one variety in two (v3 writes names in title case).")
+    out.append("\\echo '4. Names of this import that differ only by case or spacing from the CRM (must be empty):'")
+    out.append("with j0 as (select distinct ref_cbdoo from public.sachet where id in (select id from j0_ids)),")
+    out.append("     crm as (select ref_cbdoo from public.reference")
+    out.append("             union select ref_cbdoo from public.ligne where ref_cbdoo is not null)")
+    out.append("select j0.ref_cbdoo as j0, crm.ref_cbdoo as deja_dans_le_crm")
+    out.append("  from j0 join crm")
+    out.append("    on lower(regexp_replace(btrim(crm.ref_cbdoo), '\\s+', ' ', 'g'))")
+    out.append("     = lower(regexp_replace(btrim(j0.ref_cbdoo), '\\s+', ' ', 'g'))")
+    out.append(" where crm.ref_cbdoo <> j0.ref_cbdoo order by 1, 2;")
+    out.append("")
 
     # Unset means off, so only a true value (1, on, true, yes) imports: -v executer_j0=0
     # rehearses, and a value psql cannot read as a boolean is an error, never an import.
@@ -792,7 +812,7 @@ def build_sql(retour, etiquettes, sacs_a_part, j0_date: date, taux=None,
     out.append("-- The import: one Inventaire row per reference and forme, then COMMIT.")
     out.append(f"select app.j0_stock({sql_lit(date_str)}::date, 'Lukasz'::public.acteur) as lignes_j0;")
     out.append("commit;")
-    out.append("\\echo 'J0 imported and committed. Compare listings 1 to 3 above with the approved rehearsal.'")
+    out.append("\\echo 'J0 imported and committed. Compare listings 1 to 4 above with the approved rehearsal.'")
     out.append("\\else")
     out.append("-- Rehearsal: nothing is kept.")
     out.append("rollback;")
@@ -806,26 +826,45 @@ def build_sql(retour, etiquettes, sacs_a_part, j0_date: date, taux=None,
 # Self-test
 # ---------------------------------------------------------------------------
 
-RC_HEADER_ROW = ["Produit", "Catégorie", "Batch", "Grammage (g)", "Comptage Karol (box)",
-                 "Étiquettes imprimées", "Premier ID", "Dernier ID",
-                 "Collées au box", "Collées au local", "Restantes"]
+ET_HEADER = ["ID", "Contenu QR", "Produit", "Batch", "Grammage (g)", "n/N", "Box", "Emplacement"]
+PP_HEADER = ["Produit", "Batch", "Grammage (g)", "Nb étiquettes", "Premier ID", "Dernier ID",
+             "À coller Box 1", "À coller Box 2", "Ramenés au local, hors liste"]
 
 
-def _make_wb(et_rows, rc_rows, sap_rows=None, rc_header=None):
-    """Create an openpyxl Workbook with Etiquettes, Retour collage, optional Sacs a part."""
+def _et(produit, batch, grammage, premier, dernier, box2_from=None):
+    """Étiquettes rows S-premier..S-dernier, at Box 1, from box2_from on at Box 2 (as v3)."""
+    rows = []
+    for n in range(premier, dernier + 1):
+        box = 2 if box2_from is not None and n >= box2_from else 1
+        empl = "Box 1, zone 4, niveau 2" if box == 1 else f"Box 2, n°{n % 27 + 1}"
+        rows.append([int_to_id(n), int_to_id(n), produit, batch, grammage,
+                     f"{n - premier + 1}/{dernier - premier + 1}", box, empl])
+    return rows
+
+
+def _pp(produit, batch, premier, dernier, box1, box2, local=0, nb=None):
+    """A Par produit row; Nb étiquettes defaults to the range size."""
+    nb = dernier - premier + 1 if nb is None else nb
+    return [produit, batch, 250, nb, int_to_id(premier), int_to_id(dernier), box1, box2, local]
+
+
+def _make_wb(et_rows, pp_rows, sap_rows=None, pp_header=None, et_header=None):
+    """A v3 workbook: Étiquettes, Par produit (Total row, then a note), optional Sacs à part."""
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
 
     ws_et = wb.create_sheet("Étiquettes")
-    ws_et.append(["ID sachet (contenu du QR)", "Produit", "Catégorie",
-                  "Batch", "Grammage (g)", "Texte étiquette"])
+    ws_et.append(et_header or ET_HEADER)
     for r in et_rows:
         ws_et.append(r)
 
-    ws_rc = wb.create_sheet("Retour collage")
-    ws_rc.append(rc_header or RC_HEADER_ROW)
-    for r in rc_rows:
-        ws_rc.append(r)
+    ws_pp = wb.create_sheet("Par produit")
+    ws_pp.append(pp_header or PP_HEADER)
+    for r in pp_rows:
+        ws_pp.append(r)
+    ws_pp.append(["Total", None, None, None, None, None, None, None, None])
+    ws_pp.append([None] * 9)
+    ws_pp.append(["Une étiquette = un sachet. Note de Lukasz, jamais un produit."])
 
     if sap_rows is not None:
         ws_sa = wb.create_sheet("Sacs à part")
@@ -849,115 +888,107 @@ def run_selftest():
         if not cond:
             failures.append(f"  FAIL [{label}]: {detail}")
 
-    def load(name, et, rc, sap=None, rc_header=None):
+    def load(name, et, pp, sap=None, pp_header=None, et_header=None):
         p = Path(tmpdir) / f"{name}.xlsx"
-        _make_wb(et, rc, sap, rc_header).save(str(p))
+        _make_wb(et, pp, sap, pp_header, et_header).save(str(p))
         return load_workbook_data(p)
 
     def sachet_lines(sql):
         return {ln.split("values (", 1)[1].split(",", 1)[0].strip("'"): ln
                 for ln in sql.splitlines() if ln.startswith("insert into public.sachet")}
 
+    def dry(*args):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            dry_run_summary(*args, j0, "x.sql")
+        return buf.getvalue()
+
     try:
-        j0 = date(2026, 10, 6)
+        j0 = date(2026, 10, 20)
 
-        # Case 1: all-or-nothing refusal
-        et1 = (
-            [[f"S-{i:04d}", "HARLEQUIN", "Fleurs", "4446", 250, ""] for i in range(1, 89)]
-            + [[f"S-{i:04d}", "WHITE WIDOW V3", "Fleurs", "4399", 250, ""] for i in range(89, 96)]
-        )
-        rc1 = [
-            ["HARLEQUIN", "Fleurs", "4446", 250, 83, 88, "S-0001", "S-0088", 40, 2, 46],
-            ["WHITE WIDOW V3", "Fleurs", "4399", 250, 6, 7, "S-0089", "S-0095", None, None, None],
-        ]
-        etiq1, ret1, sap1, prob1 = load("t1", et1, rc1)
+        # Case 1: all-or-nothing refusal, and the Total row ends Par produit
+        et1 = _et("Harlequin", "4446", 250, 1, 84, box2_from=25) + _et("Lokal", "4464", 250, 85, 91)
+        pp1 = [_pp("Harlequin", "4446", 1, 84, 24, 60), _pp("Lokal", "4464", 85, 91, None, None)]
+        etiq1, prod1, sap1, prob1 = load("t1", et1, pp1)
         check("1.0 no header problem", prob1 == [], f"problems={prob1}")
-        errs1 = validate(ret1, etiq1, sap1)
-        check("1.1 WHITE WIDOW unfilled",
-              any("WHITE WIDOW V3" in e and "empty" in e for e in errs1), f"errors={errs1}")
-        check("1.2 HARLEQUIN no error", not any("HARLEQUIN" in e for e in errs1), f"errors={errs1}")
+        check("1.0b the note after Total is not a product", [p["produit"] for p in prod1] == ["Harlequin", "Lokal"],
+              str([p["produit"] for p in prod1]))
+        _, prod1t, _, _ = load("t1t", _et("Total", "1", 250, 1, 1) + et1[1:84],
+                               [_pp("Total", "1", 1, 1, 1, 0), _pp("Harlequin", "4446", 2, 84, 23, 60)])
+        check("1.0c a product named Total is still read", [p["produit"] for p in prod1t] == ["Total", "Harlequin"],
+              str([p["produit"] for p in prod1t]))
+        errs1 = validate(prod1, etiq1, sap1)
+        check("1.1 Lokal unfilled", any("Lokal" in e and "is empty" in e for e in errs1), f"errors={errs1}")
+        check("1.2 Harlequin no error", not any("Harlequin" in e for e in errs1), f"errors={errs1}")
 
-        # Case 2: M4 label/product mismatch
-        et2 = (
-            [["S-0001", "WRONG PRODUCT", "Fleurs", "4446", 250, ""]]
-            + [[f"S-{i:04d}", "HARLEQUIN", "Fleurs", "4446", 250, ""] for i in range(2, 89)]
-        )
-        rc2 = [["HARLEQUIN", "Fleurs", "4446", 250, 83, 88, "S-0001", "S-0088", 40, 2, 46]]
-        etiq2, ret2, sap2, _ = load("t2", et2, rc2)
-        errs2 = validate(ret2, etiq2, sap2)
+        # Case 2: label and product mismatch
+        et2 = [["S-0001", "S-0001", "Wrong Product", "4446", 250, "1/4", 1, "Box 1, zone 1, niveau 1"]] \
+            + _et("Harlequin", "4446", 250, 2, 4)
+        pp2 = [_pp("Harlequin", "4446", 1, 4, 4, 0)]
+        etiq2, prod2, sap2, _ = load("t2", et2, pp2)
+        errs2 = validate(prod2, etiq2, sap2)
         check("2.1 S-0001 mismatch error",
-              any("S-0001" in e and "WRONG PRODUCT" in e for e in errs2), f"errors={errs2}")
+              any("S-0001" in e and "Wrong Product" in e for e in errs2), f"errors={errs2}")
 
         # Case 3: Sacs a part, reste (weight override) and small bud (special)
-        et3 = [[f"S-{i:04d}", "AMNESIA", "Fleurs", "B01", 250 if i != 9 else None, ""]
-               for i in range(1, 11)]
-        rc3 = [["AMNESIA", "Fleurs", "B01", 250, 9, 10, "S-0001", "S-0010", 8, 2, 0]]
-        sap3 = [["S-0003", "reste", 130], ["S-0009", "Small bud", 400]]
-        etiq3, ret3, sap3d, _ = load("t3", et3, rc3, sap3)
-        errs3 = validate(ret3, etiq3, sap3d)
+        et3 = _et("Amnesia Haze", "B01", 250, 1, 10, box2_from=9)
+        et3[8][4] = None  # S-0009 printed without a weight
+        pp3 = [_pp("Amnesia Haze", "B01", 1, 10, 8, 2)]
+        etiq3, prod3, sap3, _ = load("t3", et3, pp3, [["S-0003", "reste", 130], ["S-0009", "Small bud", 400]])
+        errs3 = validate(prod3, etiq3, sap3)
         check("3.1 no errors", errs3 == [], f"errors={errs3}")
-        sql3 = build_sql(ret3, etiq3, sap3d, j0)
+        sql3 = build_sql(prod3, etiq3, sap3, j0)
         l3 = sachet_lines(sql3)
         check("3.2 reste weight 130", ", 130," in l3.get("S-0003", ""), l3.get("S-0003"))
-        check("3.3 reste no special", ", NULL, 'J0');" in l3.get("S-0003", ""), l3.get("S-0003"))
+        check("3.3 reste stays at its box", l3.get("S-0003", "").endswith("'Au box', 'Box 1, zone 4, niveau 2', NULL, 'J0');"),
+              l3.get("S-0003"))
         check("3.4 small bud special col", "'smallbud'" in l3.get("S-0009", ""), l3.get("S-0009"))
-        check("3.5 small bud local", "'En stock local'" in l3.get("S-0009", ""), l3.get("S-0009"))
+        check("3.5 small bud local", "'En stock local', NULL," in l3.get("S-0009", ""), l3.get("S-0009"))
         check("3.6 small bud weight 400", ", 400," in l3.get("S-0009", ""), l3.get("S-0009"))
-        check("3.7 unstuck absent", "'S-0011'" not in sql3, "")
+        check("3.7 nothing beyond the range", "'S-0011'" not in sql3, "")
 
-        # Case 4: missing Grammage refusal (no Sacs a part)
-        et4 = [["S-0001", "TRIM SOLEIL", "Trim", "T99", None, ""],
-               ["S-0002", "TRIM SOLEIL", "Trim", "T99", None, ""]]
-        rc4 = [["TRIM SOLEIL", "Trim", "T99", None, 2, 2, "S-0001", "S-0002", 0, 2, 0]]
-        etiq4, ret4, sap4, _ = load("t4", et4, rc4)
-        errs4 = validate(ret4, etiq4, sap4)
+        # Case 4: missing Grammage refused, then weighed in Sacs a part (one trim bag)
+        et4 = _et("Trim CTF Heaven", None, None, 1, 2)
+        pp4 = [_pp("Trim CTF Heaven", None, 1, 2, 2, 0)]
+        etiq4, prod4, sap4, _ = load("t4", et4, pp4)
+        errs4 = validate(prod4, etiq4, sap4)
         check("4.1 missing grammage error",
               any("S-0001" in e and "Grammage" in e for e in errs4), f"errors={errs4}")
+        _, _, sap4b, _ = load("t4b", et4, pp4, [["S-0001", "reste", 480], ["S-0002", "trim", 800]])
+        errs4b = validate(prod4, etiq4, sap4b)
+        check("4b.1 weighed: no error", errs4b == [], f"errors={errs4b}")
+        l4b = sachet_lines(build_sql(prod4, etiq4, sap4b, j0))
+        check("4b.2 reste weight 480, batch null", ", NULL, 480," in l4b.get("S-0001", ""), l4b.get("S-0001"))
+        check("4b.3 trim special local", "'En stock local', NULL, 'trim', NULL);" in l4b.get("S-0002", ""),
+              l4b.get("S-0002"))
+        check("4b.4 trim weight 800", ", 800," in l4b.get("S-0002", ""), l4b.get("S-0002"))
 
-        # Case 4b: missing Grammage override via Sacs a part (one trim bag)
-        et4b = [["S-0001", "TRIM SOLEIL", "Trim", "T99", None, ""],
-                ["S-0002", "TRIM SOLEIL", "Trim", "T99", 500, ""]]
-        rc4b = [["TRIM SOLEIL", "Trim", "T99", None, 2, 2, "S-0001", "S-0002", 0, 2, 0]]
-        etiq4b, ret4b, sap4bd, _ = load("t4b", et4b, rc4b, [["S-0001", "trim", 800]])
-        errs4b = validate(ret4b, etiq4b, sap4bd)
-        check("4b.1 override no error", errs4b == [], f"errors={errs4b}")
-        l4b = sachet_lines(build_sql(ret4b, etiq4b, sap4bd, j0))
-        check("4b.2 trim special", "'trim'" in l4b.get("S-0001", ""), l4b.get("S-0001"))
-        check("4b.3 trim local", "'En stock local'" in l4b.get("S-0001", ""), l4b.get("S-0001"))
-        check("4b.4 trim weight 800", ", 800," in l4b.get("S-0001", ""), l4b.get("S-0001"))
-
-        # Case 5: duplicate special bag (two trim entries for same product)
-        et5 = [["S-0001", "HARLEQUIN", "Fleurs", "4446", 250, ""],
-               ["S-0002", "HARLEQUIN", "Fleurs", "4446", 250, ""]]
-        rc5 = [["HARLEQUIN", "Fleurs", "4446", 250, 2, 2, "S-0001", "S-0002", 1, 1, 0]]
-        etiq5, ret5, sap5d, _ = load("t5", et5, rc5, [["S-0001", "trim", 50], ["S-0002", "trim", 60]])
-        errs5 = validate(ret5, etiq5, sap5d)
+        # Case 5: duplicate special bag (two trim entries for the same product)
+        et5 = _et("Harlequin", "4446", 250, 1, 2)
+        pp5 = [_pp("Harlequin", "4446", 1, 2, 2, 0)]
+        etiq5, prod5, sap5, _ = load("t5", et5, pp5, [["S-0001", "trim", 50], ["S-0002", "trim", 60]])
+        errs5 = validate(prod5, etiq5, sap5)
         check("5.1 duplicate trim error",
               any("more than one" in e and "trim" in e for e in errs5), f"errors={errs5}")
 
         # Case 6: --taux
-        et6 = (
-            [[f"S-{i:04d}", "HARLEQUIN", "Fleurs", "4446", 250, ""] for i in range(1, 3)]
-            + [[f"S-{i:04d}", "AMNESIA", "Fleurs", "A01", 250, ""] for i in range(3, 5)]
-        )
-        rc6 = [
-            ["HARLEQUIN", "Fleurs", "4446", 250, 2, 2, "S-0001", "S-0002", 1, 1, 0],
-            ["AMNESIA", "Fleurs", "A01", 250, 2, 2, "S-0003", "S-0004", 1, 1, 0],
-        ]
-        etiq6, ret6, sap6, _ = load("t6", et6, rc6)
-        taux6 = {"HARLEQUIN": 1.5, "AMNESIA": 2.0}
-        check("6.1 taux valid no error", validate(ret6, etiq6, sap6, taux6) == [], "")
-        sql6 = build_sql(ret6, etiq6, sap6, j0, taux6)
-        check("6.2 taux HARLEQUIN", "taux_recommande = 1.5" in sql6, "")
-        check("6.3 taux AMNESIA", "taux_recommande = 2" in sql6, "")
-        errs6b = validate(ret6, etiq6, sap6, {"UNKNOWN": 1.0})
-        check("6.4 unknown product error", any("UNKNOWN" in e for e in errs6b), f"errors={errs6b}")
+        et6 = _et("Harlequin", "4446", 250, 1, 2) + _et("Amnesia Haze", "A01", 250, 3, 4, box2_from=4)
+        pp6 = [_pp("Harlequin", "4446", 1, 2, 2, 0), _pp("Amnesia Haze", "A01", 3, 4, 1, 1)]
+        etiq6, prod6, sap6, _ = load("t6", et6, pp6)
+        taux6 = {"Harlequin": 1.5, "Amnesia Haze": 2.0}
+        check("6.1 taux valid no error", validate(prod6, etiq6, sap6, taux6) == [],
+              str(validate(prod6, etiq6, sap6, taux6)))
+        sql6 = build_sql(prod6, etiq6, sap6, j0, taux6)
+        check("6.2 taux Harlequin", "taux_recommande = 1.5" in sql6, "")
+        check("6.3 taux Amnesia Haze", "taux_recommande = 2" in sql6, "")
+        errs6b = validate(prod6, etiq6, sap6, {"Unknown": 1.0})
+        check("6.4 unknown product error", any("Unknown" in e for e in errs6b), f"errors={errs6b}")
 
-        # Case 7: the file's shape: guards, two runs, ROLLBACK by default
-        sql7 = build_sql(ret6, etiq6, sap6, j0, source=("x.xlsx", "ab" * 32))
+        # Case 7: the file's shape: guards, two runs, ROLLBACK by default, four listings
+        sql7 = build_sql(prod6, etiq6, sap6, j0, source=("x.xlsx", "ab" * 32))
         check("7.1 guard: IDs exist", "of its label IDs already exist" in sql7, "")
         check("7.1b guard: J0 written", "J0 was already written" in sql7, "")
-        check("7.2 j0_stock present", "app.j0_stock('2026-10-06'::date" in sql7, "")
+        check("7.2 j0_stock present", "app.j0_stock('2026-10-20'::date" in sql7, "")
         check("7.3 stop on error", "\\set ON_ERROR_STOP on" in sql7, "")
         head, _, tail = sql7.partition("\\if :executer_j0\n")
         run_branch, _, rehearsal = tail.partition("\\else")
@@ -970,150 +1001,200 @@ def run_selftest():
         check("7.6 rehearsal rolls back",
               "rollback;" in rehearsal and "\\endif" in rehearsal, rehearsal[:300])
         check("7.7 workbook checksum in the header", "sha256 " + "ab" * 32 in sql7, "")
-        check("7.8 both runs print the three listings, before the branch",
+        check("7.8 both runs print the four listings, before the branch",
               all(s in head for s in ("from public.sachet s where s.id in (select id from j0_ids)",
                                       " where s.id not in (select id from j0_ids)",
-                                      "  from app.lignes_sans_sac();"))
+                                      "  from app.lignes_sans_sac();",
+                                      " where crm.ref_cbdoo <> j0.ref_cbdoo order by 1, 2;"))
               and "app.lignes_sans_sac()" not in run_branch + rehearsal, "")
         check("7.9 listing 2 is app.j0_stock's rule for bags",
               "and coalesce(s.ref_cbdoo, l.ref_cbdoo) is not null and s.lieu <> 'Vide'" in head
-              and "(s.special is null or s.imprime_le = '2026-10-06'::date)" in head, "")
+              and "(s.special is null or s.imprime_le = '2026-10-20'::date)" in head, "")
+        check("7.10 listing 1 splits Box 1 and Box 2", "split_part(s.emplacement, ',', 1)" in head, "")
 
-        # Case 8: plan_id 'J0' on bags at the box only
-        l8 = sachet_lines(sql3)  # AMNESIA: S-0001..S-0008 box, S-0009 small bud, S-0010 local
-        check("8.1 box bags carry plan_id J0",
-              all(l8[f"S-{i:04d}"].endswith("'Au box', NULL, 'J0');") for i in range(1, 9)),
+        # Case 8: plan_id 'J0' and the Emplacement on bags at a box only
+        l8 = sachet_lines(sql3)  # Amnesia Haze: S-0001..S-0008 Box 1, S-0009 small bud, S-0010 Box 2
+        check("8.1 Box 1 bags carry plan_id J0 and their Emplacement",
+              all(l8[f"S-{i:04d}"].endswith("'Au box', 'Box 1, zone 4, niveau 2', NULL, 'J0');") for i in range(1, 9)),
               l8.get("S-0001"))
-        check("8.2 local bag has no plan_id", l8["S-0010"].endswith("'En stock local', NULL, NULL);"), l8.get("S-0010"))
-        check("8.3 special bag has no plan_id", l8["S-0009"].endswith("'smallbud', NULL);"), l8.get("S-0009"))
-        bags3 = planned_bags(ret3, etiq3, sap3d)
-        check("8.4 plan J0 count = box count",
-              sum(1 for b in bags3 if b["plan_id"] == PLAN_J0) == 8, str(bags3))
+        check("8.2 Box 2 bag too", l8["S-0010"].endswith("'Au box', 'Box 2, n°11', NULL, 'J0');"), l8.get("S-0010"))
+        check("8.3 special bag has neither", l8["S-0009"].endswith("NULL, 'smallbud', NULL);"), l8.get("S-0009"))
+        t8 = totals(planned_bags(prod3, etiq3, sap3))
+        check("8.4 plan J0 count = box count", (t8["box1"], t8["box2"], t8["special"]) == (8, 1, 1), str(t8))
 
         # Case 9: label IDs from S-1401 up belong to the CRM
-        et9 = [[f"S-{i:04d}", "ZOMBIE KUSH", "Hydro", "4491", 250, ""] for i in range(1396, 1406)]
-        rc9 = [["ZOMBIE KUSH", "Hydro", "4491", 250, 0, 10, "S-1396", "S-1405", 2, 0, 8]]
-        etiq9, ret9, sap9, _ = load("t9", et9, rc9)
-        errs9 = validate(ret9, etiq9, sap9)
+        et9 = _et("Zombi Kush", "4491", 250, 1396, 1405)
+        etiq9, prod9, sap9, _ = load("t9", et9, [_pp("Zombi Kush", "4491", 1396, 1405, 10, 0)])
+        errs9 = validate(prod9, etiq9, sap9)
         check("9.1 range reaching S-1401 refused",
               any("S-1401" in e and "reserved" in e for e in errs9), f"errors={errs9}")
-        rc9b = [["ZOMBIE KUSH", "Hydro", "4491", 250, 0, 5, "S-1396", "S-1400", 2, 0, 3]]
-        etiq9b, ret9b, sap9b, _ = load("t9b", et9[:5], rc9b)
-        check("9.2 range ending at S-1400 accepted", validate(ret9b, etiq9b, sap9b) == [],
-              str(validate(ret9b, etiq9b, sap9b)))
+        etiq9b, prod9b, sap9b, _ = load("t9b", et9[:5], [_pp("Zombi Kush", "4491", 1396, 1400, 5, 0)])
+        check("9.2 range ending at S-1400 accepted", validate(prod9b, etiq9b, sap9b) == [],
+              str(validate(prod9b, etiq9b, sap9b)))
         check("9.3 floor is configurable",
-              any("reserved" in e for e in validate(ret9b, etiq9b, sap9b, crm_floor=1399)), "")
-        check("9.4 SQL double-checks the floor", "::integer >= 1401" in build_sql(ret9b, etiq9b, sap9b, j0), "")
+              any("reserved" in e for e in validate(prod9b, etiq9b, sap9b, crm_floor=1399)), "")
+        check("9.4 SQL double-checks the floor", "::integer >= 1401" in build_sql(prod9b, etiq9b, sap9b, j0), "")
 
-        # Case 10: the same product name on two rows: warned, with both ranges
-        et10 = ([[f"S-{i:04d}", "SMALL BUD OG", "Fleurs", "4450", 500, ""] for i in range(1, 4)]
-                + [[f"S-{i:04d}", "SMALL BUD OG", "non en vente", None, 500, ""] for i in range(4, 6)])
-        rc10 = [["SMALL BUD OG", "Fleurs", "4450", 500, 3, 3, "S-0001", "S-0003", 3, 0, 0],
-                ["SMALL BUD OG", "non en vente", None, 500, 2, 2, "S-0004", "S-0005", 0, 0, 2]]
-        etiq10, ret10, sap10, _ = load("t10", et10, rc10)
-        check("10.1 duplicate rows validate", validate(ret10, etiq10, sap10) == [], "")
-        w10 = duplicate_name_warnings(ret10)
-        check("10.2 duplicate warned with both ranges",
-              len(w10) == 1 and "S-0001..S-0003" in w10[0] and "S-0004..S-0005" in w10[0], str(w10))
-        check("10.2b warning gives each row's stuck counts",
-              len(w10) == 1 and "stuck 3 box + 0 local" in w10[0] and "stuck 0 box + 0 local" in w10[0], str(w10))
-        check("10.3 distinct names not warned", duplicate_name_warnings(ret6) == [], "")
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            dry_run_summary(ret10, etiq10, sap10, j0, "x.sql")
-        check("10.4 dry run prints the warning", "is on 2 rows" in buf.getvalue(), buf.getvalue()[:400])
+        # Case 10: one name on two rows (Fruity Jack 4479 and 4398): warned, with both ranges
+        et10 = _et("Fruity Jack", "4479", 250, 1, 4) + _et("Fruity Jack", "4398", 250, 5, 6, box2_from=6)
+        pp10 = [_pp("Fruity Jack", "4479", 1, 4, 4, 0), _pp("Fruity Jack", "4398", 5, 6, 1, 1)]
+        etiq10, prod10, sap10, _ = load("t10", et10, pp10)
+        check("10.1 duplicate rows validate", validate(prod10, etiq10, sap10) == [], str(validate(prod10, etiq10, sap10)))
+        w10 = duplicate_name_warnings(prod10)
+        check("10.2 duplicate warned with both ranges and batches",
+              len(w10) == 1 and "S-0001..S-0004 (batch 4479, Box 1 4 + Box 2 0)" in w10[0]
+              and "S-0005..S-0006 (batch 4398, Box 1 1 + Box 2 1)" in w10[0], str(w10))
+        check("10.3 distinct names not warned", duplicate_name_warnings(prod6) == [], "")
+        out10 = dry(prod10, etiq10, sap10)
+        check("10.4 dry run prints the warning", "is on 2 rows" in out10, out10[:400])
         check("10.4b dry run tells the two rows apart",
-              "SMALL BUD OG (row 2): box 3 bags" in buf.getvalue() and "SMALL BUD OG (row 3): box 0 bags" in buf.getvalue(),
-              buf.getvalue()[:600])
-        sql10 = build_sql(ret10, etiq10, sap10, j0)
-        check("10.5 reference upserted once", sql10.count("values ('SMALL BUD OG') on conflict") == 1, "")
-        check("10.6 zero Collees row inserts nothing", "'S-0004'" not in sql10, "")
+              "Fruity Jack (row 2): Box 1 4 bags | Box 2 0 bags | 1000 g" in out10
+              and "Fruity Jack (row 3): Box 1 1 bags | Box 2 1 bags | 500 g" in out10, out10[:600])
+        sql10 = build_sql(prod10, etiq10, sap10, j0)
+        check("10.5 reference upserted once", sql10.count("values ('Fruity Jack') on conflict") == 1, "")
+        et10c = [r[:4] + [r[4]] + r[5:] for r in et10]
+        et10c[4][3] = "4479"  # S-0005 under the other row's batch
+        etiq10c, _, _, _ = load("t10c", et10c, pp10)
+        check("10.6 a batch that differs from its row refused",
+              any("S-0005" in e and "Batch '4479'" in e for e in validate(prod10, etiq10c, sap10)), "")
 
-        # Case 11: a column moved by hand is refused, text numbers are read
-        moved = RC_HEADER_ROW[:8] + ["Collées au local", "Collées au box", "Restantes"]
-        _, _, _, prob11 = load("t11", et6, rc6, rc_header=moved)
-        check("11.1 swapped Collees columns refused", any("column I" in p for p in prob11), str(prob11))
-        rc11b = [["HARLEQUIN", "Fleurs", "4446", 250, 2, 2, "S-0001", "S-0002", "1", "1", 0],
-                 ["AMNESIA", "Fleurs", "A01", 250, 2, 2, "S-0003", "S-0004", "1", "un", 0]]
-        _, ret11b, _, prob11b = load("t11b", et6, rc11b)
-        check("11.2 '1' read as 1", ret11b[0]["colles_box"] == 1 and ret11b[0]["colles_local"] == 1, str(ret11b[0]))
-        check("11.3 'un' reported", any("'un' is not a number" in p for p in prob11b), str(prob11b))
+        # Case 11: headers are read by name, text numbers are read
+        order = [0, 1, 6, 7, 2, 3, 4, 5]  # Box and Emplacement moved before Produit
+        et11 = [[r[i] for i in order] for r in et6]
+        etiq11, prod11, sap11, prob11 = load("t11", et11, pp6, et_header=[ET_HEADER[i] for i in order])
+        check("11.1 moved columns read by their header", prob11 == [] and validate(prod11, etiq11, sap11) == []
+              and etiq11["S-0004"]["box"] == 2 and etiq11["S-0004"]["produit"] == "Amnesia Haze", str(prob11))
+        _, prod11b, _, prob11b = load("t11b", et6, pp6, et_header=ET_HEADER[:6] + ["Box", "Box bis"])
+        check("11.2 a header missing or matched twice refused",
+              any("no column header with 'emplacement'" in p for p in prob11b)
+              and any("more than one column header with 'box'" in p for p in prob11b) and prod11b == [],
+              str(prob11b))
+        pp11c = [_pp("Harlequin", "4446", 1, 2, "2", "0"), _pp("Amnesia Haze", "A01", 3, 4, "1", "un")]
+        _, prod11c, _, prob11c = load("t11c", et6, pp11c)
+        check("11.3 '2' read as 2", prod11c[0]["box1"] == 2 and prod11c[0]["box2"] == 0, str(prod11c[0]))
+        check("11.4 'un' reported", any("'un' is not a number" in p for p in prob11c), str(prob11c))
 
         # Case 12: totals and --expect-*
-        t12 = totals(planned_bags(ret3, etiq3, sap3d))
+        t12 = totals(planned_bags(prod3, etiq3, sap3))
         # S-0001..S-0010: eight at 250 g, S-0003 weighed 130 g, S-0009 small bud 400 g.
-        check("12.1 totals", t12 == {"bags": 10, "grams": 8 * 250 + 130 + 400, "box": 8, "local": 1, "special": 1}, str(t12))
+        check("12.1 totals", t12 == {"bags": 10, "grams": 8 * 250 + 130 + 400, "box1": 8, "box2": 1, "special": 1}, str(t12))
         check("12.2 expectations met", expectation_errors(t12, 10, 2530) == [], "")
         check("12.3 expectations missed",
               len(expectation_errors(t12, 11, 2281)) == 2, str(expectation_errors(t12, 11, 2281)))
 
         # Case 13: a bag listed in Sacs a part needs its weighed weight, printed Grammage or not
-        et13 = [[f"S-{i:04d}", "AMNESIA", "Fleurs", "B01", 250, ""] for i in range(1, 5)]
-        rc13 = [["AMNESIA", "Fleurs", "B01", 250, 4, 4, "S-0001", "S-0004", 3, 1, 0]]
-        etiq13, ret13, sap13a, _ = load("t13a", et13, rc13, [["S-0004", "small bud", None]])
-        errs13a = validate(ret13, etiq13, sap13a)
+        et13 = _et("Amnesia Haze", "B01", 250, 1, 4)
+        pp13 = [_pp("Amnesia Haze", "B01", 1, 4, 4, 0)]
+        etiq13, prod13, sap13a, _ = load("t13a", et13, pp13, [["S-0004", "small bud", None]])
         check("13.1 small bud without weight on a weighted label refused",
-              any("S-0004" in e and "Poids pese is empty" in e for e in errs13a), f"errors={errs13a}")
-        _, _, sap13b, _ = load("t13b", et13, rc13, [["S-0002", "reste", None]])
-        errs13b = validate(ret13, etiq13, sap13b)
+              any("S-0004" in e and "Poids pese is empty" in e for e in validate(prod13, etiq13, sap13a)), "")
+        _, _, sap13b, _ = load("t13b", et13, pp13, [["S-0002", "reste", None]])
         check("13.2 reste without weight on a weighted label refused",
-              any("S-0002" in e and "Poids pese is empty" in e for e in errs13b), f"errors={errs13b}")
-        _, _, sap13c, _ = load("t13c", et13, rc13, [["S-0002", "reste", 180], ["S-0004", "small bud", 90]])
-        errs13c = validate(ret13, etiq13, sap13c)
+              any("S-0002" in e and "Poids pese is empty" in e for e in validate(prod13, etiq13, sap13b)), "")
+        _, _, sap13c, _ = load("t13c", et13, pp13, [["S-0002", "reste", 180], ["S-0004", "small bud", 90]])
+        errs13c = validate(prod13, etiq13, sap13c)
         check("13.3 weighed entries accepted", errs13c == [], f"errors={errs13c}")
-        l13 = sachet_lines(build_sql(ret13, etiq13, sap13c, j0))
+        l13 = sachet_lines(build_sql(prod13, etiq13, sap13c, j0))
         check("13.4 the weighed weight is used, not the label's",
               ", 180," in l13.get("S-0002", "") and ", 90," in l13.get("S-0004", ""), str(l13))
-        et13d = et13[:3] + [["S-0004", "AMNESIA", "Fleurs", "B01", None, ""]]
-        etiq13d, _, sap13d, _ = load("t13d", et13d, rc13, [["S-0004", "reste", None]])
-        check("13.5 an unweighted label listed without weight is still refused",
-              any("S-0004" in e and "Poids pese is empty" in e for e in validate(ret13, etiq13d, sap13d)), "")
+        _, _, sap13d, _ = load("t13d", et13, pp13, [["S-0009", "reste", 100]])
+        check("13.5 a Sacs a part ID outside every range refused",
+              any("S-0009" in e and "not a label" in e for e in validate(prod13, etiq13, sap13d)), "")
 
         # Case 14: a printed Grammage of 0 or less is refused
-        et14 = [["S-0001", "AMNESIA", "Fleurs", "B01", 0, ""],
-                ["S-0002", "AMNESIA", "Fleurs", "B01", -250, ""],
-                ["S-0003", "AMNESIA", "Fleurs", "B01", 250, ""]]
-        rc14 = [["AMNESIA", "Fleurs", "B01", 250, 3, 3, "S-0001", "S-0003", 3, 0, 0]]
-        etiq14, ret14, sap14, _ = load("t14", et14, rc14)
-        errs14 = validate(ret14, etiq14, sap14)
+        et14 = _et("Amnesia Haze", "B01", 250, 1, 3)
+        et14[0][4], et14[1][4] = 0, -250
+        etiq14, prod14, sap14, _ = load("t14", et14, [_pp("Amnesia Haze", "B01", 1, 3, 3, 0)])
+        errs14 = validate(prod14, etiq14, sap14)
         check("14.1 Grammage 0 refused", any("S-0001" in e and "Grammage 0 " in e for e in errs14), f"errors={errs14}")
         check("14.2 Grammage -250 refused", any("S-0002" in e and "Grammage -250 " in e for e in errs14), f"errors={errs14}")
         check("14.3 Grammage 250 accepted", not any("S-0003" in e for e in errs14), f"errors={errs14}")
 
         # Case 15: two rows whose ranges overlap (the same label counted twice)
-        et15 = [[f"S-{i:04d}", "SMALL BUD OG", "Fleurs", "4450", 500, ""] for i in range(1, 6)]
-        rc15 = [["SMALL BUD OG", "Fleurs", "4450", 500, 3, 3, "S-0001", "S-0003", 3, 0, 0],
-                ["SMALL BUD OG", "Fleurs", "4450", 500, 3, 3, "S-0003", "S-0005", 2, 0, 1]]
-        etiq15, ret15, sap15, _ = load("t15", et15, rc15)
-        errs15 = validate(ret15, etiq15, sap15)
+        et15 = _et("Small bud OG", "4450", 500, 1, 5)
+        pp15 = [_pp("Small bud OG", "4450", 1, 3, 3, 0), _pp("Small bud OG", "4450", 3, 5, 3, 0)]
+        etiq15, prod15, sap15, _ = load("t15", et15, pp15)
+        errs15 = validate(prod15, etiq15, sap15)
         check("15.1 overlapping ranges refused",
               any("overlaps" in e and "(row 3)" in e and "(row 2)" in e for e in errs15), f"errors={errs15}")
         check("15.2 a label counted by two rows refused",
               any("S-0003" in e and "already counted by another row" in e for e in errs15), f"errors={errs15}")
-        rc15b = [rc15[0], ["SMALL BUD OG", "Fleurs", "4450", 500, 2, 2, "S-0004", "S-0005", 2, 0, 0]]
-        _, ret15b, _, _ = load("t15b", et15, rc15b)
-        check("15.3 adjacent ranges accepted", validate(ret15b, etiq15, sap15) == [],
-              str(validate(ret15b, etiq15, sap15)))
+        _, prod15b, _, _ = load("t15b", et15, [pp15[0], _pp("Small bud OG", "4450", 4, 5, 2, 0)])
+        check("15.3 adjacent ranges accepted", validate(prod15b, etiq15, sap15) == [],
+              str(validate(prod15b, etiq15, sap15)))
 
         # Case 16: a line break in a cell (Alt+Enter)
         nl = "WeNeed |\nTARMAC"
-        et16 = [["S-0001", nl, "Fleurs", "T1", 250, ""], ["S-0002", nl, "Fleurs", "T1", 250, ""]]
-        rc16 = [[nl, "Fleurs", "T1", 250, 2, 2, "S-0001", "S-0002", 2, 0, 0]]
-        etiq16, ret16, sap16, _ = load("t16", et16, rc16)
-        errs16 = validate(ret16, etiq16, sap16)
+        etiq16, prod16, sap16, _ = load("t16", _et(nl, "T1", 250, 1, 2), [_pp(nl, "T1", 1, 2, 2, 0)])
+        errs16 = validate(prod16, etiq16, sap16)
         check("16.1 a line break in a product name refused, with its row",
               any("line break" in e and "(row 2)" in e for e in errs16), f"errors={errs16}")
-        sql16 = build_sql(ret16, etiq16, sap16, j0)  # even unvalidated: the comment stays one line
+        sql16 = build_sql(prod16, etiq16, sap16, j0)  # even unvalidated: the comment stays one line
         check("16.2 no workbook text escapes a comment line",
-              "-- WeNeed | TARMAC (row 2): 2 Au box" in sql16 and "\nTARMAC (row 2)" not in sql16, "")
+              "-- WeNeed | TARMAC (row 2): 2 at Box 1" in sql16 and "\nTARMAC (row 2)" not in sql16, "")
         ok = "WeNeed | TARMAC"
-        et16b = [["S-0001", ok, "Fleurs", "T1", 250, ""], ["S-0002", ok, "Fleurs", "T1\nX", 250, ""]]
-        rc16b = [[ok, "Fleurs", "T1", 250, 2, 2, "S-0001", "S-0002", 2, 0, 0]]
-        etiq16b, ret16b, sap16b, _ = load("t16b", et16b, rc16b)
-        errs16b = validate(ret16b, etiq16b, sap16b)
-        check("16.3 a line break in a Batch refused", any("S-0002" in e and "Batch" in e for e in errs16b), f"errors={errs16b}")
-        check("16.4 'WeNeed | TARMAC' itself accepted", not any("S-0001" in e or "row 2" in e for e in errs16b),
-              f"errors={errs16b}")
+        et16b = _et(ok, "T1", 250, 1, 2)
+        et16b[1][3] = "T1\nX"
+        etiq16b, prod16b, sap16b, _ = load("t16b", et16b, [_pp(ok, "T1", 1, 2, 2, 0)])
+        errs16b = validate(prod16b, etiq16b, sap16b)
+        check("16.3 a line break in a Batch refused",
+              any("S-0002" in e and "line break" in e for e in errs16b), f"errors={errs16b}")
+        check("16.4 'WeNeed | TARMAC' itself accepted", not any("S-0001" in e for e in errs16b), f"errors={errs16b}")
+
+        # Case 17: Étiquettes against Par produit, per bag
+        et17 = _et("Lokal", "4464", 250, 1, 6, box2_from=4)
+        pp17 = [_pp("Lokal", "4464", 1, 6, 3, 3)]
+        etiq17, prod17, sap17, _ = load("t17", et17, pp17)
+        check("17.0 consistent", validate(prod17, etiq17, sap17) == [], str(validate(prod17, etiq17, sap17)))
+        _, prod17a, _, _ = load("t17a", et17, [_pp("Lokal", "4464", 1, 6, 4, 2)])
+        check("17.1 Box counts that differ from Étiquettes refused",
+              any("puts 3 bag(s) at Box 1 and 3 at Box 2, Par produit says 4 and 2" in e
+                  for e in validate(prod17a, etiq17, sap17)), str(validate(prod17a, etiq17, sap17)))
+        _, prod17b, _, _ = load("t17b", et17, [_pp("Lokal", "4464", 1, 6, 3, 2)])
+        check("17.2 Box 1 + Box 2 other than Nb étiquettes refused",
+              any("= 5, not Nb étiquettes (6)" in e for e in validate(prod17b, etiq17, sap17)), "")
+        _, prod17c, _, _ = load("t17c", et17, [_pp("Lokal", "4464", 1, 6, 3, 3, nb=7)])
+        check("17.3 a range other than Nb étiquettes refused",
+              any("= 6 IDs, expected 7" in e for e in validate(prod17c, etiq17, sap17)), "")
+        bad = [list(r) for r in et17]
+        bad[0][6] = 3                             # S-0001 at Box 3
+        bad[1][7] = "Box 2, n°4"                  # S-0002 at Box 1, Emplacement in Box 2
+        bad[2][1] = "S-0003 "                     # trimmed: still the ID
+        bad[3][1] = "https://lumecav/S-0004"      # S-0004 QR is not the ID
+        etiq17d, _, _, _ = load("t17d", bad + [_et("Lokal", "4464", 250, 7, 7)[0]], pp17)
+        errs17d = validate(prod17, etiq17d, sap17)
+        check("17.4 Box other than 1 or 2 refused", any("S-0001 has Box 3" in e for e in errs17d), str(errs17d))
+        check("17.5 Emplacement at the other box refused",
+              any("S-0002 is at Box 1 but its Emplacement reads 'Box 2, n°4'" in e for e in errs17d), str(errs17d))
+        check("17.6 Contenu QR other than the ID refused",
+              any("S-0004 has Contenu QR" in e for e in errs17d) and not any("S-0003 has" in e for e in errs17d),
+              str(errs17d))
+        check("17.7 an Étiquettes row outside every range refused",
+              any("S-0007 is in no Par produit range" in e for e in errs17d), str(errs17d))
+        _, _, _, prob17e = load("t17e", et17 + [et17[0]], pp17)
+        check("17.8 an ID on two Étiquettes rows refused", any("S-0001 is on rows 2 and 8" in p for p in prob17e),
+              str(prob17e))
+        et17f = [list(r) for r in et17]
+        et17f[0][7] = None
+        etiq17f, _, _, _ = load("t17f", et17f, pp17)
+        l17f = sachet_lines(build_sql(prod17, etiq17f, sap17, j0))
+        check("17.9 an empty Emplacement keeps its box", "'Au box', 'Box 1', NULL, 'J0');" in l17f.get("S-0001", ""),
+              l17f.get("S-0001"))
+
+        # Case 18: "Ramenés au local, hors liste": reported, never inserted
+        pp18 = [_pp("Harlequin", "4446", 1, 2, 2, 0, local=4), _pp("Amnesia Haze", "A01", 3, 4, 1, 1)]
+        etiq18, prod18, sap18, _ = load("t18", et6, pp18)
+        check("18.1 validates", validate(prod18, etiq18, sap18) == [], str(validate(prod18, etiq18, sap18)))
+        out18 = dry(prod18, etiq18, sap18)
+        check("18.2 dry run reports them",
+              "Not imported, no label: 4 bag(s) 'Ramenés au local, hors liste' (Harlequin 4)" in out18
+              and "not imported: 4 at the local without a label" in out18, out18)
+        sql18 = build_sql(prod18, etiq18, sap18, j0)
+        check("18.3 the SQL header reports them, the bags stay those of the labels",
+              "-- Not imported, no label: 4 bag(s)" in sql18 and len(sachet_lines(sql18)) == 4
+              and "-- Bags: 4 (Box 1 3, Box 2 1, special 0), 1000 g" in sql18, sql18[:600])
+        _, prod18b, _, _ = load("t18b", et6, [_pp("Harlequin", "4446", 1, 2, 2, 0, local=-1), pp18[1]])
+        check("18.4 a negative count refused", any("cannot be negative" in e for e in validate(prod18b, etiq18, sap18)), "")
 
     except Exception as exc:
         failures.append(f"  EXCEPTION: {exc}")
@@ -1139,7 +1220,7 @@ def main():
     )
     parser.add_argument(
         "xlsx", nargs="?", default=str(DEFAULT_XLSX),
-        help="The filled label workbook, used as is (default: the v2-3 copy in docs/reference/sources)"
+        help="The label workbook, used as is (default: the v3 copy in docs/reference/sources)"
     )
     parser.add_argument("--date", metavar="YYYY-MM-DD", help="J0 date (required)")
     parser.add_argument(
@@ -1193,7 +1274,7 @@ def main():
     source = (xlsx_path.name, sha256_of(xlsx_path))
     print(f"Workbook: {xlsx_path} (sha256 {source[1]})", flush=True)
 
-    etiquettes, retour, sacs_a_part, problems = load_workbook_data(xlsx_path)
+    etiquettes, produits, sacs_a_part, problems = load_workbook_data(xlsx_path)
 
     taux = None
     if args.taux:
@@ -1203,45 +1284,44 @@ def main():
             sys.exit(1)
         taux = load_taux_csv(taux_path)
 
-    errors = problems + validate(retour, etiquettes, sacs_a_part, taux, args.crm_floor)
-    if not retour:
-        errors.append("  No products found in Retour collage.")
+    errors = problems + validate(produits, etiquettes, sacs_a_part, taux, args.crm_floor)
+    if not produits and not problems:
+        errors.append("  No products found in Par produit.")
     if errors:
         print("ERROR: Validation failed. Fix the following before running:", file=sys.stderr)
         for e in errors:
             print(e, file=sys.stderr)
-        vides = sum(1 for e in errors if "is empty (fill the Retour collage" in e)
-        print(f"{len(errors)} problem(s), of which {vides} product row(s) without Collees counts.",
-              file=sys.stderr)
+        print(f"{len(errors)} problem(s).", file=sys.stderr)
         sys.exit(2)
 
     if args.dry_run:
-        dry_run_summary(retour, etiquettes, sacs_a_part, j0_date, args.output, taux)
+        dry_run_summary(produits, etiquettes, sacs_a_part, j0_date, args.output, taux)
         return
 
-    t = totals(planned_bags(retour, etiquettes, sacs_a_part))
+    t = totals(planned_bags(produits, etiquettes, sacs_a_part))
     missed = expectation_errors(t, args.expect_bags, args.expect_grams)
     if missed:
         print("ERROR: the workbook does not match the expected count:", file=sys.stderr)
         for e in missed:
             print(e, file=sys.stderr)
         sys.exit(3)
-    for w in case_spacing_warnings(retour) + duplicate_name_warnings(retour):
+    for w in case_spacing_warnings(produits) + duplicate_name_warnings(produits):
         print(w)
+    for line in hors_liste_lines(produits):
+        print(line)
     if args.expect_bags is None or args.expect_grams is None:
         print("NOTE: --expect-bags and --expect-grams were not both given: the totals were not"
               " checked against the paper count.")
 
-    sql = build_sql(retour, etiquettes, sacs_a_part, j0_date, taux, source, args.crm_floor)
+    sql = build_sql(produits, etiquettes, sacs_a_part, j0_date, taux, source, args.crm_floor)
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(sql, encoding="utf-8", newline="\n")
 
     print(f"SQL written: {out_path}")
     print(f"sha256: {sha256_of(out_path)}")
-    print(f"Products: {len(retour)} row(s)")
-    print(f"Bags: {t['bags']} (box {t['box']}, local {t['local']}, special {t['special']}),"
-          f" {t['grams']} g ({t['grams'] / 1000:.3f} kg)")
+    print(f"Products: {len(produits)} row(s)")
+    print(totals_line(t))
     print("Next (deploy/stock-j0.md): copy it to the VPS, check the sha256, run the rehearsal:")
     print("  docker exec -i supabase-db psql -U postgres -P pager=off < /tmp/stock-j0.sql")
 

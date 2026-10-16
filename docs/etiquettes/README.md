@@ -49,9 +49,9 @@ must print `OK`.
 
 `--zebra-tous` writes `etiquettes-zebra-tous.pdf`: one label per page, page N is S-N, so the
 print dialog's page range picks a batch (pages 1 to 84 are Harlequin, see "Premier ID" and
-"Dernier ID" in "Par produit"). ID order is the sticking order: each product's labels go
-on its box bags first, then on its local bags, without skipping one (the J0 import derives each
-bag's ID from the counts, `deploy/stock-j0.md`).
+"Dernier ID" in "Par produit"). Each label goes on a bag at the place its "Étiquettes" row
+says (Box, Emplacement): the J0 import reads every row as one bag at that place, so a label not
+stuck must be reported by ID before J0 (`deploy/stock-j0.md`, question 1).
 
 Dependencies: `python -m pip install openpyxl segno reportlab pymupdf opencv-python zxing-cpp numpy`.
 

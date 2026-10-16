@@ -7,8 +7,31 @@ Received 2026-10-14: `B2-stock-etiquettes-v3.xlsx` in `docs/reference/sources/`.
   `docs/etiquettes/` must not be printed.
 - New columns n/N, Box, Emplacement; no Catégorie. Names in title case (Harlequin, not HARLEQUIN).
 - The Zebra label (98 x 150 mm) now prints n/N after the weight, as the CRM's own label does.
-- Second sheet "Par produit" replaces "Retour collage", with a different layout:
-  `deploy/stock-j0.py` still reads v2-3 and needs adapting before J0.
+- Second sheet "Par produit" replaces "Retour collage", with a different layout: 49 product
+  rows, a Total row, then Lukasz's notes. Nb étiquettes, À coller Box 1 and À coller Box 2 are
+  COUNTIFS formulas over Étiquettes; "Ramenés au local, hors liste" is typed (47 bags).
+
+**J0 tool adapted 2026-10-16** (`deploy/stock-j0.py`, runbook `deploy/stock-j0.md`):
+
+- Both sheets are read by header. Every Étiquettes row is a bag Au box with `plan_id = 'J0'`;
+  Par produit is the cross-check (range, Nb étiquettes, Box 1 and Box 2 counts, Produit and
+  Batch per bag), plus Contenu QR = ID, Box 1 or 2, Emplacement naming that box, no row outside
+  every range, no ID twice. Kept: text numbers, overlaps, the two-row warning, `--expect-*`, the
+  S-1401 floor, the built-in rehearsal, the sha256 lines, "Sacs à part".
+- Box and Emplacement go verbatim into the existing `sachet.emplacement` ("Box 1, zone 4,
+  niveau 2"); no new column. An empty Emplacement is stored as "Box 1" or "Box 2".
+- The 47 bags "Ramenés au local, hors liste" have no label: v10 column 20 counts labelled
+  bags only, so J0 writes nothing for them and reports them. Their fate is a question for Lukasz.
+- A fourth listing: names that differ only by case or spacing from a Réf. CBDOO already in the
+  CRM (v3 writes names in title case).
+- v3 as delivered is refused on 4 problems: Trim CTF Heaven S-0853 to S-0856 have no weight.
+- Dry run and SQL generation checked on a scratch copy with placeholder Trim CTF Heaven weights
+  (480, 495, 510, 470 g): 889 bags, Box 1 366, Box 2 523, 266,955 g, 47 bags reported. The
+  rehearsal of that SQL against the local stack is **not run yet**: on 2026-10-16 Docker could
+  not start any container (WSL2 "not supported with your current machine configuration",
+  CPU virtualization reported off). Run it once virtualization is back (runbook, "Checking the
+  tool").
+- Open questions for Lukasz (Q1 to Q7): `deploy/stock-j0.md`, "Questions for Lukasz before J0".
 
 # Changelog: stock pipeline v10 and stock mockup 06 against v58
 

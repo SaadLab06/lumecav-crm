@@ -161,7 +161,10 @@ What each gap id now does:
 - **J0 tooling ready, blocked on Lukasz.** `deploy/stock-j0.py` (S-1401 floor, box bags carry
   `plan_id = 'J0'`, `--expect-bags` / `--expect-grams`, one file that rehearses and imports only
   with `-v executer_j0=1`), runbook `deploy/stock-j0.md`, all 1393 Zebra labels with
-  `docs/etiquettes/generer.py --zebra-tous`.
+  `docs/etiquettes/generer.py --zebra-tous`. **2026-10-16: the tool reads the label list v3**
+  (`B2-stock-etiquettes-v3.xlsx`, 889 bags, Box 1 / Box 2 and Emplacement stored in
+  `sachet.emplacement`), selftest green; its local rehearsal waits on Docker (CPU virtualization
+  was off on 2026-10-16), and J0 itself on Lukasz's answers to Q1 to Q7 in the runbook.
 
 | Migration | Lane | What |
 |---|---|---|
@@ -294,13 +297,16 @@ Plan and every report in `docs/wave13/` (`plan.md` first, then `13.1-sql.md` sec
 - Gates at deploy: pgTAP 1136 PASS, vitest 564 passed, tsc, lint and build clean. Two
   review lanes (code, fidelity), a fix wave, and a re-review, all findings closed.
 
-**Next, and only with the user's go (real data): J0.** Lukasz sticks the labels and fills
-"Collées au box" / "Collées au local" in `etiquettes_liste_v2-3.xlsx` (plus the optional
-"Sacs à part" sheet for weighed small bud, trim and remainders). Then follow
-`deploy/stock-j0.md`: dry run, the mandatory pre-J0 listing of unbagged validated lines
-(approved by Lukasz), then the import, which calls `app.j0_stock`. Until J0 the Stock screens
-say "Inventaire J0 pas encore écrit" and no stock alert fires. Wave 14 rewrote the tool and
-its runbook (`docs/wave14/scan.md`): run it after 0738 and 0739 are deployed.
+**Next, and only with the user's go (real data): J0.** Since 2026-10-16 the source is the label
+list v3 (`B2-stock-etiquettes-v3.xlsx`): one row per stuck bag with its Box and Emplacement, no
+"Retour collage" to fill. Lukasz answers the seven questions of `deploy/stock-j0.md` ("Questions
+for Lukasz before J0": every label stuck, the Trim CTF Heaven weights in a "Sacs à part" sheet,
+the 47 unlabelled bags at the local and carton 4438, one variety per name, the Emplacement as
+the box map, the J0 date and paper count). Then follow the runbook: dry run, the mandatory
+rehearsal whose listings he approves (unbagged validated lines, names that differ only by case
+from the CRM), then the import, which calls `app.j0_stock`. Until J0 the Stock screens say
+"Inventaire J0 pas encore écrit", no stock alert fires, and every Scan answers "Étiquette
+inconnue". Run it after 0738 and 0739 are deployed (they are, wave 14).
 
 ### Wave 12, 2026-09-26
 
@@ -720,7 +726,7 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 | 2 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `lume33.cloud` since 2026-09-29). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens` and, from wave 14, `lumecav_purge_historique`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` (to retire, see wave 14 step 10) | nothing |
 | 3 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real); test data removed 2026-09-28. From wave 14 Admin and Lukasz must enrol TOTP at sign-in (none had a factor on 2026-09-28). Encrypted off-box backups live since 2026-09-25: GPG key `lumecav-backup@local` on the laptop (`~/.lumecav-backup`, private key exported to `lumecav-backup-sec.asc` there, no passphrase yet), public key at `/etc/lumecav/backup-pubkey.asc`, task `LumecavBackupPull` (disabled by hand; re-register with the wave 14 `setup-laptop.ps1`) pulls into `~/LumecavBackups`. Restore with the VPS pg_restore (the dump is PG 17 format; the local stack is older). Still open: a real domain (later, owner decision), the key passphrase and its offline copy | the user, the owner |
 | 4 | Switch on what wave 14 built and left off: Slack, the WooCommerce ID lookup, the sales export (after J0), the page checks (wave 14, deploy step 8) | Lukasz (accounts, key, answers) |
-| 5 | J0: the filled sheet and Lukasz's go, then `deploy/stock-j0.md` | Lukasz |
+| 5 | J0: Lukasz's answers to Q1 to Q7 of `deploy/stock-j0.md` (label list v3), his returned workbook and his go, then the runbook | Lukasz |
 | 6 | The six LU-xx deferred decisions, and the "Questions for Lukasz" of each wave 14 report | Lukasz |
 | 7 | Re-diff when Lukasz ships the next spec version | Lukasz |
 
