@@ -1,6 +1,7 @@
 # HANDOFF: LUMECAV CRM, resume here
 
-Last updated 2026-09-29 after wave 14 (deployed and LIVE, post-deploy VPS steps done), on
+Last updated 2026-10-16: **J0 imported** (label list v3, 885 bags; see "J0 done 2026-10-16"
+below). Before that, 2026-09-29 after wave 14 (deployed and LIVE, post-deploy VPS steps done), on
 branch `master` (pushed to the private repo SaadLab06/lumecav-crm, branch `main`).
 
 Read this first, then `PLAN.md`. This file is the live status; `PLAN.md` is the contract
@@ -54,7 +55,7 @@ highest version number present. `docs/changelog.md` tracks what changed between 
 | 10 | Security audit phase 2 (d6616c7), OCR through n8n (b013020), wave 10 (507a305): invoice OCR on C, real clock, go-live script, OCR hardening | done 2026-09-25, deployed, go-live run (backup `/var/backups/lumecav/avant-mise-en-service-2026-09-25-1649.sql.gz`) |
 | 11 | Who-is-next block, real photo and video capture with review, 0722 f_video_fichier, 0723 access closed by default, Drive/WordPress/Slack research, gap list | done 2026-09-26, deployed |
 | 12 | Phone layout, simulation buttons closed on production (0724), next person named in the block, test-data cleanup script | done 2026-09-26, deployed |
-| 13 | Stock switched to the stock pipeline v10 (0725 to 0729): append-only ledger, v_stock / v_reachat, export, SAV, customer returns, J0 tool | done 2026-09-27, deployed (backup `/var/backups/lumecav/avant-migration-2026-09-27-115009.dump.gpg`); **J0 not run yet** |
+| 13 | Stock switched to the stock pipeline v10 (0725 to 0729): append-only ledger, v_stock / v_reachat, export, SAV, customer returns, J0 tool | done 2026-09-27, deployed (backup `/var/backups/lumecav/avant-migration-2026-09-27-115009.dump.gpg`); **J0 imported 2026-10-16** (885 bags, 265,000 g) |
 | 14 | The `docs/gaps.md` list (0730 to 0743): Slack drain, WooCommerce ID lookup and sales pull, honest page checks, labels and box plan printed, scan field, reminders and closure, passwords and mandatory TOTP, watchdog, restorable backups, OCR outage, dates hidden, phone details | done 2026-09-29, deployed (commits f35261f, 9a86d42 for L-4); VPS steps 2, 3, 5, 6, 7 done |
 
 ### Wave 14, 2026-09-29: the gap list
@@ -91,9 +92,9 @@ What each gap id now does:
 - **P0-6 sales export and P1-1 WooCommerce ID lookup: built, OFF until the read-only key.**
   Sales (LU-13): the n8n workflow `ventes-export` pulls WooCommerce orders marked exported and
   writes them through `vente_export_lot` as the role `webhook_ventes` (0736). Installed at rest
-  (mode `arret`); needs the read-only WooCommerce key, the export marker, the grams attribute,
-  J0 and Lukasz's go (`docs/wave14/woo.md`, "Mise en service"). Step 84 never invents an ID
-  (`fiche_produit.id_woo_verifie`, only verified IDs match sales): without the key a link is
+  (mode `arret`); needs the read-only WooCommerce key, the export marker, the grams attribute
+  and Lukasz's go (J0 done 2026-10-16; `docs/wave14/woo.md`, "Mise en service"). Step 84 never
+  invents an ID (`fiche_produit.id_woo_verifie`, only verified IDs match sales): without the key a link is
   saved with the ID `à retrouver`, and "Retrouver l'ID produit WooCommerce" fixes each live
   sheet once the key is in. `deploy/woo-install.sh` once after the deploy
   (`--renouveler-jeton` rotates the sales token).
@@ -158,7 +159,7 @@ What each gap id now does:
 - **Retour while Slack is off (0743).** Still refused for an action that queued a message, but
   the reason says `attend l'envoi` or `était prévu, il ne partira pas` instead of claiming a
   message left; step 63's Journal row says `thread Slack produit demandé`.
-- **J0 tooling ready, blocked on Lukasz.** `deploy/stock-j0.py` (S-1401 floor, box bags carry
+- **J0 done 2026-10-16.** `deploy/stock-j0.py` (S-1401 floor, box bags carry
   `plan_id = 'J0'`, `--expect-bags` / `--expect-grams`, one file that rehearses and imports only
   with `-v executer_j0=1`), runbook `deploy/stock-j0.md`, all 1393 Zebra labels with
   `docs/etiquettes/generer.py --zebra-tous`. **2026-10-16: the tool reads the label list v3**
@@ -172,8 +173,12 @@ What each gap id now does:
   invented weight), the 47 unlabelled local bags and carton 4438 / resins left out as
   follow-ups, Emplacement verbatim and not LU-06. Final file `deploy/stock-j0.sql` (gitignored,
   sha256 `bf87df4f...9da7d8b`): 885 bags, 265,000 g, Box 1 362 / 104,500 g, Box 2 523 /
-  160,500 g, 46 references. The user runs backup, rehearsal and import from Git Bash (commands
-  and expected output in the runbook, "The J0 file of 2026-10-16").
+  160,500 g, 46 references. **Imported by the user around 16:25 (UTC+1) on 2026-10-16** from Git
+  Bash: backup ("base ok, stockage ok"), final rehearsal (ROLLBACK), then the import (no error,
+  listing 1 as above, listings 2 to 4 empty, `lignes_j0` = 46, COMMIT). Runbook, "Rehearsals and
+  runs on record". Open follow-ups: Trim CTF Heaven S-0853 to S-0856 (weigh, confirm name and
+  batch, add); the 47 unlabelled local bags (label from S-1401, weigh, add); carton 4438 and the
+  resins (label, add). Each one is an Inventaire row with its bags, never an edit of J0.
 
 | Migration | Lane | What |
 |---|---|---|
@@ -270,7 +275,8 @@ order is CMD-2026-001. The same day no account on the VPS had a verified TOTP fa
 - Lukasz: his TOTP; the Slack workspace, four channels, bot token and member IDs; the
   read-only WooCommerce key, how an exported order is marked, the grams attribute, the small
   bud option on an order line, the non-stock products and the export days; the Mistral cost
-  and the carousel marker for the page checks; the J0 sheet and his go; the scanner model and
+  and the carousel marker for the page checks; the J0 follow-ups (Trim CTF Heaven weights, name
+  and batch; labels for the 47 local bags; carton 4438 and the resins); the scanner model and
   LUMECAV's phone. Plus each report's "Questions for Lukasz", notably Retour option B for a
   queued Slack message, whether a returned new product still needs its name, new batch
   numbers after 4492, the numbering of sac entamé labels, and a category line on labels.
@@ -306,15 +312,15 @@ Plan and every report in `docs/wave13/` (`plan.md` first, then `13.1-sql.md` sec
 - Gates at deploy: pgTAP 1136 PASS, vitest 564 passed, tsc, lint and build clean. Two
   review lanes (code, fidelity), a fix wave, and a re-review, all findings closed.
 
-**Next, and only with the user's go (real data): J0.** Since 2026-10-16 the source is the label
-list v3 (`B2-stock-etiquettes-v3.xlsx`): one row per stuck bag with its Box and Emplacement, no
-"Retour collage" to fill. Saad decided the seven questions of `deploy/stock-j0.md` himself on
-2026-10-16 (runbook, "Decided by Saad 2026-10-16"), and the final file is generated: the user
-runs the backup, the rehearsal (listing 1 must read Box 1 362 / 104500 and Box 2 523 / 160500,
-listings 2 to 4 empty) and the import, in that order, from Git Bash (runbook, "The J0 file of
-2026-10-16"). The import calls `app.j0_stock`. Until J0 the Stock screens say
-"Inventaire J0 pas encore écrit", no stock alert fires, and every Scan answers "Étiquette
-inconnue". Run it after 0738 and 0739 are deployed (they are, wave 14).
+**J0 done 2026-10-16.** The source was the label list v3 (`B2-stock-etiquettes-v3.xlsx`), with
+the seven questions decided by Saad in place of Lukasz (runbook, "Decided by Saad 2026-10-16").
+The user ran the backup, the final rehearsal and the import from Git Bash: 885 bags Au box with
+`plan_id 'J0'` and their Emplacement, 46 Inventaire rows dated 2026-10-16, 265,000 g. From now
+on the Stock screens read the ledger, stock alerts can fire, and Scan should find every imported
+label (S-0001 is Harlequin, Box 1, zone 4, niveau 2; not yet checked on the live screen when this
+was written). Still open for stock, each an Inventaire row with
+its bags: Trim CTF Heaven S-0853 to S-0856 (weigh, confirm name and batch), the 47 unlabelled
+local bags (label from S-1401), carton 4438 and the resins.
 
 ### Wave 12, 2026-09-26
 
@@ -332,8 +338,8 @@ Reports in `docs/wave12/`. Four lanes, each reviewed on two lenses and fixed.
   service_role passes the new guard. Sales (LU-13): since wave 14 the n8n workflow
   `ventes-export` pulls WooCommerce orders marked exported and writes them through
   `vente_export_lot` as the role `webhook_ventes` (0736). Installed at rest (mode `arret`);
-  needs the read-only WooCommerce key, the export marker, the grams attribute, J0 and
-  Lukasz's go (`docs/wave14/woo.md`, "Mise en service"). Step 84 never invents an ID
+  needs the read-only WooCommerce key, the export marker, the grams attribute and Lukasz's
+  go (J0 done 2026-10-16; `docs/wave14/woo.md`, "Mise en service"). Step 84 never invents an ID
   (`fiche_produit.id_woo_verifie`, only verified IDs match sales); steps 85 and 92 show
   `Non vérifié` until `verifier-fiche` and its workflow are switched on.
 - **Next person named** (`noms-suivants.md`). User decision 2026-09-26: the "who is next"
@@ -733,8 +739,8 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 | 1 | **Wave 14 switch-ons**: steps 4 and 8 to 10 of "Deploying wave 14, in order" above (TOTP enrolments, Slack, WooCommerce key, page checks, Zebra settings, retiring `/root/lumecav-comptes.txt`) | Admin and Lukasz (TOTP), Lukasz (accounts, decisions), the user (laptop task) |
 | 2 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `lume33.cloud` since 2026-09-29). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens` and, from wave 14, `lumecav_purge_historique`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` (to retire, see wave 14 step 10) | nothing |
 | 3 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real); test data removed 2026-09-28. From wave 14 Admin and Lukasz must enrol TOTP at sign-in (none had a factor on 2026-09-28). Encrypted off-box backups live since 2026-09-25: GPG key `lumecav-backup@local` on the laptop (`~/.lumecav-backup`, private key exported to `lumecav-backup-sec.asc` there, no passphrase yet), public key at `/etc/lumecav/backup-pubkey.asc`, task `LumecavBackupPull` (disabled by hand; re-register with the wave 14 `setup-laptop.ps1`) pulls into `~/LumecavBackups`. Restore with the VPS pg_restore (the dump is PG 17 format; the local stack is older). Still open: a real domain (later, owner decision), the key passphrase and its offline copy | the user, the owner |
-| 4 | Switch on what wave 14 built and left off: Slack, the WooCommerce ID lookup, the sales export (after J0), the page checks (wave 14, deploy step 8) | Lukasz (accounts, key, answers) |
-| 5 | J0 (label list v3, decided by Saad 2026-10-16): the user runs the backup, the rehearsal and the import of `deploy/stock-j0.sql` (sha256 `bf87df4f...`) from Git Bash, runbook "The J0 file of 2026-10-16". Then the follow-ups: Trim CTF Heaven (weigh, name, batch), the 47 unlabelled local bags (from S-1401), carton 4438 and the resins | the user, then Lukasz |
+| 4 | Switch on what wave 14 built and left off: Slack, the WooCommerce ID lookup, the sales export (J0 done 2026-10-16), the page checks (wave 14, deploy step 8) | Lukasz (accounts, key, answers) |
+| 5 | J0 **done 2026-10-16** (label list v3, 885 bags, runbook "Rehearsals and runs on record"). Open follow-ups, each an Inventaire row with its bags: Trim CTF Heaven S-0853 to S-0856 (weigh, confirm name and batch, add), the 47 unlabelled local bags (label from S-1401, weigh, add), carton 4438 and the resins | Lukasz (weights, labels), then the user |
 | 6 | The six LU-xx deferred decisions, and the "Questions for Lukasz" of each wave 14 report | Lukasz |
 | 7 | Re-diff when Lukasz ships the next spec version | Lukasz |
 
@@ -851,7 +857,7 @@ Each renders an `EnAttenteDeLukasz` panel where the decision would go.
 | Code | Missing | Where |
 |---|---|---|
 | LU-06 | Box map, "cartographie du box". Since wave 14 the box plan prints with a blank "Emplacement au box" column to fill by hand | L, M (steps 97, 98, 111) |
-| LU-13 | Order export automation. CRM side done: `vente_export` (wave 13), then `vente_export_lot`, the role `webhook_ventes` and the n8n workflow `ventes-export` (wave 14, at rest in mode `arret`). Missing from Lukasz: the read-only WooCommerce key, how an exported order is marked, the grams attribute, J0 and his go (see `table-export-etiquettes-lumecav-v1.html`) | L (107) |
+| LU-13 | Order export automation. CRM side done: `vente_export` (wave 13), then `vente_export_lot`, the role `webhook_ventes` and the n8n workflow `ventes-export` (wave 14, at rest in mode `arret`). Missing from Lukasz: the read-only WooCommerce key, how an exported order is marked, the grams attribute and his go (J0 done 2026-10-16; see `table-export-etiquettes-lumecav-v1.html`) | L (107) |
 | LU-17 | Pricing logic, owner named "Pépé" | K (87) |
 | LU-18 | Product swap. CRM side done: the SAV type Échange (stock v10 column 11). Missing: the external "CRM SAV 2.0" and its webhook, which would need a public HTTPS address for n8n (sales, by contrast, are pulled since wave 14) | N (101, 103, 104) |
 | LU-19 | Shrinkage gap thresholds | M, L (101, 102) |

@@ -1,5 +1,8 @@
 # J0 stock import procedure
 
+**Done on 2026-10-16** (label list v3, 885 bags, 265,000 g): see "Rehearsals and runs on
+record". What follows is kept as the record of how it was run.
+
 This is a **one-time, real-data operation**. Do not run it without Lukasz's explicit go.
 The generated SQL inserts every labelled bag into the database and writes one Inventaire
 mouvement per variety. Once committed, the only correction is an inverse mouvement row (or
@@ -332,7 +335,25 @@ from a copy of the workbook (placeholder weights are fine) and run
 must print the four listings and end with "Rehearsal only". Not run for v3: on 2026-10-16
 Docker could not start (CPU virtualization off, see `docs/changelog.md`).
 
-## Rehearsals on record
+## Rehearsals and runs on record
+
+**2026-10-16, VPS, v3, IMPORTED.** Run by the user from Git Bash around 16:25 (UTC+1), the
+three commands of "The J0 file of 2026-10-16", file `deploy/stock-j0.sql` sha256
+`bf87df4fe657ad3c3fde9d2d85d8ca34b83a45c4aa9757bb511ff24db9da7d8b`. Outputs kept on the laptop,
+gitignored: `deploy/stock-j0-backup.out`, `deploy/stock-j0-repetition.out`,
+`deploy/stock-j0-import.out`.
+
+- Backup: "backup 2026-10-16: base ok, stockage ok".
+- Final rehearsal: no error; the "Left out" (Trim CTF Heaven) and "Not imported" (47 bags)
+  lines; listing 1 Au box, Box 1 362 bags 104,500 g, Box 2 523 bags 160,500 g; listings 2, 3
+  and 4 empty; ROLLBACK.
+- Import (`-v executer_j0=1`): no error; 885 bags and 46 references inserted; the same four
+  listings; `lignes_j0` = 46 (one Inventaire row per reference, "J0 16/10/2026"); COMMIT; "J0
+  imported and committed".
+
+J0 is written: a second run is refused by the file's guard and by `app.j0_stock` itself. Every
+later correction or addition is an Inventaire row (Stock screen), never an edit of J0. Open
+follow-ups: see "Decided by Saad 2026-10-16".
 
 **2026-10-16, VPS, v3, rolled back.** Run by the user (the session's permission classifier
 blocks production access), streamed over ssh into
