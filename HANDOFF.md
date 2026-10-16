@@ -163,8 +163,12 @@ What each gap id now does:
   with `-v executer_j0=1`), runbook `deploy/stock-j0.md`, all 1393 Zebra labels with
   `docs/etiquettes/generer.py --zebra-tous`. **2026-10-16: the tool reads the label list v3**
   (`B2-stock-etiquettes-v3.xlsx`, 889 bags, Box 1 / Box 2 and Emplacement stored in
-  `sachet.emplacement`), selftest green; its local rehearsal waits on Docker (CPU virtualization
-  was off on 2026-10-16), and J0 itself on Lukasz's answers to Q1 to Q7 in the runbook.
+  `sachet.emplacement`), selftest green. **Rehearsed on the VPS 2026-10-16, rolled back** (run by
+  the user; file sha256 `4f00029b...81acfa`, placeholder Trim CTF Heaven weights): VPS empty of
+  stock before (0 bags, 0 references, 0 mouvements, counter 1400); 889 bags, Box 1 366 /
+  106,455 g, Box 2 523 / 160,500 g; listings 2 to 4 empty. Nothing imported: J0 waits on
+  Lukasz's answers to Q1 to Q7 in the runbook and a file regenerated without placeholders. The
+  local stack is down (CPU virtualization off).
 
 | Migration | Lane | What |
 |---|---|---|

@@ -27,10 +27,10 @@ Received 2026-10-14: `B2-stock-etiquettes-v3.xlsx` in `docs/reference/sources/`.
 - v3 as delivered is refused on 4 problems: Trim CTF Heaven S-0853 to S-0856 have no weight.
 - Dry run and SQL generation checked on a scratch copy with placeholder Trim CTF Heaven weights
   (480, 495, 510, 470 g): 889 bags, Box 1 366, Box 2 523, 266,955 g, 47 bags reported. The
-  rehearsal of that SQL against the local stack is **not run yet**: on 2026-10-16 Docker could
-  not start any container (WSL2 "not supported with your current machine configuration",
-  CPU virtualization reported off). Run it once virtualization is back (runbook, "Checking the
-  tool").
+  local rehearsal could not run (Docker down: WSL2 "not supported with your current machine
+  configuration", CPU virtualization reported off). The same file was rehearsed **on the VPS**
+  the same day, by the user, and rolled back: 889 bags, Box 1 366 / 106,455 g, Box 2 523 /
+  160,500 g, listings 2 to 4 empty, no error (runbook, "Rehearsals on record").
 - Open questions for Lukasz (Q1 to Q7): `deploy/stock-j0.md`, "Questions for Lukasz before J0".
 
 # Changelog: stock pipeline v10 and stock mockup 06 against v58

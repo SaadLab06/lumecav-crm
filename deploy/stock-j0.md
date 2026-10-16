@@ -268,5 +268,27 @@ was mutated once to prove its test goes red.
 Local rehearsal, before the VPS: with the local stack up (`supabase start`), generate the SQL
 from a copy of the workbook (placeholder weights are fine) and run
 `docker exec -i supabase_db_Lumecav psql -U postgres -P pager=off < deploy/stock-j0.sql`. It
-must print the four listings and end with "Rehearsal only". Not run yet for v3: on 2026-10-16
+must print the four listings and end with "Rehearsal only". Not run for v3: on 2026-10-16
 Docker could not start (CPU virtualization off, see `docs/changelog.md`).
+
+## Rehearsals on record
+
+**2026-10-16, VPS, v3, rolled back.** Run by the user (the session's permission classifier
+blocks production access), streamed over ssh into
+`docker exec -i supabase-db psql -U postgres -P pager=off`, no file left on the VPS.
+
+- File `repetition-vps.sql`, sha256
+  `4f00029b7167e8ee7754f49919eaa67303ea7af4a1a60793dbe349755381acfa`: the tool's output for a
+  scratch copy of v3 (`--date 2026-10-16`, sha256
+  `a277bf6fff1b6feaa2ee47f3e30ab0752edf4ec178566d4ddb1d7b4ee36f0435`) with a read-only state
+  query in front and its import branch pinned to `\if false`. Trim CTF Heaven carried
+  **placeholder** weights (480, 495, 510, 470 g, 1,955 g in all).
+- State before: 0 sachets, 0 references, 0 mouvements, 0 J0 rows, counter `sachet` at 1400
+  (the first CRM bag will be S-1401).
+- 47 references and 889 bags inserted, no error. Listing 1: Au box, Box 1 366 bags 106,455 g;
+  Box 2 523 bags 160,500 g (266,955 g, as the dry run). Listings 2, 3 and 4: empty. Then
+  `ROLLBACK`.
+
+So on today's VPS J0 would count the 889 labelled bags and nothing else. The real run needs
+Lukasz's answers, a regenerated file **without placeholders** (and its own Step 3 rehearsal, since
+the VPS may change in between), then Step 4. Nothing was imported.
