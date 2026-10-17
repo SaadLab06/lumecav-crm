@@ -1,6 +1,6 @@
 # HANDOFF: LUMECAV CRM, resume here
 
-Last updated 2026-10-16: **J0 imported** (label list v3, 885 bags; see "J0 done 2026-10-16"
+Last updated 2026-10-17: **wave 15 deployed** (Lukasz's retours du box and coded Annuler, 0745) after the **J0 import** of 2026-10-16 (label list v3, 885 bags, plus the 47 local bags on 2026-10-17; see "J0 done 2026-10-16"
 below). Before that, 2026-09-29 after wave 14 (deployed and LIVE, post-deploy VPS steps done), on
 branch `master` (pushed to the private repo SaadLab06/lumecav-crm, branch `main`).
 
@@ -57,6 +57,7 @@ highest version number present. `docs/changelog.md` tracks what changed between 
 | 12 | Phone layout, simulation buttons closed on production (0724), next person named in the block, test-data cleanup script | done 2026-09-26, deployed |
 | 13 | Stock switched to the stock pipeline v10 (0725 to 0729): append-only ledger, v_stock / v_reachat, export, SAV, customer returns, J0 tool | done 2026-09-27, deployed (backup `/var/backups/lumecav/avant-migration-2026-09-27-115009.dump.gpg`); **J0 imported 2026-10-16** (885 bags, 265,000 g) |
 | 14 | The `docs/gaps.md` list (0730 to 0743): Slack drain, WooCommerce ID lookup and sales pull, honest page checks, labels and box plan printed, scan field, reminders and closure, passwords and mandatory TOTP, watchdog, restorable backups, OCR outage, dates hidden, phone details | done 2026-09-29, deployed (commits f35261f, 9a86d42 for L-4); VPS steps 2, 3, 5, 6, 7 done |
+| 15 | Lukasz's requests of 2026-10-16 (0745, `docs/wave15/lukasz-retours.md`): Stock tab "Retours du box" and "Derniers retours" on Scan (history of box to local scans, from `action_log`, 6 months), "Annuler" behind a code (default 123, bcrypt in `app.reglage_retour_box`), the "à ramener du box" badge removed from the Stock table and the variety page | done 2026-10-17, deployed (commits 355d542, 2cdf9ac); live rehearsal `deploy/rehearsal-0745.sql` 25/25 OK and rolled back; backup `/var/backups/lumecav/avant-migration-2026-10-17-084702.dump.gpg`. pgTAP `16_retours_box_test.sql` ran only in PGlite (no Docker on the laptop): run it on the next `supabase test db` |
 
 ### Wave 14, 2026-09-29: the gap list
 
