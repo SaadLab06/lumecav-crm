@@ -40,7 +40,8 @@ Received 2026-10-14: `B2-stock-etiquettes-v3.xlsx` in `docs/reference/sources/`.
   En stock local, S-1401 to S-1447 from the CRM's counter (1400 to 1447), one Inventaire row per
   variety as J0 writes them. New `stock-j0.py --ramenes-local` (file `deploy/stock-j0-local.sql`,
   switch `executer_local`) and `generer.py --ramenes` (47 Zebra labels). Without them every
-  variety stayed "À ramener" after J0.
+  variety stayed "À ramener" after J0. **Imported on the VPS 2026-10-17** by the user: 47 bags,
+  16,250 g, 18 Inventaire rows (N° 65 to 82), counter 1447, 31 varieties left "À ramener".
 
 # Changelog: stock pipeline v10 and stock mockup 06 against v58
 

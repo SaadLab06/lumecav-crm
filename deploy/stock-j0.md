@@ -340,7 +340,7 @@ Docker could not start (CPU virtualization off, see `docs/changelog.md`).
 
 ## After J0: the bags "Ramenés au local" (S-1401 to S-1447)
 
-**Decided by Saad 2026-10-16.** After J0 the CRM sees the local as empty, so every variety is
+**Done on 2026-10-17** (see "Rehearsals and runs on record"). **Decided by Saad 2026-10-16.** After J0 the CRM sees the local as empty, so every variety is
 "À ramener" (`v_stock.a_ramener`: `nb_local <= 1 and nb_box > 0`, 0739) and Lukasz's Monday job
 `app.job_a_ramener` would list them all. The 47 bags "Ramenés au local, hors liste" go in as:
 
@@ -388,6 +388,26 @@ Fewer than 46 before means bags were scanned to the local since J0: the bags are
 only the "after" count moves with it. Any `ERROR`: nothing was written.
 
 ## Rehearsals and runs on record
+
+**2026-10-17, VPS, the 47 local bags, IMPORTED.** Run by the user from a Windows cmd window, the
+three commands of "After J0: the bags Ramenés au local", file `deploy/stock-j0-local.sql` sha256
+`b7ba9e3f23f6b71a413be6881c949047c0045ee6dd37521f6aeb8a1ce8c9a2d4`. Outputs kept on the laptop,
+gitignored: `deploy/stock-j0-local-backup.out`, `stock-j0-local-repetition.out`,
+`stock-j0-local-import.out`.
+
+- Backup: "backup 2026-10-17: base ok, stockage ok".
+- Rehearsal: no error; before, counter 1400 and 46 varieties À ramener; 18 varieties, 47 bags
+  En stock local S-1401 to S-1447, 16,250 g; 18 Inventaire rows "J0 16/10/2026", author Lukasz,
+  formes right (small bud, trim); after, counter 1447 and 31 À ramener; ROLLBACK.
+- Import (`-v executer_local=1`): the same listings, then COMMIT, "Bags added and committed".
+  The Inventaire rows are N° 65 to 82, not 47 to 64 as in the rehearsal: a PostgreSQL sequence
+  does not give back the numbers a rolled-back transaction used, so the rehearsal's 18 numbers are
+  a harmless gap in the N° mouvement (nothing reads them as contiguous; `dernier_oui_seq` only
+  compares them).
+
+The next bag the CRM prints is S-1448. The 47 labels are
+`docs/etiquettes/etiquettes-zebra-ramenes-s-1401-a-s-1447.pdf`: print them and stick each on a
+full bag of its product at the local.
 
 **2026-10-16, VPS, v3, IMPORTED.** Run by the user from Git Bash around 16:25 (UTC+1), the
 three commands of "The J0 file of 2026-10-16", file `deploy/stock-j0.sql` sha256

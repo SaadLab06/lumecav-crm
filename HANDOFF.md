@@ -180,10 +180,11 @@ What each gap id now does:
   batch, add); carton 4438 and the resins (label, add). Each one is an Inventaire row with its
   bags, never an edit of J0. **The 47 unlabelled local bags**: decided by Saad 2026-10-16 as full
   bags S-1401 to S-1447, En stock local, counter 1400 to 1447, one Inventaire row per variety as
-  J0 writes them; file `deploy/stock-j0-local.sql` (gitignored, sha256 `b7ba9e3f...c9a2d4`, switch
-  `-v executer_local=1`) and the 47 Zebra labels `docs/etiquettes/etiquettes-zebra-ramenes-s-1401-a-s-1447.pdf`
-  are ready; the user runs backup, rehearsal and run (runbook, "After J0: the bags Ramenés au
-  local"). Until it runs, every variety shows "À ramener" (Monday job 2026-10-19).
+  J0 writes them; file `deploy/stock-j0-local.sql` (gitignored, sha256 `b7ba9e3f...c9a2d4`).
+  **Imported by the user 2026-10-17**: 47 bags, 16,250 g, 18 Inventaire rows (N° 65 to 82, the
+  rehearsal's rolled-back numbers 47 to 64 are a harmless sequence gap), counter 1447 so the next
+  CRM bag is S-1448, "À ramener" down from 46 varieties to 31. Labels to print and stick:
+  `docs/etiquettes/etiquettes-zebra-ramenes-s-1401-a-s-1447.pdf`.
 
 | Migration | Lane | What |
 |---|---|---|
@@ -325,8 +326,8 @@ on the Stock screens read the ledger, stock alerts can fire, and Scan should fin
 label (S-0001 is Harlequin, Box 1, zone 4, niveau 2; not yet checked on the live screen when this
 was written). Still open for stock, each an Inventaire row with
 its bags: Trim CTF Heaven S-0853 to S-0856 (weigh, confirm name and batch), carton 4438 and the
-resins. The 47 unlabelled local bags have their file and labels ready (S-1401 to S-1447, runbook
-"After J0: the bags Ramenés au local"), to run before Lukasz's Monday "À ramener" job.
+resins. The 47 local bags were added on 2026-10-17 as S-1401 to S-1447 (runbook "After J0: the
+bags Ramenés au local"); their labels still have to be printed and stuck.
 
 ### Wave 12, 2026-09-26
 
@@ -746,7 +747,7 @@ Full diagnosis in `docs/fix-client-wave5.md` under finding 3.
 | 2 | **Redeploy after any change**: `bash deploy/deploy.sh root@72.62.233.218` (no second argument: it is the TLS host, default `lume33.cloud` since 2026-09-29). Then check `docker exec supabase-db psql -U postgres -tAc "select jobname from cron.job"` shows `lumecav_jobs_quotidiens` and, from wave 14, `lumecav_purge_historique`. Accounts: `ssh root@72.62.233.218 cat /root/lumecav-comptes.txt` (to retire, see wave 14 step 10) | nothing |
 | 3 | Go-live done 2026-09-25 (never re-run `mise-en-service.sh`: it would purge real data; it refuses anyway once the clock is real); test data removed 2026-09-28. From wave 14 Admin and Lukasz must enrol TOTP at sign-in (none had a factor on 2026-09-28). Encrypted off-box backups live since 2026-09-25: GPG key `lumecav-backup@local` on the laptop (`~/.lumecav-backup`, private key exported to `lumecav-backup-sec.asc` there, no passphrase yet), public key at `/etc/lumecav/backup-pubkey.asc`, task `LumecavBackupPull` (disabled by hand; re-register with the wave 14 `setup-laptop.ps1`) pulls into `~/LumecavBackups`. Restore with the VPS pg_restore (the dump is PG 17 format; the local stack is older). Still open: a real domain (later, owner decision), the key passphrase and its offline copy | the user, the owner |
 | 4 | Switch on what wave 14 built and left off: Slack, the WooCommerce ID lookup, the sales export (J0 done 2026-10-16), the page checks (wave 14, deploy step 8) | Lukasz (accounts, key, answers) |
-| 5 | J0 **done 2026-10-16** (label list v3, 885 bags, runbook "Rehearsals and runs on record"). Next: run `deploy/stock-j0-local.sql` (the 47 local bags S-1401 to S-1447, labels printed and stuck), runbook "After J0: the bags Ramenés au local". Open follow-ups, each an Inventaire row with its bags: Trim CTF Heaven S-0853 to S-0856 (weigh, confirm name and batch, add), carton 4438 and the resins | the user (local bags), Lukasz (weights, labels) |
+| 5 | J0 **done 2026-10-16** (label list v3, 885 bags, runbook "Rehearsals and runs on record"). The 47 local bags S-1401 to S-1447 added 2026-10-17 (labels `docs/etiquettes/etiquettes-zebra-ramenes-s-1401-a-s-1447.pdf` to print and stick). Open follow-ups, each an Inventaire row with its bags: Trim CTF Heaven S-0853 to S-0856 (weigh, confirm name and batch, add), carton 4438 and the resins | LUMECAV (labels), Lukasz (weights, labels) |
 | 6 | The six LU-xx deferred decisions, and the "Questions for Lukasz" of each wave 14 report | Lukasz |
 | 7 | Re-diff when Lukasz ships the next spec version | Lukasz |
 
