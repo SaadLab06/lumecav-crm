@@ -1,0 +1,136 @@
+BEGIN
+SET
+CREATE FUNCTION
+CREATE FUNCTION
+REVOKE
+GRANT
+CREATE FUNCTION
+REVOKE
+GRANT
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+SELECT 1
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+DO
+DO
+NOTICE:  OK Jay ne renomme pas
+NOTICE:  OK nom déjà pris refusé, casse à part
+NOTICE:  OK changement de forme refusé
+NOTICE:  OK variété inconnue refusée
+NOTICE:  OK batch absent refusé
+NOTICE:  OK ledger toujours append-only hors renommage
+NOTICE:  OK app.renommer ne laisse passer que ref_cbdoo
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Watermelon Haze -> Tangerine Dream
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Lokal -> Cannadiesel
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK plus aucune ligne sous les anciens noms
+NOTICE:  OK Tangerine Dream a toutes les lignes de Watermelon Haze
+NOTICE:  OK Cannadiesel a toutes les lignes de Lokal
+NOTICE:  OK aucun mouvement ajouté (trigger de ligne muet)
+NOTICE:  OK somme du ledger inchangée
+NOTICE:  OK stock de Cannadiesel = stock de Lokal
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK v_stock montre Cannadiesel, plus Lokal
+NOTICE:  OK deux lignes Journal
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK batch 4464 -> 4464-T, tous les sachets
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK plus de sachet au batch 4464
+ verifier 
+----------
+ 
+(1 row)
+
+                        resultat                         
+---------------------------------------------------------
+ Répétition 0746 : toutes les vérifications OK, ROLLBACK
+(1 row)
+
+NOTICE:  OK et retour au batch 4464
+ROLLBACK
+ reste_0746 
+------------
+          0
+(1 row)
+

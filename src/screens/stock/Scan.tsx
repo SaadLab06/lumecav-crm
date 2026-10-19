@@ -131,7 +131,6 @@ export default function Scan({ embedded }: ScreenProps) {
     );
   }
 
-  const aRamener = (stock ?? []).filter((v) => v.aRamener);
   const scanEnCours = scanLocal.isPending || scanVide.isPending;
 
   function changerMode(m: Mode) {
@@ -302,15 +301,6 @@ export default function Scan({ embedded }: ScreenProps) {
 
       {mode === 'local' ? (
         <>
-          {aRamener.length ? (
-            <Block ro titre="À ramener">
-              {aRamener.map((v) => (
-                <div key={v.ref}>
-                  {v.ref} : {v.nbBox} au box, {v.nbLocal} au local
-                </div>
-              ))}
-            </Block>
-          ) : null}
           <Block titre="Scanner le QR du sachet ramené" extra={<span className="small muted">le lecteur ou la caméra lit l&apos;ID, rien d&apos;autre</span>}>
             {batchFiltre ? <div className="small muted">Batch {batchFiltre}</div> : null}
             <ChampScan

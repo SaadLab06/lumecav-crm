@@ -13,6 +13,7 @@ import {
   Kv,
   KvLigne,
   NoteImprimante,
+  Select,
   SimBtn,
   Table,
   Texte,
@@ -36,6 +37,7 @@ import {
   useAujourdhui,
   useBatchsStock,
   useBoxProduits,
+  useChangerBatch,
   useCouperVariete,
   useDernierPlanBox,
   useEmplacement,
@@ -50,6 +52,7 @@ import {
   useReachat,
   useReferences,
   useRemettreEnLigne,
+  useRenommerVariete,
   useRepartition,
   useSacEntame,
   useSachetsBatch,
@@ -113,7 +116,7 @@ export default function Stock({ embedded }: ScreenProps) {
     );
   }
 
-  if (ref) return <VueReference refCbdoo={ref} onRetour={() => setParams({})} />;
+  if (ref) return <VueReference refCbdoo={ref} onRetour={() => setParams({})} onRenommee={(r) => setParams({ ref: r })} />;
   if (batch) return <VueBatch ligneId={batch} onRetour={() => setParams({})} />;
 
   const dern = (stock ?? []).filter((v) => v.derniersSachets || v.enRupture);
@@ -239,13 +242,17 @@ function OngletStock({ onOuvrirRef, onOuvrirBatch }: { onOuvrirRef: (ref: string
   const reachat = useReachat();
   const j0 = useJ0Ecrit();
   const [tri, setTri] = useState<{ k: CleTri; d: 1 | -1 }>({ k: 'rupt', d: 1 });
+  const [recherche, setRecherche] = useState('');
 
   if (isPending) return <p className="empty">Chargement...</p>;
   const lignes = stock ?? [];
+  // Name or batch, case and accents aside.
+  const plat = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const cherche = plat(recherche.trim());
 
   const risque = lignes.filter((v) => v.aRisque && !v.enRupture);
   const cle = CLES_TRI[tri.k];
-  const rows = [...lignes].sort((a, b) => {
+  const rows = [...lignes].filter((v) => !cherche || plat(v.ref).includes(cherche) || v.batches.some((b) => b.includes(cherche))).sort((a, b) => {
     const va = cle(a);
     const vb = cle(b);
     return (va < vb ? -1 : va > vb ? 1 : a.ref < b.ref ? -1 : 1) * tri.d;
@@ -280,7 +287,10 @@ function OngletStock({ onOuvrirRef, onOuvrirBatch }: { onOuvrirRef: (ref: string
         </div>
       ) : null}
 
-      <Block titre="Par variété">
+      <Block
+        titre="Par variété"
+        extra={<Texte value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder="Chercher une variété ou un batch" style={{ maxWidth: 260 }} />}
+      >
         <Table>
           <Tr>
             {th('ref', 'Réf. CBDOO')}
@@ -1016,7 +1026,7 @@ function OngletPlan() {
 
 // `ref` is reserved by React: a prop of that name never reaches the component and a string
 // ref on a function component throws, so the Réf. CBDOO travels as `refCbdoo`.
-function VueReference({ refCbdoo: ref, onRetour }: { refCbdoo: string; onRetour: () => void }) {
+function VueReference({ refCbdoo: ref, onRetour, onRenommee }: { refCbdoo: string; onRetour: () => void; onRenommee: (ref: string) => void }) {
   const { peutModifier } = useAcces();
   const { data: stock, isPending } = useStock();
   const references = useReferences();
@@ -1188,6 +1198,8 @@ function VueReference({ refCbdoo: ref, onRetour }: { refCbdoo: string; onRetour:
         ) : null}
       </Block>
 
+      {peutModifier('L') ? <BlocNomBatch refCbdoo={ref} batches={v.batches} sachets={normaux} onRenommee={onRenommee} /> : null}
+
       <Block titre="ID produit WooCommerce" extra={<span className="small muted">une commande exportée retrouve la variété par cet ID</span>}>
         {peutModifier('L') ? (
           <div className="actions" style={{ marginTop: 0 }}>
@@ -1348,6 +1360,123 @@ function VueReference({ refCbdoo: ref, onRetour }: { refCbdoo: string; onRetour:
         </Block>
       ) : null}
     </>
+  );
+}
+
+/**
+ * Saad, 2026-10-19 (0746): rename the variety or change one of its batches, everywhere, then
+ * reprint its bags' labels. The QR holds the bag ID alone, so it never changes: only the
+ * printed name and batch do, and the new label goes over the old one.
+ */
+function BlocNomBatch({
+  refCbdoo: ref,
+  batches,
+  sachets,
+  onRenommee,
+}: {
+  refCbdoo: string;
+  batches: readonly string[];
+  sachets: readonly SachetRow[];
+  onRenommee: (ref: string) => void;
+}) {
+  const renommer = useRenommerVariete();
+  const changerBatch = useChangerBatch();
+  const impression = useImpression();
+  const [nom, setNom] = useState('');
+  const [ancien, setAncien] = useState('');
+  const [batch, setBatch] = useState('');
+  const batchAncien = batches.length === 1 ? batches[0] : ancien;
+  const pleins = sachets.filter((s) => s.lieu !== 'Vide');
+  const occupe = renommer.isPending || changerBatch.isPending || impression.enCours;
+
+  async function enregistrerNom() {
+    const nouveau = nom.trim().replace(/\s+/g, ' ');
+    if (!nouveau || nouveau === ref) return;
+    if (!window.confirm(`Renommer ${ref} en ${nouveau} partout (sachets, mouvements, commandes) ?`)) return;
+    try {
+      await renommer.mutateAsync({ ref, nouveau });
+      setNom('');
+      toast(`${ref} renommée ${nouveau}. Réimprimez les étiquettes de ses sachets.`);
+      onRenommee(nouveau);
+    } catch (e) {
+      erreur(e, 'Renommage impossible');
+    }
+  }
+
+  async function enregistrerBatch() {
+    const nouveau = batch.trim();
+    if (!batchAncien || !nouveau) return;
+    try {
+      const n = await changerBatch.mutateAsync({ ref, ancien: batchAncien, nouveau });
+      setBatch('');
+      setAncien('');
+      toast(`Batch ${batchAncien} devenu ${nouveau} : ${n} sachet(s). Réimprimez leurs étiquettes.`);
+    } catch (e) {
+      erreur(e, 'Changement impossible');
+    }
+  }
+
+  function reimprimer() {
+    void impression.tenir(async () => {
+      try {
+        await impression.imprimer(
+          <>
+            {pleins.map((s) => (
+              <EtiquetteZebra key={s.id} sachet={s} />
+            ))}
+          </>,
+          'etiquette',
+        );
+        toast(`Impression envoyée : ${pleins.length} étiquette(s) ${ref}, mêmes QR`);
+      } catch (e) {
+        erreur(e, 'Impression impossible');
+      }
+    });
+  }
+
+  return (
+    <Block titre="Nom et batch" extra={<span className="small muted">changés partout, le QR des sachets ne change pas</span>}>
+      <Kv>
+        <KvLigne k="Nouveau nom">
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Texte value={nom} onChange={(e) => setNom(e.target.value)} placeholder={ref} style={{ maxWidth: 240 }} />
+            <Btn
+              qui={['Karol', 'Lukasz']}
+              actif={Boolean(nom.trim()) && nom.trim() !== ref && !occupe}
+              raison={occupe ? 'En cours' : 'Saisir un nom différent'}
+              onClick={() => void enregistrerNom()}
+            >
+              Renommer
+            </Btn>
+          </div>
+        </KvLigne>
+        <KvLigne k="Batch">
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            {batches.length > 1 ? (
+              <Select options={batches} vide="batch à changer" value={ancien} onChange={(e) => setAncien(e.target.value)} />
+            ) : (
+              <span>{batchAncien ?? <span className="muted">aucun</span>} devient</span>
+            )}
+            <Texte value={batch} onChange={(e) => setBatch(e.target.value)} placeholder="nouveau batch" style={{ maxWidth: 120 }} />
+            <Btn
+              qui={['Karol', 'Lukasz']}
+              actif={Boolean(batchAncien) && Boolean(batch.trim()) && batch.trim() !== batchAncien && !occupe}
+              raison={occupe ? 'En cours' : 'Choisir le batch et saisir le nouveau'}
+              onClick={() => void enregistrerBatch()}
+            >
+              Changer le batch
+            </Btn>
+          </div>
+        </KvLigne>
+        <KvLigne k="Étiquettes">
+          <Btn kind="sec" actif={pleins.length > 0 && !occupe} raison={occupe ? 'En cours' : 'Aucun sachet non vide'} onClick={reimprimer}>
+            Réimprimer les étiquettes ({pleins.length})
+          </Btn>{' '}
+          <span className="small muted">un sachet non vide = une étiquette, à coller sur l&apos;ancienne</span>
+        </KvLigne>
+      </Kv>
+      <NoteImprimante format="etiquette" />
+    </Block>
   );
 }
 

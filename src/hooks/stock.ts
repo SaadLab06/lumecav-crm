@@ -969,6 +969,25 @@ export function useIdWoo() {
   });
 }
 
+/** Renames a variety everywhere (0746). Every screen names varieties, so every query refreshes. */
+export function useRenommerVariete() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ref, nouveau }: { ref: string; nouveau: string }) => appeler('l_renommer_variete', { p_ref: ref, p_nouveau: nouveau }),
+    onSuccess: () => void client.invalidateQueries(),
+  });
+}
+
+/** Changes one batch of a variety on its bags and order lines (0746); returns the bag count. */
+export function useChangerBatch() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ref, ancien, nouveau }: { ref: string; ancien: string; nouveau: string }) =>
+      appeler<number>('l_changer_batch', { p_ref: ref, p_ancien: ancien, p_nouveau: nouveau }),
+    onSuccess: () => void client.invalidateQueries(),
+  });
+}
+
 export function useTauxRecommande() {
   const invalider = useInvalidateStock();
   return useMutation({
