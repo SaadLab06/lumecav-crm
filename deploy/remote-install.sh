@@ -346,7 +346,12 @@ chmod 644 /etc/cron.d/lumecav-backup /etc/cron.d/lumecav-exercice /etc/cron.d/lu
 if [ ! -d "$REL/dist" ]; then log "No dist yet, skipping Caddy (deploy.sh builds it next)"; exit 0; fi
 log "Serving the app with Caddy"
 mkdir -p /srv/lumecav
-rm -rf /srv/lumecav/* && cp -r "$REL/dist/." /srv/lumecav/
+# Keep the previous builds' assets: a tab opened before this deploy still loads its screens
+# from them (Lukasz, 2026-10-19, "Failed to fetch dynamically imported module"). Hashed
+# names never collide; files no build has used for 30 days are pruned.
+find /srv/lumecav -mindepth 1 -maxdepth 1 ! -name assets -exec rm -rf {} +
+cp -r "$REL/dist/." /srv/lumecav/
+find /srv/lumecav/assets -type f -mtime +30 -delete
 cp "$REL/deploy/Caddyfile" "$ROOT/Caddyfile"
 docker rm -f lumecav-caddy >/dev/null 2>&1 || true
 docker run -d --name lumecav-caddy --restart unless-stopped --network host \

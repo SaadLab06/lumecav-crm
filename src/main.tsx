@@ -13,6 +13,24 @@ import './index.css';
 
 import App from './App';
 
+/**
+ * A tab opened before a deploy still asks for the old build's screen files. deploy keeps
+ * them for 30 days (remote-install.sh), and past that a failed screen load reloads the page
+ * once onto the new build instead of "Failed to fetch dynamically imported module"
+ * (Lukasz, 2026-10-19). One reload a minute at most, so a real outage cannot loop.
+ */
+window.addEventListener('vite:preloadError', (e) => {
+  try {
+    const derniere = Number(sessionStorage.getItem('rechargement-build') ?? 0);
+    if (Date.now() - derniere < 60_000) return;
+    sessionStorage.setItem('rechargement-build', String(Date.now()));
+  } catch {
+    // No sessionStorage: reload anyway, the browser keeps no loop going without a new deploy.
+  }
+  e.preventDefault();
+  window.location.reload();
+});
+
 const racine = document.getElementById('root');
 if (!racine) throw new Error('Élément #root introuvable dans index.html');
 
