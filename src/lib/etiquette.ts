@@ -261,6 +261,7 @@ export function dispositionZebra(c: ContenuEtiquette, modulesQr = 21): Dispositi
 /** A bag as the label needs it, from a `sachet` row. */
 export interface SachetEtiquette {
   id: string;
+  qr?: string | null;
   ref_cbdoo: string | null;
   batch: string | null;
   poids_g: number | null;
@@ -268,13 +269,25 @@ export interface SachetEtiquette {
   total?: number | null;
 }
 
-/** The label's content for a bag printed on screen J (col 50, 69, 75) or reprinted. */
+/** The six-letter code 0747 gives every bag (app.code_sachet): what its label prints. */
+export const FORMAT_CODE_SACHET = /^[BCDEFGHJKNPRSTUVXY]{6}$/;
+
+/** What a bag's label prints and its QR holds: its code, or its ID before it has one. */
+export function codeEtiquette(s: Pick<SachetEtiquette, 'id' | 'qr'>): string {
+  return s.qr && FORMAT_CODE_SACHET.test(s.qr) ? s.qr : s.id;
+}
+
+/**
+ * The label's content for a bag printed on screen J (col 50, 69, 75) or reprinted. Lukasz,
+ * 2026-10-19: the label prints the bag's code, not its S- number, and no n/N, so it never
+ * tells how many bags there are. A legacy qr ('QR-142A-3') is never printed.
+ */
 export function contenuSachet(s: SachetEtiquette): ContenuEtiquette {
   return {
-    id: s.id,
+    id: codeEtiquette(s),
     nom: s.ref_cbdoo?.trim() ? s.ref_cbdoo.trim() : NOM_A_VENIR,
     batch: s.batch,
     poidsG: s.poids_g,
-    rang: s.n && s.total ? `${s.n}/${s.total}` : null,
+    rang: null,
   };
 }

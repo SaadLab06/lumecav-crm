@@ -25,6 +25,7 @@ import {
   PAGE_H,
   TAILLES,
   TAILLE_ID_MIN,
+  codeEtiquette,
   contenuSachet,
   couper,
   dispositionZebra,
@@ -164,16 +165,22 @@ describe('labels the CRM prints: n/N, long IDs, special bags', () => {
 });
 
 describe('contenuSachet', () => {
-  it('prints the bag ID, never the legacy qr column, and n/N', () => {
-    expect(contenuSachet({ id: 'S-1401', ref_cbdoo: 'AMNESIA', batch: '145', poids_g: 250, n: 3, total: 40 })).toEqual({
-      id: 'S-1401',
+  it('prints the bag code (0747), never the S- number nor n/N (Lukasz, 2026-10-19)', () => {
+    expect(contenuSachet({ id: 'S-1401', qr: 'KBXTRE', ref_cbdoo: 'AMNESIA', batch: '145', poids_g: 250, n: 3, total: 40 })).toEqual({
+      id: 'KBXTRE',
       nom: 'AMNESIA',
       batch: '145',
       poidsG: 250,
-      rang: '3/40',
+      rang: null,
     });
+  });
+
+  it('falls back to the bag ID before the bag has a code, never to a legacy qr', () => {
+    expect(contenuSachet({ id: 'S-1401', qr: 'S-1401', ref_cbdoo: 'AMNESIA', batch: '145', poids_g: 250 }).id).toBe('S-1401');
     const legacy = { id: '142A-3', qr: 'QR-142A-3', ref_cbdoo: 'GELATO', batch: '142A', poids_g: 250, n: 3, total: 5 };
     expect(contenuSachet(legacy).id).toBe('142A-3');
+    // Letters a US-layout scanner would swap on an AZERTY PC (A Q Z W M) are never in a code.
+    expect(codeEtiquette({ id: 'S-1', qr: 'AZQWMB' })).toBe('S-1');
   });
 
   it('prints "Réf. CBDOO à venir" while the name is not chosen (col 69)', () => {
@@ -192,7 +199,7 @@ describe('qrChemin for the CRM IDs', () => {
 
 describe('EtiquetteZebra markup', () => {
   const html = renderToStaticMarkup(
-    createElement(EtiquetteZebra, { sachet: { id: 'S-1401', ref_cbdoo: 'AMNESIA', batch: '145', poids_g: 250, n: 3, total: 40 } }),
+    createElement(EtiquetteZebra, { sachet: { id: 'S-1401', qr: 'KBXTRE', ref_cbdoo: 'AMNESIA', batch: '145', poids_g: 250, n: 3, total: 40 } }),
   );
 
   it('is one 98 x 150 mm page with the design turned a quarter like the J0 PDF', () => {
@@ -202,14 +209,19 @@ describe('EtiquetteZebra markup', () => {
     expect(html).toContain(`transform="translate(0 ${PAGE_H}) rotate(-90)"`);
   });
 
-  it('draws the QR of the bag ID and nothing else', () => {
-    expect(html).toContain(`d="${qrChemin('S-1401').d}"`);
+  it('draws the QR of the bag code and nothing else', () => {
+    expect(html).toContain(`d="${qrChemin('KBXTRE').d}"`);
     expect(html).not.toContain('QR-');
   });
 
-  it('prints the name, the batch, the weight, n/N and the ID, in pure black', () => {
-    for (const t of ['>AMNESIA<', '>145<', '>250g<', '>3/40<', '>S-1401<']) expect(html).toContain(t);
+  it('prints the name, the batch, the weight and the code, in pure black', () => {
+    for (const t of ['>AMNESIA<', '>145<', '>250g<', '>KBXTRE<']) expect(html).toContain(t);
     expect(html.match(/fill="([^"]+)"/g)?.every((f) => f === 'fill="#000"')).toBe(true);
+  });
+
+  it('never tells how many bags there are: no n/N, no S- number (Lukasz, 2026-10-19)', () => {
+    expect(html).not.toContain('3/40');
+    expect(html).not.toContain('S-1401');
   });
 
   it('escapes whatever the name holds: text nodes only, no markup from data', () => {

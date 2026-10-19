@@ -72,6 +72,7 @@ import { fmtDate, g, sg } from './format';
 import FeuillePlanBox from './FeuillePlanBox';
 import { feuillePlanBox } from '@/domain/planBox';
 import { qrChemin } from '@/lib/qr';
+import { codeEtiquette } from '@/lib/etiquette';
 import { normaliserCode } from '@/lib/scan';
 
 /**
@@ -1489,13 +1490,14 @@ function BlocNomBatch({
  */
 function EtiquetteSpeciale({ sachet, refProduit }: { sachet: SachetRow; refProduit: string }) {
   const forme = sachet.special === 'trim' ? 'trim' : 'small bud';
-  const qr = qrChemin(sachet.id);
+  const code = codeEtiquette(sachet);
+  const qr = qrChemin(code);
   const impression = useImpression();
 
   function imprimer() {
     void impression.tenir(async () => {
       try {
-        await impression.imprimer(<EtiquetteZebra contenu={{ id: sachet.id, nom: refProduit, categorie: forme }} />, 'etiquette');
+        await impression.imprimer(<EtiquetteZebra contenu={{ id: code, nom: refProduit, categorie: forme }} />, 'etiquette');
       } catch (e) {
         erreur(e, 'Impression impossible');
       }
@@ -1507,7 +1509,7 @@ function EtiquetteSpeciale({ sachet, refProduit }: { sachet: SachetRow; refProdu
       <div className="etq">
         <div>{refProduit}</div>
         <div>{forme}</div>
-        <div style={{ fontSize: 20, fontWeight: 800 }}>{sachet.id}</div>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>{code}</div>
         <svg viewBox={`0 0 ${qr.taille} ${qr.taille}`} width={96} height={96} shapeRendering="crispEdges">
           <path d={qr.d} />
         </svg>

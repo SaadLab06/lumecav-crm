@@ -18,6 +18,7 @@ import {
 import type { ScreenProps } from '@/components';
 import { grammageTxt, repartitionSachets, sachetsTxt } from '@/domain/verdict';
 import { useAcces } from '@/lib/acces';
+import { codeEtiquette } from '@/lib/etiquette';
 import {
   lireSachetsLigne,
   useEtiquettes,
@@ -49,7 +50,7 @@ function poidsTxt(g: number): string {
   return g >= 1000 ? (g / 1000).toLocaleString('fr-FR') + ' kg' : g + ' g';
 }
 
-function EtiquetteApercu({ refCbdoo, batch, poids, n, total }: { refCbdoo: string | null; batch: string | null; poids: number; n: number; total: number }) {
+function EtiquetteApercu({ refCbdoo, batch, poids }: { refCbdoo: string | null; batch: string | null; poids: number }) {
   const sansRef = !refCbdoo;
   return (
     <div className="etq">
@@ -58,9 +59,6 @@ function EtiquetteApercu({ refCbdoo, batch, poids, n, total }: { refCbdoo: strin
         Batch <b>{batch ?? ''}</b>
       </div>
       <div>{poidsTxt(poids)}</div>
-      <div>
-        {n}/{total}
-      </div>
       <div className="qr">QR</div>
     </div>
   );
@@ -141,7 +139,6 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
   const impression = useImpression();
 
   const split = repartitionSachets(l.quantite_recue_kg, l.grammage_sachet);
-  const total = split ? split.n + (split.reste ? 1 : 0) : 0;
   const sansRef = l.nouveau === 'oui' && !l.ref_cbdoo;
   const occupe = imprimer.isPending || reimprimer.isPending || impression.enCours;
 
@@ -226,9 +223,9 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
 
       {!l.etiquettes_imprimees && split ? (
         <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <EtiquetteApercu refCbdoo={sansRef ? null : l.ref_cbdoo} batch={l.batch} poids={l.grammage_sachet ?? 0} n={1} total={total} />
+          <EtiquetteApercu refCbdoo={sansRef ? null : l.ref_cbdoo} batch={l.batch} poids={l.grammage_sachet ?? 0} />
           {split.reste ? (
-            <EtiquetteApercu refCbdoo={sansRef ? null : l.ref_cbdoo} batch={l.batch} poids={split.reste} n={total} total={total} />
+            <EtiquetteApercu refCbdoo={sansRef ? null : l.ref_cbdoo} batch={l.batch} poids={split.reste} />
           ) : null}
         </div>
       ) : null}
@@ -377,8 +374,10 @@ function TableauSachets({ sachets, occupe, onReimprimer }: { sachets: Sachet[]; 
           </td>
           <td>{poidsTxt(s.poids_g)}</td>
           <td>{s.ref_cbdoo ? s.ref_cbdoo : <span className="muted">à venir</span>}</td>
-          {/* What the printed QR holds: the bag ID alone (0738), never the legacy 'QR-' column. */}
-          <td className="small muted">{s.id}</td>
+          {/* What the printed QR holds: the bag's code (0747), its ID before it has one. */}
+          <td className="small muted">
+            {codeEtiquette(s)} <span className="muted">({s.id})</span>
+          </td>
           <td>{s.lieu}</td>
           <td>
             {peut ? (

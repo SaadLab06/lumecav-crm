@@ -1,0 +1,87 @@
+BEGIN
+SET
+SELECT 1
+CREATE FUNCTION
+COMMENT
+REVOKE
+CREATE FUNCTION
+REVOKE
+DROP TRIGGER
+NOTICE:  trigger "sachet_code_auto" for relation "public.sachet" does not exist, skipping
+CREATE TRIGGER
+DO
+COMMENT
+CREATE FUNCTION
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK aucun sachet ajouté ni perdu
+NOTICE:  OK chaque sachet a un code distinct de son ID
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK chaque code : six lettres de l'alphabet
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK codes tous différents
+NOTICE:  OK aucun code égal à un ID
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK un scan du code trouve le sachet
+NOTICE:  OK un scan de l'ancienne étiquette S- trouve encore le sachet
+ verifier 
+----------
+ 
+(1 row)
+
+INSERT 0 1
+ verifier 
+----------
+ 
+(1 row)
+
+   id   |   qr   | ref_cbdoo 
+--------+--------+-----------
+ S-0001 | CFTPPU | Harlequin
+ S-0002 | TXXVHK | Harlequin
+ S-0003 | YKCDNF | Harlequin
+(3 rows)
+
+                        resultat                         
+---------------------------------------------------------
+ Répétition 0747 : toutes les vérifications OK, ROLLBACK
+(1 row)
+
+ROLLBACK
+ encore_qr_egal_id | total 
+-------------------+-------
+               932 |   932
+(1 row)
+
+NOTICE:  OK le serveur ne devine pas la casse (le CRM met en majuscules)
+NOTICE:  OK un nouveau sachet reçoit un code
