@@ -6,6 +6,16 @@ Source: `docs/reference/sources/B2-stock-etiquettes-v3.xlsx` (Lukasz, 2026-10-14
 what `sachet.id` and `sachet.qr` hold once the J0 import has run (`deploy/stock-j0.md`), so
 screen M (Scan) finds the bag.
 
+## Bag codes (since 2026-10-19)
+
+Lukasz: a sticker must not tell how many bags exist. Since migration 0747 every bag has a
+random six-letter code in `sachet.qr` (letters identical in AZERTY and QWERTY, none read as a
+digit, e.g. `KBXTRE`). The label prints that code and its QR holds it; no S- number, no n/N.
+The S- ID below stays the internal key in the CRM, and an old S- label still scans.
+The stickers for the stock of 2026-10-19 are `etiquettes-zebra-codes-box.pdf` and
+`etiquettes-zebra-codes-local.pdf`, in old S- order, with `correspondance-codes-*.csv`
+(page, new code, old label): not kept in git, rebuilt from the database.
+
 ## Bag IDs
 
 | Range | What |
