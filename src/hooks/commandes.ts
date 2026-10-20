@@ -98,7 +98,7 @@ export function useFicheCommande(cmdId: string | undefined) {
       const [{ data: commande, error: eCmd }, { data: lignes, error: eLignes }, { data: avoirs, error: eAvoirs }] =
         await Promise.all([
           supabase.from('commande_lisible').select('*').eq('id', cmdId!).returns<Commande[]>().single(),
-          supabase.from('ligne_lisible').select('*').eq('cmd_id', cmdId!).order('created_at').returns<Ligne[]>(),
+          supabase.from('ligne_lisible').select('*').eq('cmd_id', cmdId!).order('created_at').order('id').returns<Ligne[]>(),
           // `id` breaks ties: created_at is null outside screen A since 0742 (LUMECAV reads C).
           supabase.from('avoir_lisible').select('*').eq('cmd_id', cmdId!).order('created_at').order('id').returns<Avoir[]>(),
         ]);
@@ -633,6 +633,15 @@ export function useCommandesQueryClient() {
  * The Réf. CBDOO names offered on an order line (0749 noms_varietes): the varieties in stock,
  * then the other varieties of cbdoo.fr. Changes only when the catalogue is reloaded.
  */
+/** The last batch number handed out (0752), for the numbers proposed on a draft. */
+export function useDernierBatch() {
+  return useQuery({
+    queryKey: ['dernier-batch'],
+    queryFn: () => rpc<number>('dernier_batch'),
+    staleTime: 30_000,
+  });
+}
+
 export function useNomsVarietes() {
   return useQuery({
     queryKey: ['noms-varietes'],

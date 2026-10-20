@@ -1,0 +1,125 @@
+BEGIN
+SET
+GRANT
+ALTER TABLE
+CREATE FUNCTION
+REVOKE
+GRANT
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+UPDATE 1
+SELECT 1
+NOTICE:  OK dernier_batch() pour Lukasz : 4999
+NOTICE:  OK dernier_batch() lisible par tout compte connecté
+NOTICE:  OK les 5 lignes ont chacune leur created_at (clock_timestamp)
+NOTICE:  OK ordre du devis gardé
+NOTICE:  OK brouillon : Batch 5000 sur le gros et le small
+NOTICE:  OK brouillon : Batch 143 (ancien numéro) accepté
+ verifier 
+----------
+ 
+(1 row)
+
+   ref_fournisseur   | batch |  ref_cbdoo   
+---------------------+-------+--------------
+ A [XX/S] Gros       | 5000  | 
+ B [XX/S] Small      | 5000  | 
+ C [YY] Nouveau      | 5001  | 
+ [SC/I] Solero Cream | 144A  | Solero Cream
+ E [ZZ] Ancien       | 143   | 
+(5 rows)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+SELECT 1
+ verifier 
+----------
+ 
+(1 row)
+
+                        resultat                         
+---------------------------------------------------------
+ Répétition 0752 : toutes les vérifications OK, ROLLBACK
+(1 row)
+
+ROLLBACK
+NOTICE:  OK paiement de la commande test
+NOTICE:  OK gros : 5000 gardé
+NOTICE:  OK small : 5000 gardé, même batch que le gros
+NOTICE:  OK ligne vide nouvelle : le numéro suivant, après le 5000 tapé
+NOTICE:  OK produit connu vide : 144A, comme proposé
+NOTICE:  OK ancien numéro tapé : 143 gardé
+NOTICE:  OK compteur : un seul numéro dépensé, après le 5000 tapé
+NOTICE:  OK Journal : 3 batchs choisis
+NOTICE:  OK commande validée : écriture directe sans effet (ok 0)

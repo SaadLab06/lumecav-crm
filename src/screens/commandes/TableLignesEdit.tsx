@@ -1,8 +1,9 @@
 import { Btn, Select, Texte } from "@/components";
 import { CATEGORIES, TYPES } from "@/domain/constants";
 import type { Categorie, TypeProduit } from "@/domain/constants";
-import { useNomsVarietes } from "@/hooks/commandes";
+import { useDernierBatch, useNomsVarietes } from "@/hooks/commandes";
 import type { Ligne } from "@/hooks/commandes";
+import { batchsProposes } from "./regles";
 
 /**
  * The editable product line table shared by B3 (`Valider`) and C's own line block while
@@ -20,6 +21,9 @@ export function TableLignesEdit({
   onSupprimer?: (ligne: Ligne) => void;
 }) {
   const noms = useNomsVarietes();
+  const dernier = useDernierBatch();
+  // Lukasz, 2026-10-20: the batch is chosen here too; an empty field shows what payment gives.
+  const proposes = dernier.data === undefined ? [] : batchsProposes(lignes, dernier.data);
   return (
     <>
       {/* 0749: the names offered in every Réf. CBDOO field (stock first, then cbdoo.fr). */}
@@ -41,13 +45,14 @@ export function TableLignesEdit({
             <th>Catégorie de prix</th>
             <th>Type produit</th>
             <th>Nouveau produit</th>
+            <th>Batch</th>
             <th>Réf. CBDOO</th>
             <th>Trouvé</th>
             {onSupprimer ? <th /> : null}
           </tr>
         </thead>
         <tbody>
-          {lignes.map((l) => {
+          {lignes.map((l, i) => {
             const trouve = l.trouve as {
               batch?: string;
               ref_cbdoo?: string;
@@ -121,6 +126,20 @@ export function TableLignesEdit({
                     <option value="oui">oui</option>
                     <option value="non">non</option>
                   </select>
+                </td>
+                <td>
+                  {/* Never refused when two lines share a batch (big and small buds). */}
+                  <Texte
+                    key={l.id + ":" + (l.batch ?? "")}
+                    placeholder={proposes[i] ?? "Batch"}
+                    title={proposes[i] ? "Proposé : " + proposes[i] + " (vide = donné au paiement)" : undefined}
+                    defaultValue={l.batch ?? ""}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      if (v !== (l.batch ?? "")) onChamp(l, { batch: v || null });
+                    }}
+                    style={{ maxWidth: 90 }}
+                  />
                 </td>
                 <td>
                   <Texte

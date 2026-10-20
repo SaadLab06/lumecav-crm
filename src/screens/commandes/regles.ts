@@ -112,6 +112,34 @@ export function genererBatchRefCbdoo(
   return { batch: batchSuivant(dernierAchat.batch), refCbdoo: dernierAchat.refCbdoo };
 }
 
+export interface LigneBatch {
+  batch: string | null;
+  nouveau: string | null;
+  trouve: unknown;
+}
+
+/**
+ * The Batch each draft line would get at payment if left empty (Lukasz, 2026-10-20: "I
+ * should be able to decide of the batch at first step, but it should propose me first
+ * number available"). A known product: its last batch plus a letter. Otherwise the next
+ * numbers after `dernierNumero` (the counter) and after any number already typed on the
+ * order, in line order. A typed batch is kept as typed, even when two lines share it (big
+ * and small buds of one batch). Mirrors public.c_payer (0752).
+ */
+export function batchsProposes(lignes: readonly LigneBatch[], dernierNumero: number): (string | null)[] {
+  let n = Math.max(
+    dernierNumero,
+    ...lignes.map((l) => (l.batch && /^\d+$/.test(l.batch.trim()) ? Number(l.batch.trim()) : 0)),
+  );
+  return lignes.map((l) => {
+    if (l.batch?.trim()) return null;
+    const dernier = (l.trouve as { batch?: string } | null)?.batch;
+    if (l.nouveau === 'non' && dernier) return batchSuivant(dernier);
+    n += 1;
+    return String(n);
+  });
+}
+
 /* ---------------------------------------------------------------------------
  * Step 23: montant net after avoirs.
  * ------------------------------------------------------------------------- */

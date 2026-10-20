@@ -13,7 +13,7 @@
 
 import { STATUTS_FICHE, VARIATIONS } from './constants';
 import type { Role, StatutFiche } from './constants';
-import { peutAgir } from './parcours';
+import { estSonEtape } from './parcours';
 
 /** One of the six sale sizes in grams, from `VARIATIONS`. */
 export type TaillePrix = (typeof VARIATIONS)[number];
@@ -239,14 +239,15 @@ export const transitionsFiche: readonly ArcFiche[] = [
  * now and the step is theirs. Against the mockup's three role branches this gives the same
  * numbers: Gauthier on Caractéristiques remplies and Nom validé, Karol on Fiche rédigée,
  * En ligne and Photos OK with prices not proposed, Lukasz on proposed prices, and Admin the
- * sum (`peutAgir` lets Admin act on every step, and no state enables two forward edges).
+ * sum (`estSonEtape` gives Admin every step, and no state enables two forward edges).
  *
  * `fiches` should be the kanban's own list; a Terminé sheet counts for nobody, so the
  * mockup's 30-day archive filter does not change the result.
  */
 export function aFaireFiches(fiches: readonly EtatFiche[], role: string | null | undefined): number {
   return fiches.filter((e) =>
-    transitionsFiche.some((arc) => arc.sens === 'avant' && arc.guard(e) && peutAgir(arc.acteurs, role)),
+    // estSonEtape, not peutAgir: Lukasz may act on every sheet (0751) but counts only his own.
+    transitionsFiche.some((arc) => arc.sens === 'avant' && arc.guard(e) && estSonEtape(arc.acteurs, role)),
   ).length;
 }
 

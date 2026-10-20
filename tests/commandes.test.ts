@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   batchSuivant,
+  batchsProposes,
   casesActives,
   casesToutesCochees,
   comparerLigneFacture,
@@ -85,6 +86,30 @@ describe('genererBatchRefCbdoo / batchSuivant (step 16)', () => {
       batch: '143',
       refCbdoo: 'Nom à proposer',
     });
+  });
+});
+
+describe('batchsProposes (Lukasz, 2026-10-20: the batch chosen at the first step)', () => {
+  const l = (batch: string | null, nouveau = 'oui', trouve: unknown = null) => ({ batch, nouveau, trouve });
+
+  it('proposes the next numbers after the counter, in line order', () => {
+    expect(batchsProposes([l(null), l(null)], 4999)).toEqual(['5000', '5001']);
+  });
+
+  it('keeps a typed batch, shared by two lines, and proposes past it', () => {
+    expect(batchsProposes([l('5000'), l(' 5000 '), l(null)], 4999)).toEqual([null, null, '5001']);
+  });
+
+  it('never proposes below the counter because of an old number typed', () => {
+    expect(batchsProposes([l('143'), l(null)], 4999)).toEqual([null, '5000']);
+  });
+
+  it('gives a known product its last batch plus a letter', () => {
+    expect(batchsProposes([l(null, 'non', { batch: '144', ref_cbdoo: 'Solero Cream' }), l(null)], 4999)).toEqual(['144A', '5000']);
+  });
+
+  it('a "non" line with no earlier batch (recognised on the site) gets a number', () => {
+    expect(batchsProposes([l(null, 'non', { ref_cbdoo: 'Solero Cream', source: 'site' })], 4999)).toEqual(['5000']);
   });
 });
 

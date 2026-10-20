@@ -103,7 +103,7 @@ function estReception(id: string): boolean {
 }
 
 async function lignesDe(cmdId: string): Promise<LigneRow[]> {
-  const { data, error } = await supabase.from('ligne_lisible').select('*').eq('cmd_id', cmdId).order('created_at');
+  const { data, error } = await supabase.from('ligne_lisible').select('*').eq('cmd_id', cmdId).order('created_at').order('id');
   if (error) throw error;
   return (data ?? []) as unknown as LigneRow[];
 }

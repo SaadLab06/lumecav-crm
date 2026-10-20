@@ -220,7 +220,7 @@ export function useReceptionDeCommande(recId: string | undefined) {
       if (!reception.cmd_id) return null;
       const [{ data: commande, error: eC }, { data: lignes, error: eL }] = await Promise.all([
         supabase.from('commande_lisible').select('*').eq('id', reception.cmd_id).returns<Commande[]>().single(),
-        supabase.from('ligne_lisible').select('*').eq('cmd_id', reception.cmd_id).order('created_at').returns<Ligne[]>(),
+        supabase.from('ligne_lisible').select('*').eq('cmd_id', reception.cmd_id).order('created_at').order('id').returns<Ligne[]>(),
       ]);
       if (eC) throw eC;
       if (eL) throw eL;
