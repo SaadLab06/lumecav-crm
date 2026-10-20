@@ -17,6 +17,7 @@ import { FICHIERS } from '@/domain/constants';
 import type { FichierSimule } from '@/domain/constants';
 import { ai, MESSAGE_TROP_GROS, mimeDocument, tailleLectureOk } from '@/adapters/ai';
 import { storage } from '@/adapters/storage';
+import { useDepot } from '@/lib/depot';
 import { toast } from '@/components/toastStore';
 import {
   useAjouterLigneBrouillon,
@@ -79,6 +80,7 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
 
   const creerCommande = useCreerCommande();
   const ficheReprise = useFicheCommande(reprise ?? undefined);
+  const depot = useDepot(choisirFichierReel, ai.reel && !lecture);
 
   useEffect(() => {
     if (reprise && !repriseInitialisee && ficheReprise.data) {
@@ -234,7 +236,7 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
                   if (f) choisirFichierReel(f);
                 }}
               />
-              <div className="up">
+              <div className="up" {...depot.props}>
                 {fichierReel ? (
                   <>
                     <span className="file">{fichierReel.name}</span>{' '}
@@ -243,7 +245,7 @@ export default function NouvelleCommande({ embedded }: ScreenProps) {
                     </button>
                   </>
                 ) : (
-                  <button type="button" className="drop" onClick={() => inputFichier.current?.click()}>
+                  <button type="button" className={depot.survol ? 'drop next' : 'drop'} onClick={() => inputFichier.current?.click()}>
                     {mode === 'Devis' ? 'Déposer le devis (PDF)' : 'Déposer la facture (PDF ou photo)'}
                   </button>
                 )}

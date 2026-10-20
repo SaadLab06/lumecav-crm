@@ -30,6 +30,7 @@ import type { MotifAvoir } from '@/domain/constants';
 import { storage } from '@/adapters';
 import { ai, MESSAGE_TROP_GROS, mimeDocument, tailleLectureOk } from '@/adapters/ai';
 import { useAcces } from '@/lib/acces';
+import { useDepot } from '@/lib/depot';
 import { colisAttendu } from '@/screens/reception/regles';
 import { factureAttendue } from '@/domain/parcours';
 import { useAujourdhui } from '@/hooks/horloge';
@@ -718,6 +719,7 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
   const [pickerFacture, setPickerFacture] = useState(false);
   // Mockup line 1867 renders this as an inline `.note`, not as a toast (wave 4 C2).
   const [noteAvoir, setNoteAvoir] = useState(false);
+  const depotFacture = useDepot(choisirFactureReelle, ai.reel && !factureLue.isPending);
 
   if (!fiche.data) return null;
   const { commande: c, lignes, avoirs, fournisseur: f } = fiche.data;
@@ -862,7 +864,7 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
               {/* Mockup line 1845 calls `upload()`: one `.drop` button, and the `.picker`
                   only opens when it is clicked (wave 4 C5). */}
               <div style={{ marginTop: 10 }}>
-                <div className="up">
+                <div className="up" {...depotFacture.props}>
                   {ai.reel ? (
                     <>
                       <input
@@ -889,7 +891,11 @@ export function BlocFacture({ cmdId }: { cmdId: string }) {
                           </button>
                         </>
                       ) : (
-                        <button type="button" className="drop" onClick={() => inputFacture.current?.click()}>
+                        <button
+                          type="button"
+                          className={depotFacture.survol ? 'drop next' : 'drop'}
+                          onClick={() => inputFacture.current?.click()}
+                        >
                           Déposer la facture (PDF ou photo)
                         </button>
                       )}

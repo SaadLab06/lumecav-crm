@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useBlocker } from 'react-router-dom';
 import type { Role } from '@/domain/constants';
+import { useDepot } from '@/lib/depot';
 import { genreFichier, refusFichier, sourcesPour, tailleTexte } from '@/lib/medias';
 import { Btn, RaisonTel } from './Btn';
 import { Camera } from './Camera';
@@ -166,6 +167,10 @@ export function ChoixMedia({
   const [capture, setCapture] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const sources = sourcesPour(accept);
+  // A file dropped on the area is an imported one: same checks, then the preview. Only
+  // before a file is chosen: a drop on a preview would replace a filmed video without the
+  // confirm "Reprendre" asks for.
+  const depot = useDepot(choisir, !disabled && phase === 'choix');
 
   function choisir(f: File, depuisCamera = false) {
     const refus = refusFichier(f, accept);
@@ -307,7 +312,7 @@ export function ChoixMedia({
 
   if (!cadre) {
     return (
-      <div className="media-nu">
+      <div className="media-nu" {...depot.props}>
         {contenu}
         {message}
         {selecteur}
@@ -316,9 +321,11 @@ export function ChoixMedia({
     );
   }
 
-  const classes = ['media', next && phase === 'choix' ? 'next' : '', disabled ? 'off' : ''].filter(Boolean).join(' ');
+  const classes = ['media', (next && phase === 'choix') || depot.survol ? 'next' : '', disabled ? 'off' : '']
+    .filter(Boolean)
+    .join(' ');
   return (
-    <div className={classes} title={disabled && raison ? raison : undefined}>
+    <div className={classes} title={disabled && raison ? raison : undefined} {...depot.props}>
       {titre && phase === 'choix' ? <div className="mt">{titre}</div> : null}
       {contenu}
       {message}

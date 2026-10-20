@@ -12,6 +12,9 @@ import '@fontsource/archivo/800.css';
 import './index.css';
 
 import App from './App';
+import { bloquerDepotHorsZone } from './lib/depot';
+
+bloquerDepotHorsZone();
 
 /**
  * A tab opened before a deploy still asks for the old build's screen files. deploy keeps
