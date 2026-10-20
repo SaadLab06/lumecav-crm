@@ -87,7 +87,7 @@ system even if the individual screen is correct.
 
 | Role | Menus |
 |---|---|
-| Lukasz (owner, decides) | Commandes, Fournisseurs, Produits, Stock, Mouvements, Mon poste, + Journal, Accès |
+| Lukasz (owner, decides) | Commandes, Fournisseurs, Produits, Stock, Mouvements, Mon poste, + Journal, Accès, Scan. Since 2026-10-20 ("I must have all access", 0751): Admin's level on every screen, and he passes every step's actor list |
 | Karol (buying, pricing, after-sales) | Commandes, Fournisseurs, Produits, Stock, Mouvements, Mon poste |
 | LUMECAV (warehouse, receives parcels) | Colis, Scan, Stock, Mon poste |
 | Gauthier (product naming, SEO, copy) | Produits, Mon poste |

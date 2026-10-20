@@ -5,6 +5,7 @@ import {
   dispoDe,
   estExterne,
   indexU,
+  peutAgir,
   prerequisU,
   redige,
   suivi,
@@ -364,6 +365,19 @@ describe('indexU', () => {
     const pourLumecav = sv.etapes[indexU(sv.etapes, 'LUMECAV')];
     expect(pourLumecav?.qui2).toContain('LUMECAV');
     expect(pourLumecav?.dispo).toBe(true);
+  });
+
+  it('Lukasz agit sur toutes les étapes, mais ouvre sur les siennes (2026-10-20)', () => {
+    const sv = scene();
+    const etiquettes = sv.etapes.find((x) => x.dispo && x.qui2?.length === 1 && x.qui2[0] === 'LUMECAV');
+    expect(etiquettes).toBeDefined();
+    expect(peutAgir(etiquettes?.qui2, 'Lukasz')).toBe(true);
+    expect(peutAgir(etiquettes?.qui2, 'Karol')).toBe(false);
+    expect(peutAgir(['Lukasz'], 'LUMECAV')).toBe(false);
+
+    const i = indexU(sv.etapes, 'Lukasz');
+    const sienne = sv.etapes.findIndex((x) => x.dispo && x.kind !== 'facture' && (x.qui2 ?? []).includes('Lukasz'));
+    expect(i).toBe(sienne >= 0 ? sienne : sv.etapes.findIndex((x) => x.dispo && x.kind !== 'facture'));
   });
 
   it("retombe sur la première étape jaune quand la personne n'en a aucune", () => {

@@ -186,7 +186,9 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
     await impression.tenir(async () => {
       try {
         await reimprimer.mutateAsync({ sachetId: s.id });
-        await impression.imprimer(<EtiquetteZebra sachet={s} />, 'etiquette');
+        // Read back: a name given since the screen loaded is on the bag (0751), not on `s`.
+        const frais = (await lireSachetsLigne(l.id)).find((x) => x.id === s.id) ?? s;
+        await impression.imprimer(<EtiquetteZebra sachet={frais} />, 'etiquette');
         toast(`Étiquette ${s.id} envoyée à l'impression`);
       } catch (e) {
         toast(e instanceof Error ? e.message : 'Impossible');
@@ -291,7 +293,10 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
             {l.etiquettes_sans_ref
               ? l.etiquettes_recoller
                 ? ' · réimprimées avec la Réf. CBDOO, étiquettes à recoller'
-                : ' · sans Réf. CBDOO, Batch mis de côté dans un carton'
+                : sansRef
+                  ? ' · sans Réf. CBDOO, Batch mis de côté dans un carton'
+                  : // 0751: named or renamed after printing; "Imprimer" below prints the new name.
+                    ` · à réimprimer avec la Réf. CBDOO ${l.ref_cbdoo}`
               : ''}
           </div>
           {!l.sachets_etiquetes ? (

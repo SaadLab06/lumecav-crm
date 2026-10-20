@@ -1,7 +1,8 @@
 import { useId } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Role } from '@/domain/constants';
-import { estAdmin, useSession } from '@/lib/session';
+import { peutAgir } from '@/domain/parcours';
+import { useSession } from '@/lib/session';
 
 /**
  * Port of the mockup's `B(o)` helper, line 616.
@@ -37,7 +38,7 @@ export type BtnKind = 'sec' | 'big' | 'danger';
 
 export interface BtnProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> {
   kind?: BtnKind | readonly BtnKind[];
-  /** Roles allowed to press it. Admin always passes. */
+  /** Roles allowed to press it. Admin and Lukasz (all access, 2026-10-20) always pass. */
   qui?: readonly Role[];
   /** `false` disables the button and gives `raison` as the reason. */
   actif?: boolean;
@@ -64,7 +65,8 @@ function useEtat({ qui, actif, raison, disabled }: Etat): { inactif: boolean; po
   // enabled through that window let anyone press a restricted button on first paint, so a
   // button with a `qui` list starts disabled and is released once the role is known.
   if (restreint && !role) return { inactif: true, pourquoi: '', reserve: false };
-  if (restreint && role && !qui!.includes(role) && !estAdmin(role)) {
+  // peutAgir: the step's own actors, plus Admin and the owner (Lukasz, "all access").
+  if (restreint && role && !peutAgir(qui, role)) {
     return { inactif: true, pourquoi: 'Réservé à : ' + qui!.join(' ou '), reserve: true };
   }
   if (actif === false) return { inactif: true, pourquoi: raison ?? '', reserve: false };

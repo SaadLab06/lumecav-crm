@@ -1,0 +1,170 @@
+BEGIN
+SET
+SELECT 1
+DO
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Lukasz a le niveau d'Admin sur chaque écran
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Scan (M) : modifier
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Journal : Lukasz · écran M rien>modifier, Lukasz · écran S voir>modifier
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Lukasz peut écrire sur J (étiquettes)
+NOTICE:  OK S-1448 (batch 143) porte Solero Cream
+NOTICE:  OK chaque sachet porte le nom de sa ligne
+NOTICE:  OK avant : Réception 144 sous Solero Cream, 1000 g
+NOTICE:  OK Lukasz renomme le batch 144 déjà imprimé
+NOTICE:  OK 144 : réimpression armée (étiquettes sous l'ancien nom)
+NOTICE:  OK 144 : les 4 sachets suivent
+NOTICE:  OK 144 : la Réception passe sous le nouveau nom
+         retour          
+-------------------------
+ Retour : ligne corriger
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Retour : 144 revient à Solero Cream, réimpression désarmée
+NOTICE:  OK Retour : les sachets reviennent
+NOTICE:  OK Retour : la Réception revient sous Solero Cream
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Lukasz renomme le batch 143 en Small Solero Cream
+NOTICE:  OK S-1448 suit
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK 143 : Réception sous Small Solero Cream, 250 g
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Lukasz réimprime les étiquettes du 143 (col 75)
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK tâche Recoller pour LUMECAV
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Lukasz réimprime un sachet
+NOTICE:  OK TK/I/S (pas encore contrôlé) : Small Teriyaki Sauce
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+INSERT 0 1
+NOTICE:  OK nom vide refusé
+NOTICE:  OK le Batch reste figé en réception
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK nouveau produit au nom validé : refusé, corrigé depuis la fiche
+ verifier 
+----------
+ 
+(1 row)
+
+                        resultat                         
+---------------------------------------------------------
+ Répétition 0751 : toutes les vérifications OK, ROLLBACK
+(1 row)
+
+NOTICE:  OK Gauthier (sans C) refusé
+ROLLBACK

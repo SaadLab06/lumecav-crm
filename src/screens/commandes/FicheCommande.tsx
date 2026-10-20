@@ -1313,9 +1313,9 @@ function TableLignesRecap({
   onPasRecu: (l: Ligne) => void;
 }) {
   const corrOk = (statut === 'Payé' || statut === 'Expédié') && !ro;
-  // 0748: a line with no Réf. CBDOO can still be named while the order is being received;
-  // 0750: a new product too, not only a "non" line with no earlier purchase found.
-  const nommable = (l: Ligne) => corrOk || (statut === 'Réception en cours' && !ro && !l.ref_cbdoo);
+  // 0748 to 0751: while the order is being received, every line's Réf. CBDOO can be given
+  // or corrected (its bags follow; labels already printed are reprinted with it).
+  const nommable = corrOk || (statut === 'Réception en cours' && !ro);
   const recap = statut === 'Réception en cours' || statut === 'Clôturée';
 
   return (
@@ -1361,7 +1361,7 @@ function TableLignesRecap({
               )}
             </td>
             <td>
-              {nommable(l) ? (
+              {nommable ? (
                 <Texte
                   // A new product's name is optional here: Gauthier still proposes one.
                   next={!l.ref_cbdoo && l.nouveau !== 'oui'}

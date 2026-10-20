@@ -55,6 +55,13 @@ export const SEUIL_RETARD = 2;
  */
 const ACTEUR_TOTAL = 'Admin';
 
+/**
+ * Lukasz, 2026-10-20: "I must have all access" (he could not print LUMECAV's labels). He may
+ * act on every step like Admin; his own steps still decide where an order opens and whether
+ * there is something for him (`estSonEtape`).
+ */
+const ACTEUR_PROPRIETAIRE = 'Lukasz';
+
 /** The non human actor of "Clôturée", as the step's own `qui2` and the Journal name it. */
 const ACTEUR_AUTOMATIQUE = 'Automatique';
 
@@ -1047,10 +1054,15 @@ export function prerequisU(x: Etape, ctx: ContexteParcours): boolean {
 }
 
 /** Is this step the connected person's? The step's own `qui2`, never a screen permission. */
-export function peutAgir(qui2: readonly string[] | null | undefined, role: string | null | undefined): boolean {
+export function estSonEtape(qui2: readonly string[] | null | undefined, role: string | null | undefined): boolean {
   if (!role) return false;
   if (role === ACTEUR_TOTAL) return true;
   return (qui2 ?? []).includes(role);
+}
+
+/** May the connected person act on this step: their own, or any step for the owner. */
+export function peutAgir(qui2: readonly string[] | null | undefined, role: string | null | undefined): boolean {
+  return role === ACTEUR_PROPRIETAIRE || estSonEtape(qui2, role);
 }
 
 /**
@@ -1064,7 +1076,7 @@ export function peutAgir(qui2: readonly string[] | null | undefined, role: strin
 export function indexU(etapes: readonly Etape[], role: string | null | undefined): number {
   const sec = (x: Etape) => x.kind === 'facture' && !x.retard;
 
-  let i = etapes.findIndex((x) => x.dispo && !sec(x) && peutAgir(x.qui2, role));
+  let i = etapes.findIndex((x) => x.dispo && !sec(x) && estSonEtape(x.qui2, role));
   if (i < 0) i = etapes.findIndex((x) => x.dispo && !sec(x));
   if (i < 0) i = etapes.findIndex((x) => x.dispo);
   if (i < 0) i = etapes.findIndex((x) => !x.fait);
@@ -1515,7 +1527,7 @@ export function suiteEtapes(
   statut: string,
 ): Suite {
   const annulee = statut === STATUT_ANNULEE;
-  const aMoi = (x: EtapeSuite) => !x.externe && peutAgir(x.qui2, role);
+  const aMoi = (x: EtapeSuite) => !x.externe && estSonEtape(x.qui2, role);
   const secondaire = (x: EtapeSuite) => x.kind === 'facture' && !x.retard;
   const ouverte = (x: EtapeSuite) => !x.fait && !x.sautee;
   const versProchaine = (x: EtapeSuite): ProchaineEtape => ({
