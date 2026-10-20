@@ -455,3 +455,22 @@ describe('dateDuJour (src/hooks/horloge.ts)', () => {
     }
   });
 });
+
+describe('interpreterPiece, shipping lines (Lukasz, 2026-10-20)', () => {
+  it('never turns a shipping or delivery fee into an order line', () => {
+    const r = interpreterPiece('devis', 'devis.pdf', {
+      fournisseurLu: 'Global Trust Agriculture SA',
+      montant: 4635,
+      lignes: [
+        { ref: '[SC/I] Solero Cream - Dried biomass', q: 1, p: 2.1 },
+        { ref: '[Shipping] Shipping', q: 0, p: 0 },
+        { ref: 'Frais de port', q: 1, p: 25 },
+        { ref: 'Livraison express', q: 1, p: 15 },
+        { ref: '[BAG/TK] Branded Bag', q: 0, p: 0 },
+        { ref: 'Sport Haze', q: 1, p: 3 },
+      ],
+    });
+    if (r.illisible) throw new Error('lecture illisible');
+    expect((r.lu.lignes ?? []).map((l) => l.ref)).toEqual(['[SC/I] Solero Cream - Dried biomass', '[BAG/TK] Branded Bag', 'Sport Haze']);
+  });
+});

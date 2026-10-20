@@ -172,6 +172,14 @@ function dateLue(x: string | undefined): string | undefined {
 }
 
 /**
+ * A shipping or delivery fee, not a product (Lukasz, 2026-10-20: "it should never take
+ * shipping as new product"). Matched on the Réf. Fournisseur as read: "[Shipping] Shipping",
+ * "Frais de port", "Livraison", "Delivery", "Versand"... The fee stays in the order's amount.
+ */
+export const LIGNE_FRAIS_DE_PORT =
+  /\b(shipping|delivery|livraison|transport|frais (de port|d'envoi|d'exp[ée]dition)|port|porto|versand|fracht|envoi)\b/i;
+
+/**
  * n8n's quote or invoice answer to the `FichierSimule` shape the screens already use.
  * Unreadable when n8n says `erreur`, or when nothing useful came back (no supplier, no
  * amount and no line).
@@ -183,6 +191,7 @@ export function interpreterPiece(type: 'devis' | 'facture', nom: string, brut: u
     .map((l) => l as Record<string, unknown>)
     .map((l) => ({ ref: texte(l.ref) ?? '', q: nombre(l.q), p: nombre(l.p) }))
     .filter((l) => l.ref || l.q !== undefined || l.p !== undefined)
+    .filter((l) => !LIGNE_FRAIS_DE_PORT.test(l.ref))
     .map((l) => ({ ref: l.ref, q: l.q ?? 0, p: l.p ?? 0 }));
   const fournisseurLu = texte(r.fournisseurLu);
   const montant = nombre(r.montant);

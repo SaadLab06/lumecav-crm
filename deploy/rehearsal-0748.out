@@ -1,0 +1,105 @@
+BEGIN
+SET
+SELECT 1
+CREATE FUNCTION
+COMMENT
+CREATE FUNCTION
+REVOKE
+REVOKE
+GRANT
+GRANT
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+UPDATE 1
+CREATE FUNCTION
+CREATE FUNCTION
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+             ?column?              | ?column? 
+-----------------------------------+----------
+ mouvements ajoutés par le nommage |        0
+(1 row)
+
+                        resultat                         
+---------------------------------------------------------
+ Répétition 0748 : toutes les vérifications OK, ROLLBACK
+(1 row)
+
+ROLLBACK
+NOTICE:  OK CMD-2026-001 : fournisseur et IBAN OK dans les comparaisons enregistrées
+NOTICE:  OK les prix figés ne bougent pas
+NOTICE:  OK le calcul donne OK aussi
+NOTICE:  OK IBAN : espaces et casse ignorés
+NOTICE:  OK IBAN : un chiffre différent reste un écart
+NOTICE:  OK même code fournisseur, texte réécrit : même produit
+NOTICE:  OK SC/I et SC/I/S restent deux produits
+NOTICE:  OK sans code : texte normalisé
+NOTICE:  OK ligne Nouveau produit = oui : refusé en réception
+NOTICE:  OK batch : toujours refusé en réception
+NOTICE:  OK Solero (non, sans Réf. CBDOO) : nommable en réception
+NOTICE:  OK la Réf. CBDOO est écrite
+NOTICE:  OK une fois nommée, plus modifiable en réception

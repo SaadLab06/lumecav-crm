@@ -342,9 +342,14 @@ export function BlocLignes({ cmdId }: { cmdId: string }) {
           lignes={lignes}
           statut={c.statut}
           ro={ro}
-          onCorriger={(l, champ, valeur) =>
-            void corrigerLigneBatch.mutateAsync({ ligneId: l.id, cmdId: c.id, champ, valeur })
-          }
+          onCorriger={(l, champ, valeur) => {
+            // A blur with nothing changed writes nothing (an empty Réf. CBDOO would lock the line).
+            const v = valeur.trim();
+            if (v === (l[champ] ?? '') || (!v && !l[champ])) return;
+            void corrigerLigneBatch
+              .mutateAsync({ ligneId: l.id, cmdId: c.id, champ, valeur: v })
+              .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Impossible'));
+          }}
           onPasRecu={(l) =>
             void pasRecu
               .mutateAsync({ ligneId: l.id })
@@ -1308,6 +1313,9 @@ function TableLignesRecap({
   onPasRecu: (l: Ligne) => void;
 }) {
   const corrOk = (statut === 'Payé' || statut === 'Expédié') && !ro;
+  // 0748: a line set to "non" with no earlier purchase found has no Réf. CBDOO; it can still
+  // be named while the order is being received.
+  const nommable = (l: Ligne) => corrOk || (statut === 'Réception en cours' && !ro && !l.ref_cbdoo && l.nouveau === 'non');
   const recap = statut === 'Réception en cours' || statut === 'Clôturée';
 
   return (
@@ -1353,8 +1361,10 @@ function TableLignesRecap({
               )}
             </td>
             <td>
-              {corrOk ? (
+              {nommable(l) ? (
                 <Texte
+                  next={!l.ref_cbdoo}
+                  placeholder="Réf. CBDOO"
                   defaultValue={l.ref_cbdoo ?? ''}
                   onBlur={(e) => onCorriger(l, 'ref_cbdoo', e.target.value)}
                   style={{ maxWidth: 140 }}
