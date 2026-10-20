@@ -295,8 +295,8 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
                 ? ' · réimprimées avec la Réf. CBDOO, étiquettes à recoller'
                 : sansRef
                   ? ' · sans Réf. CBDOO, Batch mis de côté dans un carton'
-                  : // 0751: named or renamed after printing; "Imprimer" below prints the new name.
-                    ` · à réimprimer avec la Réf. CBDOO ${l.ref_cbdoo}`
+                  : // 0751, 0753: name or batch corrected after printing; "Imprimer" below prints it.
+                    ` · à réimprimer : ${l.ref_cbdoo} · Batch ${l.batch ?? ''}`
               : ''}
           </div>
           {!l.sachets_etiquetes ? (

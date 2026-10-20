@@ -1,0 +1,132 @@
+BEGIN
+SET
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+SELECT 1
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK lignes 143, 144, 145 trouvées
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK réception : Batch 145 -> 5001
+NOTICE:  OK 145 porte 5001
+NOTICE:  OK pas imprimée : rien à réimprimer
+         retour          
+-------------------------
+ Retour : ligne corriger
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Retour : 145 revient
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+                             titre                             
+---------------------------------------------------------------
+ Recoller les étiquettes WENEED - SOLERO CREAM · Batch 5000
+ Recoller les étiquettes WENEED - SOLERO CREAM SB · Batch 5000
+(2 rows)
+
+ verifier 
+----------
+ 
+(1 row)
+
+SELECT 1
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+                        resultat                         
+---------------------------------------------------------
+ Répétition 0753 : toutes les vérifications OK, ROLLBACK
+(1 row)
+
+ROLLBACK
+NOTICE:  OK Small Solero (143) -> 5000
+NOTICE:  OK Solero (144) -> 5000, même batch
+NOTICE:  OK les 5 sachets portent 5000
+NOTICE:  OK réimpression réarmée sur les deux lignes
+NOTICE:  OK anciennes tâches Recoller (Batch 143, 144) fermées
+NOTICE:  OK compteur passé à 5000 : prochaine proposition 5001
+NOTICE:  OK Lukasz réimprime 143 (col 75)
+NOTICE:  OK LUMECAV réimprime 144 (col 75)
+NOTICE:  OK deux tâches Recoller, Batch 5000
+NOTICE:  OK même batch : accepté
+NOTICE:  OK même batch : rien écrit
+NOTICE:  OK batch vide refusé
+NOTICE:  OK Gauthier (sans C) refusé

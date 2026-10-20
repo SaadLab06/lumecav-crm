@@ -148,7 +148,8 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
             <b>{l.batch ?? ''}</b>
           </KvLigne>
           <KvLigne k="Réf. CBDOO">
-            {nouveau ? <span className="tagnew">Nom à définir</span> : <b>{l.ref_cbdoo ?? ''}</b>}
+            {/* 0749: a new product may already have its name, given on the order. */}
+            {l.ref_cbdoo ? <b>{l.ref_cbdoo}</b> : nouveau ? <span className="tagnew">Nom à définir</span> : null}
           </KvLigne>
           <KvLigne k="Quantité commandée (kg)">{kgN(l.quantite_kg)}</KvLigne>
         </Kv>

@@ -1313,8 +1313,8 @@ function TableLignesRecap({
   onPasRecu: (l: Ligne) => void;
 }) {
   const corrOk = (statut === 'Payé' || statut === 'Expédié') && !ro;
-  // 0748 to 0751: while the order is being received, every line's Réf. CBDOO can be given
-  // or corrected (its bags follow; labels already printed are reprinted with it).
+  // 0748 to 0753: while the order is being received, every line's Réf. CBDOO and Batch can
+  // be given or corrected (its bags follow; labels already printed are reprinted with it).
   const nommable = corrOk || (statut === 'Réception en cours' && !ro);
   const recap = statut === 'Réception en cours' || statut === 'Clôturée';
 
@@ -1348,7 +1348,8 @@ function TableLignesRecap({
             <td>{l.type_produit}</td>
             <td>{l.nouveau}</td>
             <td>
-              {corrOk ? (
+              {/* 0753: the batch too, in reception (bags follow, printed labels are reprinted). */}
+              {nommable ? (
                 <Texte
                   defaultValue={l.batch ?? ''}
                   onBlur={(e) => onCorriger(l, 'batch', e.target.value)}
