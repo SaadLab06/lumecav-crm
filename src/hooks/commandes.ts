@@ -628,3 +628,15 @@ export function useModifierFournisseur() {
 export function useCommandesQueryClient() {
   return useQueryClient();
 }
+
+/**
+ * The Réf. CBDOO names offered on an order line (0749 noms_varietes): the varieties in stock,
+ * then the other varieties of cbdoo.fr. Changes only when the catalogue is reloaded.
+ */
+export function useNomsVarietes() {
+  return useQuery({
+    queryKey: ['noms-varietes'],
+    queryFn: () => rpc<{ nom: string; source: 'stock' | 'site' }[]>('noms_varietes'),
+    staleTime: 10 * 60_000,
+  });
+}

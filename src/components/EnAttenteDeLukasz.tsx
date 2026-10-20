@@ -1,3 +1,5 @@
+import { estAdmin, useSession } from '@/lib/session';
+
 /**
  * The six decisions Lukasz has not made yet. PLAN.md section 9.
  *
@@ -55,7 +57,11 @@ const ATTENTES: Record<CodeLukasz, Attente> = {
 };
 
 export function EnAttenteDeLukasz({ code }: { code: CodeLukasz }) {
+  const session = useSession();
   const a = ATTENTES[code];
+  // Lukasz, 2026-10-20, on LU-20 under the QC photo: "I don't think this message is normal".
+  // These panels are notes for whoever builds the CRM, not for the people using it: Admin only.
+  if (!estAdmin(session.data?.role)) return null;
   return (
     <div className="lu-attente">
       <div className="lh">

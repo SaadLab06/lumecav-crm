@@ -139,7 +139,8 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
   const impression = useImpression();
 
   const split = repartitionSachets(l.quantite_recue_kg, l.grammage_sachet);
-  const sansRef = l.nouveau === 'oui' && !l.ref_cbdoo;
+  // 0749: any line without a Réf. CBDOO, new or not (a "non" line can lack one too).
+  const sansRef = !l.ref_cbdoo;
   const occupe = imprimer.isPending || reimprimer.isPending || impression.enCours;
 
   /** Reads the line's bags back and prints their labels; no RPC. Called inside `tenir`. */

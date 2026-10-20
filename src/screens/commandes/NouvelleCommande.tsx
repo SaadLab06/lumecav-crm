@@ -524,7 +524,15 @@ function EtapeB3({
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', marginTop: 12 }}>
           <div />
           <div>
-            <Btn kind="big" qui={['Lukasz']} col={6} onClick={() => void valider()}>
+            <Btn
+              kind="big"
+              qui={['Lukasz']}
+              col={6}
+              // 0749: a product already sold (Nouveau produit = non) needs its Réf. CBDOO.
+              actif={lignes.every((l) => l.nouveau !== 'non' || Boolean(l.ref_cbdoo ?? (l.trouve as { ref_cbdoo?: string } | null)?.ref_cbdoo))}
+              raison="Remplir la Réf. CBDOO des lignes Nouveau produit = non"
+              onClick={() => void valider()}
+            >
               Valider
             </Btn>
           </div>

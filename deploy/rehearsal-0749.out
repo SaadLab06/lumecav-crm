@@ -1,0 +1,180 @@
+BEGIN
+SET
+CREATE TABLE
+COMMENT
+ALTER TABLE
+ALTER TABLE
+REVOKE
+GRANT
+DROP POLICY
+NOTICE:  policy "catalogue_site_select" for relation "public.catalogue_site" does not exist, skipping
+CREATE POLICY
+CREATE FUNCTION
+REVOKE
+GRANT
+CREATE FUNCTION
+GRANT
+UPDATE 1
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+REVOKE
+GRANT
+CREATE FUNCTION
+DELETE 0
+INSERT 0 481
+ produits | varietes 
+----------+----------
+      481 |      244
+(1 row)
+
+CREATE FUNCTION
+CREATE FUNCTION
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK catalogue chargé : 481 produits
+NOTICE:  OK WeNeed | SOLERO CREAM sur la variété Solero Cream
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK sans historique : Solero reconnu sur cbdoo.fr, Nouveau produit = non
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK avec historique sans nom (CMD-2026-001) : même code [SC/I], nom pris sur le site, dernier batch 144
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Teriyaki (absent du stock et du site) : nouveau produit
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK une variété en stock garde son nom du CRM (AK 47)
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK noms proposés à Lukasz : stock + site
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK un nom en stock et sur le site : une seule entrée, celle du stock
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK le catalogue se lit avec n'importe quel compte
+INSERT 0 1
+NOTICE:  OK prochain batch : 5000
+INSERT 0 4
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK paiement de la commande test
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+INSERT 0 1
+INSERT 0 1
+NOTICE:  OK non + nom tapé : gardé au paiement
+NOTICE:  OK non + reconnu : nom du site au paiement
+NOTICE:  OK nouveau produit nommé : gardé au paiement
+NOTICE:  OK nouveau produit sans nom : à proposer, comme avant
+NOTICE:  OK batches de la commande test : 5000,5001,5002,5003
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK Gauthier valide le nom déjà donné (ses propres sachets ne bloquent pas)
+NOTICE:  OK l'orthographe de Lukasz est gardée
+NOTICE:  OK Solero Small nommé en réception
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK étiquettes imprimées sans nom : réimpression armée
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+                        resultat                         
+---------------------------------------------------------
+ Répétition 0749 : toutes les vérifications OK, ROLLBACK
+(1 row)
+
+ROLLBACK
+NOTICE:  OK LUMECAV réimprime avec le nom
+NOTICE:  OK les sachets portent le nom
+NOTICE:  OK tâche Recoller pour LUMECAV

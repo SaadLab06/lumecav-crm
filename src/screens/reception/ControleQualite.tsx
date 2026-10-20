@@ -83,7 +83,7 @@ function IndexAControler({
 
 function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
   const navigate = useNavigate();
-  const { peutModifier } = useAcces();
+  const { peutModifier, peutVoir } = useAcces();
   const { data, isPending } = useLigneControle(ligneId);
   const hCommentaire = useHCommentaire();
   const [commentaireDraft, setCommentaireDraft] = useState<string | null>(null);
@@ -128,6 +128,16 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
       {/* Wave 11: once the verdict closes the person's last step on this order, say so and
           name who takes over (Lukasz for a Litige). Screen U shows its own copy. */}
       {!embedded ? <SuiteEtapes id={l.cmd_id} /> : null}
+
+      {/* Lukasz, 2026-10-20: "it should propose a button to go to label printing, always click
+          on a button to go to the next step". Once the line is ready, straight to its labels. */}
+      {!embedded && l.pret_a_produire === 'Prêt à produire' && !l.etiquettes_imprimees && peutVoir('J') ? (
+        <Actions>
+          <Btn col={50} qui={['LUMECAV']} onClick={() => navigate(`/etiquettes/${l.id}`)}>
+            Imprimer les étiquettes
+          </Btn>
+        </Actions>
+      ) : null}
 
       <Block ro>
         <Kv>
