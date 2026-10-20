@@ -180,6 +180,16 @@ export const LIGNE_FRAIS_DE_PORT =
   /\b(shipping|delivery|livraison|transport|frais (de port|d'envoi|d'exp[ée]dition)|port|porto|versand|fracht|envoi)\b/i;
 
 /**
+ * The Réf. Fournisseur up to its first " - " (Lukasz, 2026-10-20: "name of supplier should
+ * only take first info, no need of dried biomass etc"): "[TK/I/S] Teriyaki Sauce Small -
+ * Dried biomass from registered genetic Carmagnola - Dutch Punch" gives "[TK/I/S] Teriyaki
+ * Sauce Small". Any dash between spaces (\p{Pd}). Mirrored by 0750 for stored lines.
+ */
+export function refCourte(ref: string): string {
+  return ref.split(/\s+\p{Pd}\s+/u)[0]?.trim() || ref;
+}
+
+/**
  * n8n's quote or invoice answer to the `FichierSimule` shape the screens already use.
  * Unreadable when n8n says `erreur`, or when nothing useful came back (no supplier, no
  * amount and no line).
@@ -192,7 +202,7 @@ export function interpreterPiece(type: 'devis' | 'facture', nom: string, brut: u
     .map((l) => ({ ref: texte(l.ref) ?? '', q: nombre(l.q), p: nombre(l.p) }))
     .filter((l) => l.ref || l.q !== undefined || l.p !== undefined)
     .filter((l) => !LIGNE_FRAIS_DE_PORT.test(l.ref))
-    .map((l) => ({ ref: l.ref, q: l.q ?? 0, p: l.p ?? 0 }));
+    .map((l) => ({ ref: refCourte(l.ref), q: l.q ?? 0, p: l.p ?? 0 }));
   const fournisseurLu = texte(r.fournisseurLu);
   const montant = nombre(r.montant);
   if (!fournisseurLu && montant === undefined && lignes.length === 0) return { illisible: true };

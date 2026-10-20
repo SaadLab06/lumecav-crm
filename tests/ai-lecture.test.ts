@@ -471,6 +471,27 @@ describe('interpreterPiece, shipping lines (Lukasz, 2026-10-20)', () => {
       ],
     });
     if (r.illisible) throw new Error('lecture illisible');
-    expect((r.lu.lignes ?? []).map((l) => l.ref)).toEqual(['[SC/I] Solero Cream - Dried biomass', '[BAG/TK] Branded Bag', 'Sport Haze']);
+    expect((r.lu.lignes ?? []).map((l) => l.ref)).toEqual(['[SC/I] Solero Cream', '[BAG/TK] Branded Bag', 'Sport Haze']);
+  });
+});
+
+describe('interpreterPiece, short Réf. Fournisseur (Lukasz, 2026-10-20)', () => {
+  it('keeps the supplier description up to its first " - "', () => {
+    const r = interpreterPiece('facture', 'f.pdf', {
+      fournisseurLu: 'X',
+      lignes: [
+        { ref: '[TK/I/S] Teriyaki Sauce Small - Dried biomass from registered genetic Carmagnola - Dutch Punch', q: 0.25, p: 0.8 },
+        { ref: '[SC/I] Solero Cream – Dried biomass', q: 1, p: 2.1 },
+        { ref: 'Gelato-41 Indoor', q: 1, p: 3 },
+        { ref: ' - Sans nom', q: 1, p: 3 },
+      ],
+    });
+    if (r.illisible) throw new Error('lecture illisible');
+    expect((r.lu.lignes ?? []).map((l) => l.ref)).toEqual([
+      '[TK/I/S] Teriyaki Sauce Small',
+      '[SC/I] Solero Cream',
+      'Gelato-41 Indoor',
+      '- Sans nom',
+    ]);
   });
 });

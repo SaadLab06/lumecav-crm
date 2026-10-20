@@ -1,0 +1,102 @@
+BEGIN
+SET
+SELECT 4
+                  id                  |    cmd_id    |                                           ref_fournisseur                                           | nouveau |  ref_cbdoo   | batch 
+--------------------------------------+--------------+-----------------------------------------------------------------------------------------------------+---------+--------------+-------
+ a18ef578-432d-454e-9bf0-671fc76b27e7 | CMD-2026-001 | [SC/I/S] Solero Cream Small - Dried biomass from registered genetic Carmagnola – Solero Cream Small | non     | Solero Cream | 143
+ fa605b38-e6b0-4f79-b851-9354efaf88c7 | CMD-2026-001 | [SC/I] Solero Cream - Dried biomass from registered genetic Carmagnola – Solero Cream               | non     | Solero Cream | 144
+ a5751685-3389-48dc-aa59-ddd0530fcd2f | CMD-2026-001 | [TK/I/S] Teriyaki Sauce Small - Dried biomass from registered genetic Carmagnola - Dutch Punch      | oui     |              | 145
+ 56599a2e-fbc8-4081-a165-b4406db65594 | CMD-2026-001 | [TK/I] Teriyaki Sauce - Dried biomass from registered genetic Carmagnola - Dutch Punch              | oui     |              | 146
+(4 rows)
+
+DO
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+    cmd_id    |                                                avant                                                |             apres             
+--------------+-----------------------------------------------------------------------------------------------------+-------------------------------
+ CMD-2026-001 | [SC/I] Solero Cream - Dried biomass from registered genetic Carmagnola – Solero Cream               | [SC/I] Solero Cream
+ CMD-2026-001 | [SC/I/S] Solero Cream Small - Dried biomass from registered genetic Carmagnola – Solero Cream Small | [SC/I/S] Solero Cream Small
+ CMD-2026-001 | [TK/I] Teriyaki Sauce - Dried biomass from registered genetic Carmagnola - Dutch Punch              | [TK/I] Teriyaki Sauce
+ CMD-2026-001 | [TK/I/S] Teriyaki Sauce Small - Dried biomass from registered genetic Carmagnola - Dutch Punch      | [TK/I/S] Teriyaki Sauce Small
+(4 rows)
+
+ verifier 
+----------
+ 
+(1 row)
+
+NOTICE:  OK TK/I/S : [TK/I/S] Teriyaki Sauce Small
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+SELECT 1
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+ verifier 
+----------
+ 
+(1 row)
+
+                        resultat                         
+---------------------------------------------------------
+ Répétition 0750 : toutes les vérifications OK, ROLLBACK
+(1 row)
+
+ROLLBACK
+NOTICE:  OK SC/I : [SC/I] Solero Cream
+NOTICE:  OK plus aucune Réf. Fournisseur avec " - "
+NOTICE:  OK code fournisseur (app.ref_cle) inchangé sur chaque ligne
+NOTICE:  OK une ligne de Journal par Réf. raccourcie : 4
+NOTICE:  OK un nouveau produit sans nom en réception : [TK/I/S] Teriyaki Sauce Small
+NOTICE:  OK Lukasz nomme le nouveau produit en réception
+NOTICE:  OK Réf. CBDOO écrite
+NOTICE:  OK étiquettes déjà imprimées : réimpression armée
+NOTICE:  OK une fois nommé, la réception ne le renomme plus
+NOTICE:  OK le Batch reste figé en réception
+NOTICE:  OK la fiche garde son parcours : Nom validé accepte le nom donné

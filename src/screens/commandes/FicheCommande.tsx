@@ -1313,9 +1313,9 @@ function TableLignesRecap({
   onPasRecu: (l: Ligne) => void;
 }) {
   const corrOk = (statut === 'Payé' || statut === 'Expédié') && !ro;
-  // 0748: a line set to "non" with no earlier purchase found has no Réf. CBDOO; it can still
-  // be named while the order is being received.
-  const nommable = (l: Ligne) => corrOk || (statut === 'Réception en cours' && !ro && !l.ref_cbdoo && l.nouveau === 'non');
+  // 0748: a line with no Réf. CBDOO can still be named while the order is being received;
+  // 0750: a new product too, not only a "non" line with no earlier purchase found.
+  const nommable = (l: Ligne) => corrOk || (statut === 'Réception en cours' && !ro && !l.ref_cbdoo);
   const recap = statut === 'Réception en cours' || statut === 'Clôturée';
 
   return (
@@ -1363,8 +1363,9 @@ function TableLignesRecap({
             <td>
               {nommable(l) ? (
                 <Texte
-                  next={!l.ref_cbdoo}
-                  placeholder="Réf. CBDOO"
+                  // A new product's name is optional here: Gauthier still proposes one.
+                  next={!l.ref_cbdoo && l.nouveau !== 'oui'}
+                  placeholder={l.nouveau === 'oui' ? 'Nom à proposer' : 'Réf. CBDOO'}
                   defaultValue={l.ref_cbdoo ?? ''}
                   onBlur={(e) => onCorriger(l, 'ref_cbdoo', e.target.value)}
                   style={{ maxWidth: 140 }}
