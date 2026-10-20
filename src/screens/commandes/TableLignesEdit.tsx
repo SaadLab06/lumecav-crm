@@ -19,7 +19,7 @@ export function TableLignesEdit({
   onSupprimer?: (ligne: Ligne) => void;
 }) {
   return (
-    <table className="t" style={{ marginTop: 10 }}>
+    <table className="t lignes" style={{ marginTop: 10 }}>
       <thead>
         <tr>
           <th>Réf. Fournisseur</th>
@@ -37,7 +37,7 @@ export function TableLignesEdit({
           const trouve = l.trouve as { batch?: string; ref_cbdoo?: string } | null;
           return (
             <tr key={l.id}>
-              <td>
+              <td className="ref">
                 <Texte
                   defaultValue={l.ref_fournisseur}
                   onBlur={(e) => onChamp(l, { ref_fournisseur: e.target.value })}
@@ -81,7 +81,7 @@ export function TableLignesEdit({
                   <option value="non">non</option>
                 </select>
               </td>
-              <td className="small">
+              <td className="small trouve">
                 {trouve?.ref_cbdoo ? (
                   <>
                     Réf. CBDOO <b>{trouve.ref_cbdoo}</b>, dernier Batch <b>{trouve.batch}</b>

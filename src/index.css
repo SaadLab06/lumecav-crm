@@ -161,6 +161,16 @@ table.t td { padding: 6px 8px; border-bottom: 1px solid #edf0ea; vertical-align:
 table.t tr.orange td { background: var(--orange-bg) }
 table.t tr.vert td { background: var(--ok-bg) }
 table.t input, table.t select { font-size: 12.5px; padding: 3px 6px; max-width: 130px }
+/* Addition (Lukasz, 2026-10-20, "can u adapt this to screen size?"): the editable order line
+   table (B3, and C while Devis reçu) takes the whole screen width instead of the 1180 px
+   column, and Réf. Fournisseur takes what the other columns leave, so a long supplier
+   reference reads in full. The other columns shrink to their header; Trouvé stays on one
+   line instead of wrapping word by word. The 180 px floor keeps the field usable on a small
+   screen, where the table scrolls sideways as before. */
+#screen:has(table.lignes) { max-width: none }
+table.t.lignes td.ref { width: 100% }
+table.t.lignes td.ref input { width: 100%; max-width: none; min-width: 180px }
+table.t.lignes td.trouve { white-space: nowrap }
 .pill { display: inline-block; background: var(--pill); border-radius: 999px; padding: 1px 8px; font-size: 11.5px; font-weight: 600 }
 .pill.st { background: #e4ecf6; color: var(--lukasz) }
 .badge { display: inline-block; background: var(--orange-bg); color: var(--orange); border: 1px solid var(--orange); border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 700; margin-right: 4px }
