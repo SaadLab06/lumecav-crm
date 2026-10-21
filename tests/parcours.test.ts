@@ -993,3 +993,36 @@ describe('prochaineEtape', () => {
     expect(lire('src/screens/transverse/Parcours.tsx')).toMatch(/<AvanceAuto /);
   });
 });
+
+/* =========================================================================
+ * A Réf. Fournisseur that holds its own supplier code in brackets (0750)
+ * ====================================================================== */
+
+describe('fiche steps of a line named "[TK/I] Teriyaki Sauce"', () => {
+  // Gauthier, 2026-10-21: "j'ai bien un truc à faire, mettre le lien de la fiche wordpress,
+  // pourtant le récapitulatif en haut me dit que j'ai rien à faire".
+  const scene = (statut: string) =>
+    faire(
+      commande({ statut: 'Réception en cours', date_paiement: '2026-09-05' }),
+      [ligne({ id: 'l-tk', ref_fournisseur: '[TK/I] Teriyaki Sauce', nouveau: 'oui', presence: 'présent', analyse: 'Manquante', pret_a_produire: 'Prêt à produire', controle_le: '2026-09-11' })],
+      [reception()],
+      { 'l-tk': fiche({ ligne_id: 'l-tk', statut } as Partial<FicheRow>) },
+    );
+
+  it('"Fiche rédigée" is yellow for Gauthier once the name is validated', () => {
+    const sv = scene('Nom validé');
+    const x = sv.etapes.find((e) => e.etape === '[[TK/I] Teriyaki Sauce] Fiche rédigée');
+    expect(x?.dispo).toBe(true);
+    expect(sv.etapes[indexU(sv.etapes, 'Gauthier')]).toBe(x);
+  });
+
+  it('"Nom validé" is yellow before that', () => {
+    const sv = scene('Caractéristiques remplies');
+    expect(sv.etapes.find((e) => e.etape === '[[TK/I] Teriyaki Sauce] Nom validé')?.dispo).toBe(true);
+  });
+
+  it('the step ribbon groups it under its code, without a stray bracket', () => {
+    const src = readFileSync(new URL('../src/screens/transverse/Parcours.tsx', import.meta.url), 'utf8');
+    expect(src).toContain(String.raw`/^\[\[?([^\]]*)\]/`);
+  });
+});

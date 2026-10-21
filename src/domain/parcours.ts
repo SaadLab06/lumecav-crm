@@ -899,7 +899,10 @@ export function dispoDe(x: Etape, ctx: ContexteParcours): boolean {
       return !!l && l.pret_a_produire === 'Prêt à produire' && !l.sachets_etiquetes;
     case 'fiche': {
       if (!f) return false;
-      const e = x.etape.replace(/^\[[^\]]*\] /, '');
+      // The title is '[' + Réf. Fournisseur + '] ' + status, and since 0750 the reference may
+      // hold brackets itself ("[TK/I] Teriyaki Sauce"): cut that exact prefix, never up to the
+      // first "]", or no sheet step of such a line is ever yellow (Gauthier, 2026-10-21).
+      const e = l ? x.etape.slice(('[' + l.ref_fournisseur + '] ').length) : x.etape;
       if (e === 'Nom validé') return f.statut === 'Caractéristiques remplies';
       if (e === 'Fiche rédigée') return f.statut === 'Nom validé';
       if (e === 'Photos OK') return f.statut === 'Fiche rédigée';

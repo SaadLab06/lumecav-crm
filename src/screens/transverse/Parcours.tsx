@@ -32,9 +32,10 @@ function fmtDate(iso: string | null | undefined): string {
   return `${d}/${m}/${y}`;
 }
 
-/** The bracketed supplier reference a line's step title opens with, or ''. */
+/** The bracketed supplier reference a line's step title opens with, or ''. A reference that
+ *  holds its own code ("[[TK/I] Teriyaki Sauce] ...", 0750) gives the code, "TK/I". */
 function refDansTitre(etape: string): string {
-  const m = etape.match(/^\[([^\]]*)\]/);
+  const m = etape.match(/^\[\[?([^\]]*)\]/);
   return m && m[1] ? m[1] : '';
 }
 
