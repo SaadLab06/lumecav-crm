@@ -1085,6 +1085,30 @@ export function indexU(etapes: readonly Etape[], role: string | null | undefined
 }
 
 /**
+ * Where U goes once the step on screen is done. Spec: after the quality control "le Parcours
+ * passe à l'étape suivante du produit (Étiquettes, ou Litige tranché), puis au produit
+ * suivant", after the labels "au produit suivant, ou à la fin". Lukasz, 2026-10-21: "I
+ * clicked here and nothing happen for next step".
+ *
+ * The step right after it when it is yellow and the person may act on it (the product's next
+ * step; Lukasz passes every actor list, so after LUMECAV's control he gets its labels). Else
+ * their next yellow step after `i`, else their first one before it, else -1: the same steps
+ * as `indexU`'s first pass (their own, "Facture reçue" left out until late).
+ */
+export function prochaineEtape(
+  etapes: readonly Pick<EtapeRedigee, 'dispo' | 'kind' | 'retard' | 'qui2'>[],
+  i: number,
+  role: string | null | undefined,
+): number {
+  const ouverte = (x: (typeof etapes)[number]) => x.dispo && !(x.kind === 'facture' && !x.retard);
+  const juste = etapes[i + 1];
+  if (juste && ouverte(juste) && peutAgir(juste.qui2, role)) return i + 1;
+  const aMoi = (x: (typeof etapes)[number]) => ouverte(x) && estSonEtape(x.qui2, role);
+  const apres = etapes.findIndex((x, k) => k > i && aMoi(x));
+  return apres >= 0 ? apres : etapes.findIndex((x, k) => k < i && aMoi(x));
+}
+
+/**
  * Collapses a step's real actor list into the three coarse labels LUMECAV and Gauthier are
  * allowed to see. CBDOO is the company's own domain, so it stands for "someone here other
  * than LUMECAV". Port of `attenteDe(qui2)`.

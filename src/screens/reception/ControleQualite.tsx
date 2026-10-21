@@ -106,6 +106,18 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
     nom_propose_id: l.nom_propose_id,
   });
   const corrigeable = !l.pret_a_produire && peut;
+  // Lukasz, 2026-10-20: "it should propose a button to go to label printing, always click on
+  // a button to go to the next step". Once the line is ready, straight to its labels; at the
+  // top and again at the end, where the control finishes (2026-10-21: "I need to scroll top").
+  // Inside the Parcours, U moves to the labels step itself.
+  const versEtiquettes =
+    !embedded && l.pret_a_produire === 'Prêt à produire' && !l.etiquettes_imprimees && peutVoir('J') ? (
+      <Actions>
+        <Btn col={50} qui={['LUMECAV']} onClick={() => navigate(`/etiquettes/${l.id}`)}>
+          Imprimer les étiquettes
+        </Btn>
+      </Actions>
+    ) : null;
 
   return (
     <>
@@ -129,15 +141,7 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
           name who takes over (Lukasz for a Litige). Screen U shows its own copy. */}
       {!embedded ? <SuiteEtapes id={l.cmd_id} /> : null}
 
-      {/* Lukasz, 2026-10-20: "it should propose a button to go to label printing, always click
-          on a button to go to the next step". Once the line is ready, straight to its labels. */}
-      {!embedded && l.pret_a_produire === 'Prêt à produire' && !l.etiquettes_imprimees && peutVoir('J') ? (
-        <Actions>
-          <Btn col={50} qui={['LUMECAV']} onClick={() => navigate(`/etiquettes/${l.id}`)}>
-            Imprimer les étiquettes
-          </Btn>
-        </Actions>
-      ) : null}
+      {versEtiquettes}
 
       <Block ro>
         <Kv>
@@ -157,7 +161,7 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
 
       {/* Verdict */}
       {l.pret_a_produire ? (
-        <VerdictBlock l={l} navigate={navigate} />
+        <VerdictBlock l={l} navigate={navigate} embedded={!!embedded} />
       ) : null}
 
       {/* étape 1 : pesée */}
@@ -240,6 +244,8 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
       {nouveau && (et === 'O' || et === 6 || et === 'fin') && l.caracteristiques ? (
         <NomProposeBlock l={l} nom={data.nomPropose?.nom ?? null} embedded={!!embedded} et={et} navigate={navigate} />
       ) : null}
+
+      {versEtiquettes}
     </>
   );
 }
@@ -247,9 +253,11 @@ function PageLigne({ ligneId, embedded }: { ligneId: string } & ScreenProps) {
 function VerdictBlock({
   l,
   navigate,
+  embedded,
 }: {
   l: Ligne;
   navigate: ReturnType<typeof useNavigate>;
+  embedded: boolean;
 }) {
   const [editGram, setEditGram] = useState(false);
   const [gramInput, setGramInput] = useState(l.grammage_sachet ?? 250);
@@ -314,7 +322,9 @@ function VerdictBlock({
                 Modifier le Grammage sachet
               </Btn>
             )}
-            {!l.etiquettes_imprimees ? (
+            {/* Inside the Parcours this would leave it for screen J alone (Lukasz, 2026-10-21):
+                U goes to the line's labels step instead. */}
+            {!l.etiquettes_imprimees && !embedded ? (
               <Btn kind="sec" col={nouveau ? 69 : 50} qui={['LUMECAV']} onClick={() => navigate(`/etiquettes/${l.id}`)}>
                 Imprimer les étiquettes
               </Btn>

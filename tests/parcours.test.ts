@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   attenteDe,
@@ -7,6 +8,7 @@ import {
   indexU,
   peutAgir,
   prerequisU,
+  prochaineEtape,
   redige,
   suivi,
   suiviReception,
@@ -922,5 +924,72 @@ describe('suiviReception', () => {
     const sv = suiviReception(r, SANS_JOURNAL, AUJOURDHUI);
     const video = parEtape(sv, "Vidéo d'ouverture");
     expect(prerequisU(video, sv.ctx)).toBe(false);
+  });
+});
+
+/* =========================================================================
+ * prochaineEtape: where U goes once the step on screen is done
+ * ====================================================================== */
+
+describe('prochaineEtape', () => {
+  const e = (dispo: boolean, qui2: string[], kind?: Etape['kind'], retard?: boolean) => ({ dispo, qui2, kind, retard });
+  const etapes = [
+    e(true, ['LUMECAV']),
+    e(false, ['LUMECAV']),
+    e(true, ['Gauthier']),
+    e(true, ['Karol', 'Lukasz'], 'facture'),
+    e(true, ['LUMECAV']),
+  ];
+
+  it("goes to the person's next yellow step after the one on screen (Lukasz, 2026-10-21)", () => {
+    expect(prochaineEtape(etapes, 1, 'LUMECAV')).toBe(4);
+    expect(prochaineEtape(etapes, 1, 'Gauthier')).toBe(2);
+  });
+
+  it('wraps to their first yellow step before it, else -1', () => {
+    expect(prochaineEtape(etapes, 4, 'LUMECAV')).toBe(0);
+    expect(prochaineEtape(etapes, 1, 'Jay')).toBe(-1);
+  });
+
+  it('leaves Facture reçue out until it is late, like indexU', () => {
+    expect(prochaineEtape(etapes, 1, 'Karol')).toBe(-1);
+    const tard = etapes.map((x) => (x.kind === 'facture' ? { ...x, retard: true } : x));
+    expect(prochaineEtape(tard, 1, 'Karol')).toBe(3);
+  });
+
+  it("after a line's quality control, that line's labels (spec: Étiquettes, then the next product)", () => {
+    const sv = faire(
+      commande({ statut: 'Réception en cours', date_paiement: '2026-09-05' }),
+      [
+        ligne({
+          id: 'l-amnesia',
+          presence: 'présent',
+          analyse: 'Manquante',
+          pret_a_produire: 'Prêt à produire',
+          controle_le: '2026-09-11',
+          quantite_recue_kg: 10,
+          grammage_sachet: 500,
+        }),
+      ],
+      [reception()],
+    );
+    const qc = sv.etapes.findIndex((x) => x.kind === 'controle');
+    const etiquettes = sv.etapes.findIndex((x) => x.kind === 'etiquettes');
+    expect(qc).toBeGreaterThanOrEqual(0);
+    expect(prochaineEtape(sv.etapes, qc, 'LUMECAV')).toBe(etiquettes);
+    // Lukasz passes every actor list (0751): after LUMECAV's control, its labels too.
+    expect(prochaineEtape(sv.etapes, qc, 'Lukasz')).toBe(etiquettes);
+  });
+
+  it("takes the step right after first when the person may act on it, even if it is not theirs", () => {
+    expect(prochaineEtape(etapes, 1, 'Lukasz')).toBe(2);
+  });
+
+  it('embedded screens stay inside the Parcours instead of opening H or J alone', () => {
+    const lire = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    const noms = lire('src/screens/reception/NomsProposes.tsx');
+    expect(noms.match(/navigate\(`\/controle\//g)?.length).toBe(noms.match(/if \(!embedded\) navigate\(`\/controle\//g)?.length);
+    expect(lire('src/screens/reception/ControleQualite.tsx')).toMatch(/!l\.etiquettes_imprimees && !embedded \?/);
+    expect(lire('src/screens/transverse/Parcours.tsx')).toMatch(/<AvanceAuto /);
   });
 });

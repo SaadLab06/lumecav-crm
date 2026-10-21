@@ -111,7 +111,16 @@ export default function Etiquettes({ embedded }: ScreenProps) {
       ) : null}
       {lignes.length === 0 ? <Empty>Aucun batch Prêt à produire.</Empty> : null}
       {lignes.map((x) => (
-        <CarteEtiquette key={x.ligne.id} x={x} />
+        <CarteEtiquette
+          key={x.ligne.id}
+          x={x}
+          // Lukasz, 2026-10-21: "I clicked here and nothing happen for next step". Spec: once
+          // every bag is labelled "le Parcours passe alors au produit suivant, ou à la fin".
+          // Opened alone for one line, back into its order's Parcours, which lands on the
+          // person's next yellow step; embedded, U moves on by itself. Opened from a batch or
+          // a reception, its own back button stays the way out.
+          apresCollees={!embedded && ligneId && !retourL && !retourG ? () => navigate('/parcours/' + x.commande.id) : undefined}
+        />
       ))}
     </>
   );
@@ -130,7 +139,7 @@ function Etiquettes98x150({ sachets }: { sachets: readonly Sachet[] }) {
   );
 }
 
-function CarteEtiquette({ x }: { x: LigneEtiquette }) {
+function CarteEtiquette({ x, apresCollees }: { x: LigneEtiquette; apresCollees?: () => void }) {
   const { ligne: l, commande: c, sachets } = x;
   const imprimer = useJImprimer();
   const collees = useJEtiquettesCollees();
@@ -310,7 +319,7 @@ function CarteEtiquette({ x }: { x: LigneEtiquette }) {
                   col={l.nouveau === 'oui' ? 69 : 51}
                   qui={['LUMECAV']}
                   onClick={() =>
-                    void collees.mutateAsync({ ligneId: l.id }).then(() => toast('Étiquetage confirmé'))
+                    void collees.mutateAsync({ ligneId: l.id }).then(() => { toast('Étiquetage confirmé'); apresCollees?.(); })
                       .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Impossible'))
                   }
                 >

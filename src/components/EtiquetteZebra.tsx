@@ -58,7 +58,7 @@ export function EtiquetteZebra({ sachet, contenu }: EtiquetteZebraProps) {
             </text>
           ) : null}
           {d.batchBase !== null && c.batch ? (
-            <text x={DESSIN_L / 2} y={d.batchBase} textAnchor="middle" fontSize={d.tailleNom} {...texte}>
+            <text x={DESSIN_L / 2} y={d.batchBase} textAnchor="middle" fontSize={d.tailleBatch} {...texte}>
               {c.batch}
             </text>
           ) : null}

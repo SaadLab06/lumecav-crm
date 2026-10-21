@@ -70,7 +70,8 @@ export default function NomsProposes({ embedded }: ScreenProps) {
     if (!l) return;
     try {
       await choisir.mutateAsync({ ligneId: l.id, nomId });
-      navigate(`/controle/${l.id}`);
+      // Lukasz, 2026-10-21: inside the Parcours the control continues on the same page.
+      if (!embedded) navigate(`/controle/${l.id}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Choix impossible');
     }
@@ -83,7 +84,7 @@ export default function NomsProposes({ embedded }: ScreenProps) {
     }
     try {
       await proposer.mutateAsync({ ligneId: l.id, nom: autreInput });
-      navigate(`/controle/${l.id}`);
+      if (!embedded) navigate(`/controle/${l.id}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Proposition impossible');
     }

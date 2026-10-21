@@ -1,9 +1,11 @@
+import { useEffect, useRef } from 'react';
+import { useIsMutating } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Block, Btn, Dot, EcranNonVisible, Empty, Hdr, Pill, Row, SuiteEtapes, TitreEcran, Who, toast } from '@/components';
+import { Actions, Block, Btn, Dot, EcranNonVisible, Empty, Hdr, Pill, Row, SuiteEtapes, TitreEcran, Who, toast } from '@/components';
 import type { ScreenProps } from '@/components';
 import { useAcces } from '@/lib/acces';
 import { useSession } from '@/lib/session';
-import { indexPourTache, peutAgir, SEUIL_RETARD } from '@/domain/parcours';
+import { indexPourTache, peutAgir, prochaineEtape, SEUIL_RETARD } from '@/domain/parcours';
 import type { EtapeRedigee, KindEtape } from '@/domain/parcours';
 import { etapeParDefaut, useCorriger, useParcours, useParcoursListe } from '@/hooks/transverse';
 import { BoutonNouvelleReception } from '@/screens/reception/BoutonNouvelleReception';
@@ -159,6 +161,8 @@ export default function Parcours({ embedded }: ScreenProps) {
 
   const suivante = i < etapes.length - 1;
   const avancer = suivante && (x.fait || x.sautee);
+  // The person's next yellow step, where a finished step sends them (spec, see prochaineEtape).
+  const suite = prochaineEtape(etapes, i, role);
   const peutAgirIci = !x.externe && peutAgir(x.qui2, role);
   // Mockup line 2607: `x.kind==='litige' && !x.fait`, nothing wider. `litige` survives the
   // redaction so the test is the same for a step whose `kind` was stripped (wave 4 U3).
@@ -304,8 +308,37 @@ export default function Parcours({ embedded }: ScreenProps) {
           )}
         </>
       )}
+
+      {/* Lukasz, 2026-10-21: "when I finish this page there is no yellow button to move next
+          step". The arrow at the top turns yellow too, but the page ends down here. */}
+      {avancer ? (
+        <Actions>
+          <Btn onClick={() => versEtape(i + 1)}>Étape suivante</Btn>
+        </Actions>
+      ) : null}
+      <AvanceAuto cle={d.id + ' ' + x.etape} fait={x.fait} suite={suite} onAller={versEtape} />
     </>
   );
+}
+
+/**
+ * The step on screen just got done by a click on this screen (its own button, embedded): go
+ * to the person's next yellow step, as the spec's Parcours does. Armed only by a write made
+ * while this step was shown not done, so a step someone else finished (a stale cache
+ * refetched) never moves the screen; disarmed for good by a correction, so its Retour does
+ * not either.
+ */
+function AvanceAuto({ cle, fait, suite, onAller }: { cle: string; fait: boolean; suite: number; onAller: (k: number) => void }) {
+  const ecritures = useIsMutating();
+  const etat = useRef<{ cle: string; fait: boolean; arme: boolean; corrige: boolean } | null>(null);
+  useEffect(() => {
+    const p = etat.current && etat.current.cle === cle ? etat.current : null;
+    const corrige = !!p && (p.corrige || (p.fait && !fait));
+    const arme = !corrige && ((!!p && p.arme) || (ecritures > 0 && !fait));
+    etat.current = { cle, fait, arme, corrige };
+    if (p && arme && !p.fait && fait && suite >= 0) onAller(suite);
+  }, [cle, fait, suite, onAller, ecritures]);
+  return null;
 }
 
 /**

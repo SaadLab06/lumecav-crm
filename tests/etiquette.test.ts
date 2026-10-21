@@ -24,6 +24,7 @@ import {
   NOM_A_VENIR,
   PAGE_H,
   TAILLES,
+  TAILLE_BATCH_MAX,
   TAILLE_ID_MIN,
   codeEtiquette,
   contenuSachet,
@@ -88,16 +89,39 @@ describe('couper (generer.py couper)', () => {
   });
 });
 
-describe('dispositionZebra: the J0 label layout, exactly', () => {
+describe('dispositionZebra: the J0 label layout, the batch excepted', () => {
   it.each(GENERER)('$nom', (c) => {
     const d = dispositionZebra({ id: c.id, nom: c.nom, batch: c.batch, poidsG: c.poidsG });
     expect(d.tient).toBe(true);
     expect(d.tailleNom).toBe(c.taille);
     expect(d.nom.map((l) => l.texte)).toEqual(c.lignes);
-    expect(d.qr.module / MM).toBeCloseTo(c.moduleMm, 9);
     expect(d.tailleId).toBe(TAILLES.id);
-    if (c.batchBase === null) expect(d.batchBase).toBeNull();
-    else expect(d.batchBase).toBeCloseTo(c.batchBase, 3);
+    if (c.batchBase === null) {
+      // No batch: exactly the script's label.
+      expect(d.batchBase).toBeNull();
+      expect(d.qr.module / MM).toBeCloseTo(c.moduleMm, 9);
+    } else {
+      // Since 2026-10-21 the batch grows past the name's size, the QR taking a smaller module.
+      expect(d.tailleBatch).toBeGreaterThanOrEqual(d.tailleNom);
+      expect(d.batchBase).toBeGreaterThanOrEqual(c.batchBase - 1e-6);
+    }
+  });
+
+  it('prints the batch bigger than the name where the label has room (Lukasz, 2026-10-20)', () => {
+    const d = dispositionZebra({ id: 'NBJSTF', nom: 'WENEED - SOLERO CREAM', batch: '5000', poidsG: 250 });
+    expect(d.tient).toBe(true);
+    expect(d.tailleBatch).toBeGreaterThanOrEqual(1.5 * d.tailleNom);
+    expect(d.tailleBatch).toBeLessThanOrEqual(TAILLE_BATCH_MAX);
+  });
+
+  it('keeps the batch above the bottom row and clear of the QR', () => {
+    for (const c of GENERER.filter((x) => x.batch)) {
+      const d = dispositionZebra({ id: c.id, nom: c.nom, batch: c.batch, poidsG: c.poidsG });
+      const bas = (d.batchBase ?? 0) + 0.22 * d.tailleBatch;
+      expect(bas + 2 * MM).toBeLessThanOrEqual(d.rangBase - TAILLES.poids + 1e-6);
+      const droiteBatch = (DESSIN_L + largeurTexte(c.batch ?? '', d.tailleBatch)) / 2;
+      if (droiteBatch > d.qr.gauche - 4 * d.qr.module) expect(bas).toBeLessThanOrEqual(d.qr.haut - 4 * d.qr.module + 1e-6);
+    }
   });
 
   it('keeps the QR and its 4-module quiet zone inside the label, at least the margin from its edges', () => {

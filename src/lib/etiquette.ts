@@ -4,8 +4,9 @@
  * A port of `disposition_zebra()` and `couper()` in docs/etiquettes/generer.py, the script
  * that drew the J0 labels already stuck on the existing bags (S-0001 to S-1393), so a bag
  * the CRM labels looks like the one next to it in the box: the current CBDOO label without
- * the logo, the strain name as big as it fits on one or two lines, the batch under it at the
- * same size, the weight and the bag ID on the bottom row and the QR bottom right with its
+ * the logo, the strain name as big as it fits on one or two lines, the batch under it (since
+ * 2026-10-21 as large as the room under the name allows, never smaller than the name), the
+ * weight and the bag ID on the bottom row and the QR bottom right with its
  * 4-module quiet zone. Everything is in points (1/72 in), in the landscape design's own
  * coordinates, top-down: 150 x 98 mm, drawn a quarter turn inside the 98 x 150 mm page the
  * printer feeds (src/components/EtiquetteZebra.tsx does the turn).
@@ -43,6 +44,10 @@ export const MODULES_QR = [2.5 * MM, 2.25 * MM, 2.0 * MM, 1.75 * MM, 1.5 * MM] a
  * went from 16 to 24 and 22 (Lukasz, 2026-10-14, "bottom info bigger"); `poids` sets the
  * bottom row's height, so it stays at 26 and the name keeps its size. */
 export const TAILLES = { nom: 72, categorie: 13, id: 24, poids: 26, rang: 22 } as const;
+/** The batch's ceiling (Lukasz, 2026-10-20, "increase the size of batch"): it grows from the
+ * name's size into the room left under the name, never below it, so the name keeps the size
+ * the J0 labels gave it. docs/etiquettes/generer.py still prints the batch at the name's size. */
+export const TAILLE_BATCH_MAX = 110;
 /** The smallest the bag ID may get on the bottom row (a long special-bag ID). */
 export const TAILLE_ID_MIN = 8;
 
@@ -132,6 +137,8 @@ export interface DispositionZebra {
   tailleNom: number;
   categorieBase: number | null;
   batchBase: number | null;
+  /** The batch's font size: the name's, or larger where the label has room. */
+  tailleBatch: number;
   /** Top left corner of the QR's dark area (quiet zone outside it), side, module, in points. */
   qr: { gauche: number; haut: number; cote: number; module: number };
   /** Baseline of the bottom row. */
@@ -169,8 +176,8 @@ function tailleIdQuiTient(c: ContenuEtiquette, droite: number): number | null {
 
 /**
  * Every position on one label (generer.py `disposition_zebra`). The name as big as it fits
- * on one or two lines under a ceiling, the category, the batch at the name's size; then the
- * largest QR module whose quiet zone clears every text block it lines up with and whose
+ * on one or two lines under a ceiling, the category, the largest batch from TAILLE_BATCH_MAX
+ * down to the name's size; then the largest QR module whose quiet zone clears every text block it lines up with and whose
  * bottom row fits; else a lower ceiling.
  */
 export function dispositionZebra(c: ContenuEtiquette, modulesQr = 21): DispositionZebra {
@@ -203,42 +210,52 @@ export function dispositionZebra(c: ContenuEtiquette, modulesQr = 21): Dispositi
       y = categorieBase + 0.25 * TAILLES.categorie;
       blocs.push([y, (DESSIN_L + categorieL) / 2]);
     }
-    let batchBase: number | null = null;
-    if (batch) {
-      const batchL = largeurTexte(batch, t);
-      if (batchL > largeur) continue;
-      batchBase = y + 1.5 * MM + 0.75 * t;
-      y = batchBase + 0.22 * t;
-      blocs.push([y, (DESSIN_L + batchL) / 2]);
-    }
-    if (rangHaut < y + 2 * MM) continue;
+    // The batch from TAILLE_BATCH_MAX down to the name's size: the last try is the J0 layout.
+    const taillesBatch: number[] = [];
+    if (batch) for (let tb = TAILLE_BATCH_MAX; tb > t; tb -= 2) taillesBatch.push(tb);
+    taillesBatch.push(t);
 
-    for (const module of MODULES_QR) {
-      const cote = modulesQr * module;
-      const zone = 4 * module;
-      const retrait = Math.max(zone, MARGE);
-      const qrHaut = DESSIN_H - retrait - cote;
-      const zoneGauche = DESSIN_L - retrait - cote - zone;
-      const dessus = Math.max(...blocs.filter(([, droiteBloc]) => droiteBloc > zoneGauche).map(([bas]) => bas));
-      const qrGauche = DESSIN_L - retrait - cote;
-      const droite = qrGauche - zone - 2 * MM;
-      const tailleId = tailleIdQuiTient(c, droite);
-      const disposition: DispositionZebra = {
-        nom,
-        tailleNom: t,
-        categorieBase,
-        batchBase,
-        qr: { gauche: qrGauche, haut: qrHaut, cote, module },
-        rangBase,
-        tailleId: tailleId ?? TAILLE_ID_MIN,
-        droite,
-        rangX: MARGE + (poidsL ? poidsL + 3 * MM : 0),
-        tient: true,
-      };
-      dernier = { ...disposition, tient: false };
-      // A smaller QR before a smaller ID: the ID shrinks only next to the smallest QR.
-      const pleineTaille = tailleId === TAILLES.id || module === MODULES_QR[MODULES_QR.length - 1];
-      if (qrHaut - zone >= dessus && tailleId !== null && pleineTaille) return disposition;
+    for (const tb of taillesBatch) {
+      let bas = y;
+      const blocsB = [...blocs];
+      let batchBase: number | null = null;
+      if (batch) {
+        const batchL = largeurTexte(batch, tb);
+        if (batchL > largeur) continue;
+        batchBase = bas + 1.5 * MM + 0.75 * tb;
+        bas = batchBase + 0.22 * tb;
+        blocsB.push([bas, (DESSIN_L + batchL) / 2]);
+      }
+      if (rangHaut < bas + 2 * MM) continue;
+
+      for (const module of MODULES_QR) {
+        const cote = modulesQr * module;
+        const zone = 4 * module;
+        const retrait = Math.max(zone, MARGE);
+        const qrHaut = DESSIN_H - retrait - cote;
+        const zoneGauche = DESSIN_L - retrait - cote - zone;
+        const dessus = Math.max(...blocsB.filter(([, droiteBloc]) => droiteBloc > zoneGauche).map(([b]) => b));
+        const qrGauche = DESSIN_L - retrait - cote;
+        const droite = qrGauche - zone - 2 * MM;
+        const tailleId = tailleIdQuiTient(c, droite);
+        const disposition: DispositionZebra = {
+          nom,
+          tailleNom: t,
+          categorieBase,
+          batchBase,
+          tailleBatch: tb,
+          qr: { gauche: qrGauche, haut: qrHaut, cote, module },
+          rangBase,
+          tailleId: tailleId ?? TAILLE_ID_MIN,
+          droite,
+          rangX: MARGE + (poidsL ? poidsL + 3 * MM : 0),
+          tient: true,
+        };
+        dernier = { ...disposition, tient: false };
+        // A smaller QR before a smaller ID: the ID shrinks only next to the smallest QR.
+        const pleineTaille = tailleId === TAILLES.id || module === MODULES_QR[MODULES_QR.length - 1];
+        if (qrHaut - zone >= dessus && tailleId !== null && pleineTaille) return disposition;
+      }
     }
   }
   // Nothing fits (no real label gets here): the smallest attempt, flagged.
@@ -248,6 +265,7 @@ export function dispositionZebra(c: ContenuEtiquette, modulesQr = 21): Dispositi
       tailleNom: 20,
       categorieBase: null,
       batchBase: null,
+      tailleBatch: 20,
       qr: { gauche: DESSIN_L - MARGE - modulesQr * MODULES_QR[4], haut: MARGE, cote: modulesQr * MODULES_QR[4], module: MODULES_QR[4] },
       rangBase,
       tailleId: TAILLE_ID_MIN,
