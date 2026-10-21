@@ -258,7 +258,6 @@ function OngletStock({ onOuvrirRef, onOuvrirBatch }: { onOuvrirRef: (ref: string
     const vb = cle(b);
     return (va < vb ? -1 : va > vb ? 1 : a.ref < b.ref ? -1 : 1) * tri.d;
   });
-  const ram = lignes.filter((v) => v.aRamener);
   const rec = lignes.filter((v) => v.aRecommander);
   const enTransit = new Set((reachat.data ?? []).filter((r) => r.transitG > 0).map((r) => r.ref));
   // Plan decision 2: until the J0 Inventaire rows exist, théorique is 0 and the screen says so.
@@ -353,17 +352,9 @@ function OngletStock({ onOuvrirRef, onOuvrirBatch }: { onOuvrirRef: (ref: string
         </Table>
       </Block>
 
-      <Block ro titre="À ramener du box" extra={<span className="small muted">un sachet plein ou moins au local, et des sachets au box</span>}>
-        {ram.length ? (
-          ram.map((v) => (
-            <div key={v.ref}>
-              {v.ref} : {v.nbLocal} au local, {v.nbBox} au box
-            </div>
-          ))
-        ) : (
-          <p className="empty">Rien à ramener.</p>
-        )}
-      </Block>
+      {/* Lukasz, 2026-10-16, "Remove the alert": the "À ramener du box" block that stood here
+          listed the same varieties as the badge removed then; gone too (2026-10-21). The Plan
+          du box keeps its "À ramener" list. */}
       <Block ro titre="À recommander" extra={<span className="small muted">à risque ou en rupture, et plus rien au box</span>}>
         {rec.length ? (
           <>

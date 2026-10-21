@@ -103,9 +103,11 @@ describe('Alertes du tableau Stock', () => {
     expect(stock).toContain('<td>{alertesTableau(v).length ? <Marqueurs m={alertesTableau(v)} /> : MUET}</td>');
     expect(stock).toContain('<Marqueurs m={alertesTableau(v)} />');
     expect(stock).not.toContain('marqueursStock(v)');
-    // The À ramener lists stay: the Stock tab's block and the Plan.
-    expect(stock).toContain('<Block ro titre="À ramener du box"');
-    expect(source('src/screens/stock/Scan.tsx')).toContain('<Block ro titre="À ramener">');
+    // 2026-10-21: the Stock tab's "À ramener du box" block is gone too, like the Scan list
+    // (0746); only the Plan du box keeps its "À ramener" list.
+    expect(stock).not.toContain('titre="À ramener du box"');
+    expect(source('src/screens/stock/Scan.tsx')).not.toContain('titre="À ramener"');
+    expect(stock).toContain('À ramener\n      </h3>');
   });
 });
 
